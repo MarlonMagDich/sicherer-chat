@@ -4,6 +4,7 @@
 
 pub mod ablauf;
 pub mod begrenzung;
+pub mod cli;
 pub mod dateien;
 pub mod db;
 pub mod einladungen;

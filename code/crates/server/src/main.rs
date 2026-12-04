@@ -1,6 +1,7 @@
 //! Sicherer Chat server binary: `server` serves; `server einladung` and
 //! `server registrierung offen|einladung` are operator commands (see `cli.rs`).
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use server::{Konfig, SystemUhr, Zustand};
@@ -14,6 +15,27 @@ async fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
+    let argumente: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(ergebnis) = server::cli::ausfuehren(&argumente, &konfig) {
+        return match ergebnis {
+            Ok(ausgabe) => {
+                println!("{ausgabe}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    // Logs: startup, cleanup counts and internal errors only. No access log, no remote
+    // addresses (the peer address is used in memory for rate limits only).
+    tracing_subscriber::fmt()
+        .with_target(false)
+        .with_ansi(false)
+        .without_time()
+        .with_max_level(tracing::Level::INFO)
+        .init();
     let zustand = match Zustand::oeffnen(konfig.clone(), Arc::new(SystemUhr)) {
         Ok(z) => z,
         Err(e) => {
@@ -30,10 +52,11 @@ async fn main() -> std::process::ExitCode {
 
 async fn starten(zustand: Zustand) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(&zustand.konfig.adresse).await?;
-    eprintln!("sicherer-chat server on {}", zustand.konfig.adresse);
+    tracing::info!("sicherer-chat server on {}", zustand.konfig.adresse);
     server::ablauf::starten(zustand.clone());
     let web = zustand.konfig.web.clone();
-    axum::serve(listener, server::app(zustand, &web))
+    let app = server::app(zustand, &web).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

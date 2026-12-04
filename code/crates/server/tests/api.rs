@@ -1055,3 +1055,47 @@ async fn ablauf_nach_vier_tagen_mit_falscher_uhr() {
     assert_eq!(b.schluesselpakete, 2);
     assert_eq!(b.sitzungen, 2);
 }
+
+// ---------------------------------------------------------------- privacy: client IP
+
+async fn herausforderung_von(u: &Umgebung, peer: &str, cf: &str) -> StatusCode {
+    let peer: std::net::SocketAddr = format!("{peer}:40000").parse().unwrap();
+    let a = Request::post("/api/herausforderung")
+        .header("cf-connecting-ip", cf)
+        .extension(axum::extract::ConnectInfo(peer))
+        .body(Body::empty())
+        .unwrap();
+    u.app.clone().oneshot(a).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn cf_connecting_ip_nur_von_cloudflared() {
+    let u = Umgebung::mit(|k| k.vertrauter_proxy = Some("10.0.0.1".parse().unwrap()));
+    let (max, _) = server::begrenzung::grenze::HERAUSFORDERUNG;
+    // Behind cloudflared: each real client has its own limit.
+    for i in 0..=max {
+        let s = herausforderung_von(&u, "10.0.0.1", &format!("203.0.113.{}", i % 2)).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    // Direct peer: a spoofed header does not escape the peer's limit.
+    for i in 0..max {
+        assert_eq!(
+            herausforderung_von(&u, "10.0.0.9", &format!("198.51.100.{i}")).await,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        herausforderung_von(&u, "10.0.0.9", "198.51.100.250").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // No IP ends up in the database files.
+    let mut bytes = Vec::new();
+    for endung in ["chat.db", "chat.db-wal"] {
+        if let Ok(b) = std::fs::read(u.z.konfig.daten.join(endung)) {
+            bytes.extend(b);
+        }
+    }
+    for ip in ["10.0.0.9", "198.51.100", "203.0.113"] {
+        assert!(!bytes.windows(ip.len()).any(|w| w == ip.as_bytes()), "{ip}");
+    }
+}
