@@ -115,3 +115,4 @@ h3 { font-size: 1.1rem; font-weight: 700; letter-spacing: -.01em; margin: 0 0 .2
 }
 .warnung strong { color: var(--gefahr); }
 .zeile { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.knopf.gefahr { background: var(--gefahr); color: var(--knopf-text); }
