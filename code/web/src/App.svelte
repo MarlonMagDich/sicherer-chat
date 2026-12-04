@@ -1,5 +1,23 @@
 <script lang="ts">
+  import Einstellungen from "./ansichten/Einstellungen.svelte";
+  import Entsperren from "./ansichten/Entsperren.svelte";
+  import Registrieren from "./ansichten/Registrieren.svelte";
   import { kernSelbsttest } from "./kern";
+  import { Api } from "./lib/api";
+  import { Konto } from "./lib/konto";
+  import { Tresor } from "./lib/speicher";
+  import { ENTSPERRT, zustandErstellen } from "./lib/zustand";
+  import { plattform } from "./plattform";
+
+  const p = plattform();
+  const konto = new Konto(p, new Tresor(p), new Api({ basis: import.meta.env.VITE_API_BASIS ?? "" }));
+  const app = zustandErstellen(konto);
+  const { ansicht, name, einladung } = app;
+  const offen = $derived(ENTSPERRT.includes($ansicht));
+
+  void app.starten(location.hash).then(() => {
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  });
 
   type Zustand = "bereit" | "laeuft" | "ok" | "fehler";
   let zustand: Zustand = $state("bereit");
@@ -39,9 +57,41 @@
 <header class="kopf">
   <div class="kopf-innen">
     <span class="logo"><span class="logo-mmd">mmd</span><span class="logo-punkt">.</span> <span class="logo-name">sicherer chat</span></span>
+    {#if offen}
+      <nav class="navigation" aria-label="Hauptmenü">
+        <button class="nav" type="button" aria-current={$ansicht === "uebersicht" ? "page" : undefined}
+          onclick={() => app.zeigen("uebersicht")}>Chats</button>
+        <button class="nav" type="button" aria-current={$ansicht === "einstellungen" ? "page" : undefined}
+          onclick={() => app.zeigen("einstellungen")}>Einstellungen</button>
+        <button class="knopf zweit klein" type="button" onclick={app.sperren}>Sperren</button>
+      </nav>
+    {/if}
   </div>
 </header>
 
+{#if $ansicht === "laden"}
+  <main class="inhalt" aria-busy="true"></main>
+{:else if $ansicht === "registrieren"}
+  <main class="inhalt">
+    <Registrieren {konto} einladungVorgabe={$einladung} fertig={app.entsperrt} zurueck={() => app.zeigen("start")} />
+  </main>
+{:else if $ansicht === "gesperrt"}
+  <main class="inhalt">
+    <Entsperren {konto} entsperrt={app.entsperrt} zurueckgesetzt={app.zurueckgesetzt} />
+  </main>
+{:else if $ansicht === "uebersicht"}
+  <main class="inhalt">
+    <h1>Hallo {$name}</h1>
+    <div class="karte">
+      <h3>Noch keine Chats</h3>
+      <p>Kontakte hinzufügen und schreiben kommt mit dem nächsten Ausbauschritt. Unter „Einstellungen“ kannst du schon jetzt jemanden einladen.</p>
+    </div>
+  </main>
+{:else if $ansicht === "einstellungen"}
+  <main class="inhalt">
+    <Einstellungen {konto} sperrzeitGeaendert={app.sperrzeit} geloescht={app.zurueckgesetzt} />
+  </main>
+{:else}
 <main class="start">
   <section class="einstieg" aria-labelledby="titel">
     <h1 id="titel">Sicherer Chat</h1>
@@ -49,10 +99,9 @@
       Privat schreiben mit deinen Kontakten – Ende-zu-Ende und quantensicher verschlüsselt.
     </p>
     <div class="aktionen">
-      <button class="knopf" type="button" disabled>Konto erstellen</button>
-      <button class="knopf zweit" type="button" disabled>Anmelden</button>
+      <button class="knopf" type="button" onclick={() => app.zeigen("registrieren")}>Konto erstellen</button>
     </div>
-    <p class="hinweis">Registrierung und Anmeldung folgen in Kürze.</p>
+    <p class="hinweis">Für die Registrierung brauchst du einen Einladungscode. Ein weiteres Gerät verbinden folgt in Kürze.</p>
   </section>
 
   <section class="merkmale" aria-labelledby="merkmale-titel">
@@ -75,6 +124,7 @@
     </div>
   </section>
 </main>
+{/if}
 
 <footer class="fuss">
   <p>Sicherer Chat · quelloffen unter Apache-2.0</p>
@@ -88,12 +138,24 @@
     backdrop-filter: saturate(160%) blur(14px);
     border-bottom: 1px solid var(--rand);
   }
-  .kopf-innen, .start, .fuss {
+  .kopf-innen, .start, .inhalt, .fuss {
     width: 100%; max-width: var(--breite); margin: 0 auto;
     padding-left: max(1rem, env(safe-area-inset-left));
     padding-right: max(1rem, env(safe-area-inset-right));
   }
-  .kopf-innen { padding-top: .7rem; padding-bottom: .55rem; }
+  .kopf-innen {
+    padding-top: .7rem; padding-bottom: .55rem;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+  }
+  .navigation { display: flex; align-items: center; gap: .25rem; }
+  .nav {
+    font: inherit; font-weight: 600; color: var(--leise); background: none; border: 0;
+    padding: .4rem .6rem; min-height: 44px; border-radius: var(--radius); cursor: pointer;
+  }
+  .nav:hover, .nav[aria-current="page"] { color: var(--text); }
+  .nav[aria-current="page"] { text-decoration: underline; text-underline-offset: .35em; }
+  .klein { min-height: 40px; padding: .35rem .8rem; }
+  .inhalt { flex: 1; padding-top: 1.25rem; padding-bottom: 2.5rem; }
   .logo { font-size: 1.2rem; line-height: 1.2; letter-spacing: -.02em; }
   .logo-mmd, .logo-punkt { font-weight: 850; }
   .logo-punkt { color: var(--grau); }
@@ -117,7 +179,7 @@
   .fuss p { margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--rand); }
 
   @media (min-width: 64rem) {
-    .kopf-innen, .start, .fuss { max-width: var(--breite-weit); }
+    .kopf-innen, .start, .inhalt, .fuss { max-width: var(--breite-weit); }
     .start {
       display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
       gap: 4rem; align-items: start; padding-top: 4rem;
