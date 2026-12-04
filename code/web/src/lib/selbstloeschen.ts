@@ -58,3 +58,7 @@ export function dauerText(ms: number): string {
   }
   return std === 1 ? "1 Stunde" : `${std} Stunden`;
 }
+
+/** Choices in the settings and the chat form. */
+export const NACH_ANSEHEN_WAHL = [1, 6, 24, 72, 168].map((h) => h * STUNDE);
+export const UNGESEHEN_WAHL = [24, 48, 96, 168, 336, 720].map((h) => h * STUNDE);

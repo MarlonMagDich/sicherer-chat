@@ -11,6 +11,7 @@ import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
 import { auffuellen } from "./schluessel";
 import { bestaetigen, Kontakte, type Kontakt } from "./kontakte";
 import { Nachrichten } from "./nachrichten";
+import { STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { schluesselPruefen } from "./schluesselwechsel";
 import { Tresor } from "./speicher";
 
@@ -26,9 +27,11 @@ export interface Kontodaten {
 export interface Einstellungen {
   /** Auto-lock after this many minutes without interaction; 0 = never. */
   sperrMinuten: number;
+  /** Self-destruct default for chats without their own rule (R-08, D-02). */
+  selbstloeschen: Regel;
 }
 
-export const STANDARD_EINSTELLUNGEN: Einstellungen = { sperrMinuten: 15 };
+export const STANDARD_EINSTELLUNGEN: Einstellungen = { sperrMinuten: 15, selbstloeschen: STANDARD_REGEL };
 
 /** Access to the crypto worker (replaceable in tests). */
 export interface KernZugriff {
@@ -62,6 +65,7 @@ export class Konto {
       ablage: this.tresor,
       speichern: () => this.speichern(),
       jetzt: () => this.uhr(),
+      standardRegel: () => this.daten?.einstellungen.selbstloeschen ?? STANDARD_REGEL,
     });
   }
 

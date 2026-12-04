@@ -2,6 +2,7 @@
   import { ApiFehler, type Einladung } from "../lib/api";
   import type { Konto } from "../lib/konto";
   import { MINDESTLAENGE, staerke } from "../lib/passphrase";
+  import { dauerText, NACH_ANSEHEN_WAHL, STANDARD_REGEL, UNGESEHEN_WAHL } from "../lib/selbstloeschen";
   import QrCode from "../teile/QrCode.svelte";
 
   interface Props {
@@ -56,6 +57,17 @@
   ];
   // svelte-ignore state_referenced_locally
   let sperrMinuten = $state(konto.daten?.einstellungen.sperrMinuten ?? 15);
+
+  // svelte-ignore state_referenced_locally
+  const standard = konto.daten?.einstellungen.selbstloeschen ?? STANDARD_REGEL;
+  let standardAnsehen = $state(standard.nachAnsehen);
+  let standardUngesehen = $state(standard.ungesehen);
+  async function standardSetzen() {
+    await konto.einstellungenSetzen({
+      selbstloeschen: { nachAnsehen: standardAnsehen, ungesehen: standardUngesehen },
+    });
+    void konto.nachrichten.fegen().catch(() => 0);
+  }
 
   async function sperrzeitSetzen() {
     await konto.einstellungenSetzen({ sperrMinuten });
@@ -152,6 +164,25 @@
         {#each SPERRZEITEN as s (s.wert)}<option value={s.wert}>{s.text}</option>{/each}
       </select>
       <p class="info">Ohne Bedienung sperrt sich die App; zum Öffnen brauchst du die Passphrase.</p>
+    </div>
+  </div>
+
+  <div class="karte">
+    <h3>Selbstlöschung</h3>
+    <p>Standard für alle Chats ohne eigene Einstellung. Im Chat kannst du für euch beide etwas anderes festlegen.</p>
+    <div class="formular abstand">
+      <div class="feld">
+        <label for="standard-ansehen">Nach dem Lesen löschen nach</label>
+        <select id="standard-ansehen" bind:value={standardAnsehen} onchange={standardSetzen}>
+          {#each NACH_ANSEHEN_WAHL as w (w)}<option value={w}>{dauerText(w)}</option>{/each}
+        </select>
+      </div>
+      <div class="feld">
+        <label for="standard-ungesehen">Ungelesen löschen nach</label>
+        <select id="standard-ungesehen" bind:value={standardUngesehen} onchange={standardSetzen}>
+          {#each UNGESEHEN_WAHL as w (w)}<option value={w}>{dauerText(w)}</option>{/each}
+        </select>
+      </div>
     </div>
   </div>
 

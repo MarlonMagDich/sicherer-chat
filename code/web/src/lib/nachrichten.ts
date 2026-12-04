@@ -17,7 +17,7 @@ import type { Relais } from "./beziehung";
 import type { KernZugriff } from "./konto";
 import { pausiert, type JsonAblage, type Kontakt, type Kontakte } from "./kontakte";
 import { schluesselPruefen } from "./schluesselwechsel";
-import { abgelaufen, FEGEN_MS, STANDARD_REGEL, type Regel } from "./selbstloeschen";
+import { abgelaufen, FEGEN_MS, regelGueltig, STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { updateErfolgt, updateFaellig, type OffenerCommit, type Updatezaehler } from "./epochen";
 
 /** Delivery state of an own message (R-05: delivery = server ack only, no read receipts). */
@@ -56,6 +56,10 @@ export interface Chat {
   update?: Updatezaehler;
   /** Own commit whose server answer was lost. */
   offenerCommit?: OffenerCommit;
+  /** Per-chat self-destruct rule (synced via control message). */
+  regel?: Chatregel;
+  /** Own control messages not yet deposited. */
+  steuerAusgang?: Inhalt[];
 }
 
 /** One row of the chat list. */
@@ -70,7 +74,17 @@ export interface Chatzeile {
 }
 
 /** Plaintext inside the MLS application message (UTF-8 JSON, padded by the kern). */
-export type Inhalt = { v: 1; art: "text"; id: string; zeit: number; text: string };
+export type Inhalt =
+  | { v: 1; art: "text"; id: string; zeit: number; text: string }
+  /** Per-chat self-destruct rule for both sides; `null` = back to each side's default. */
+  | { v: 1; art: "regel"; id: string; zeit: number; regel: Regel | null };
+
+/** Per-chat rule with its origin (last writer wins: later `zeit`, then larger `id`). */
+export interface Chatregel {
+  regel: Regel | null;
+  zeit: number;
+  id: string;
+}
 
 /** Max characters of one text message (fits the 16 KiB padding bucket). */
 export const MAX_TEXT = 4000;
@@ -108,7 +122,23 @@ export function inhaltLesen(d: Uint8Array): Inhalt | undefined {
   if (o.art === "text" && typeof o.text === "string" && o.text.length <= MAX_TEXT) {
     return { v: 1, art: "text", id: o.id, zeit: o.zeit, text: o.text };
   }
+  if (o.art === "regel") {
+    if (o.regel === null) return { v: 1, art: "regel", id: o.id, zeit: o.zeit, regel: null };
+    const r = o.regel as Record<string, unknown> | undefined;
+    if (r && typeof r === "object") {
+      const regel = { nachAnsehen: Number(r.nachAnsehen), ungesehen: Number(r.ungesehen) };
+      if (regelGueltig(regel)) return { v: 1, art: "regel", id: o.id, zeit: o.zeit, regel };
+    }
+  }
   return undefined;
+}
+
+/** Last writer wins (later time, then larger id); true if the rule changed. */
+export function regelUebernehmen(c: Chat, neu: Chatregel): boolean {
+  const alt = c.regel;
+  if (alt && (alt.zeit > neu.zeit || (alt.zeit === neu.zeit && alt.id >= neu.id))) return false;
+  c.regel = neu;
+  return true;
 }
 
 /** Group mailbox access fields for relay requests. */
@@ -156,8 +186,8 @@ export class Nachrichten {
   }
 
   /** Active self-destruct rule of a chat (per-chat setting, else the default). */
-  regel(_c: Chat): Regel {
-    return this.u.standardRegel?.() ?? STANDARD_REGEL;
+  regel(c: Chat): Regel {
+    return c.regel?.regel ?? this.u.standardRegel?.() ?? STANDARD_REGEL;
   }
 
   /** Deletes expired messages in every chat (R-08); returns how many. */
@@ -199,6 +229,22 @@ export class Nachrichten {
   protected async sichern(c: Chat): Promise<void> {
     await this.u.ablage.schreibenJson(CHAT(c.gruppe), c);
     this.ereignisse.dispatchEvent(new CustomEvent("chat", { detail: c.gruppe }));
+  }
+
+  /**
+   * Sets the self-destruct rule of a chat for both sides (`null` = defaults again). Applied
+   * locally at once and sent as an encrypted control message in the group.
+   */
+  async regelSetzen(gruppe: string, regel: Regel | null): Promise<void> {
+    if (regel && !regelGueltig(regel)) throw new Error("Ungültige Regel");
+    await this.reihe(async () => {
+      const c = await this.chat(gruppe);
+      const i: Inhalt = { v: 1, art: "regel", id: b64(zufall(16)), zeit: this.jetzt(), regel };
+      regelUebernehmen(c, { regel, zeit: i.zeit, id: i.id });
+      c.steuerAusgang = [...(c.steuerAusgang ?? []), i];
+      await this.sichern(c);
+    });
+    await this.ausgang(gruppe).catch(() => undefined);
   }
 
   /** Marks all received messages of a chat as viewed now (chat open and visible). */
@@ -295,13 +341,22 @@ export class Nachrichten {
 
   protected async ausgangJetzt(gruppe: string): Promise<void> {
     const c = await this.chat(gruppe);
-    if (c.beendet || !c.nachrichten.some((n) => n.zustand === "wird_gesendet")) return;
+    if (c.beendet || (!c.nachrichten.some((n) => n.zustand === "wird_gesendet") && !c.steuerAusgang?.length)) {
+      return;
+    }
     // Process everything pending first, so we encrypt in the newest epoch; a commit with an
     // unknown outcome must be settled before new messages can be encrypted.
     if (c.offenerCommit && (await this.pflegenJetzt(gruppe)) === "offen") {
       throw new ApiFehler("netzwerk", 0);
     }
     await this.abholenJetzt(gruppe);
+    while (c.steuerAusgang?.length) {
+      const k = await this.kontakt(gruppe);
+      if (pausiert(k)) return;
+      await this.einwerfenInhalt(c, k, c.steuerAusgang[0]!);
+      c.steuerAusgang = c.steuerAusgang.slice(1);
+      await this.sichern(c);
+    }
     for (const n of c.nachrichten) {
       if (n.zustand !== "wird_gesendet") continue;
       const k = await this.kontakt(gruppe);
@@ -509,6 +564,7 @@ export class Nachrichten {
   }
 
   protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean): boolean {
+    if (i.art === "regel") return regelUebernehmen(c, { regel: i.regel, zeit: i.zeit, id: i.id });
     if (c.nachrichten.some((n) => n.id === i.id)) return false;
     const jetzt = this.jetzt();
     const n: Nachricht = { id: i.id, eigen, text: i.text, zeit: i.zeit, empfangen: jetzt };

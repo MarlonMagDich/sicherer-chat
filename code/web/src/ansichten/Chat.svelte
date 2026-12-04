@@ -6,6 +6,15 @@
   import type { Kontakt } from "../lib/kontakte";
   import { textTeile } from "../lib/links";
   import { MAX_TEXT, type Chat, type Nachricht, type Zustellung } from "../lib/nachrichten";
+  import {
+    dauerText,
+    loeschzeit,
+    NACH_ANSEHEN_WAHL,
+    regelText,
+    restText,
+    UNGESEHEN_WAHL,
+    type Regel,
+  } from "../lib/selbstloeschen";
 
   interface Props {
     konto: Konto;
@@ -21,6 +30,13 @@
   let fehler = $state("");
   let verlauf: HTMLElement | undefined = $state();
   const pausiert = $derived(kontakt?.zustand === "schluessel_geaendert");
+  let regel: Regel | undefined = $state();
+  let eigeneRegel = $state(false);
+  let jetzt = $state(Date.now());
+  $effect(() => {
+    const t = setInterval(() => (jetzt = Date.now()), 30_000);
+    return () => clearInterval(t);
+  });
 
   const ZUSTELLUNG: Record<Zustellung, string> = {
     wird_gesendet: "wird gesendet",
@@ -33,6 +49,9 @@
     chat = await konto.nachrichten.chat(gruppe);
     const unten = !verlauf || verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80;
     nachrichten = [...chat.nachrichten];
+    regel = konto.nachrichten.regel(chat);
+    eigeneRegel = !!chat.regel?.regel;
+    jetzt = Date.now();
     if (document.visibilityState === "visible" && nachrichten.some((n) => n.angesehen === undefined)) {
       void konto.nachrichten.ansehen(gruppe);
     }
@@ -91,6 +110,29 @@
     }
   }
 
+  // ---- per-chat self-destruct rule (both sides)
+  let regelOffen = $state(false);
+  let wahlAnsehen = $state(0);
+  let wahlUngesehen = $state(0);
+  let regelFehler = $state("");
+  function regelOeffnen() {
+    wahlAnsehen = regel?.nachAnsehen ?? NACH_ANSEHEN_WAHL[2]!;
+    wahlUngesehen = regel?.ungesehen ?? UNGESEHEN_WAHL[2]!;
+    regelFehler = "";
+    regelOffen = true;
+  }
+  async function regelSpeichern(neu: Regel | null) {
+    regelFehler = "";
+    try {
+      await konto.nachrichten.regelSetzen(gruppe, neu);
+      regelOffen = false;
+      await laden();
+    } catch {
+      regelFehler = "Das hat nicht geklappt.";
+    }
+  }
+  const wahl = (liste: number[], aktuell: number) => (liste.includes(aktuell) ? liste : [...liste, aktuell].sort((a, b) => a - b));
+
   function tag(ms: number): string {
     const d = new Date(ms);
     const heute = new Date();
@@ -110,8 +152,40 @@
     <button class="knopf zweit klein" type="button" onclick={zurueck}>Zurück</button>
     <div class="titel">
       <h1 id="chat-titel">{kontakt?.name ?? ""}</h1>
+      {#if regel}
+        <button class="regel" type="button" onclick={regelOeffnen} aria-expanded={regelOffen}>
+          Selbstlöschung: {regelText(regel)}{eigeneRegel ? "" : " (Standard)"}
+        </button>
+      {/if}
     </div>
   </div>
+
+  {#if regelOffen}
+    <form class="karte formular" onsubmit={(e) => { e.preventDefault(); void regelSpeichern({ nachAnsehen: wahlAnsehen, ungesehen: wahlUngesehen }); }}>
+      <h3>Selbstlöschung für diesen Chat</h3>
+      <p>Gilt für euch beide und wird verschlüsselt an {kontakt?.name ?? "deinen Kontakt"} übertragen.</p>
+      <div class="feld">
+        <label for="regel-ansehen">Nach dem Lesen löschen nach</label>
+        <select id="regel-ansehen" bind:value={wahlAnsehen}>
+          {#each wahl(NACH_ANSEHEN_WAHL, wahlAnsehen) as w (w)}<option value={w}>{dauerText(w)}</option>{/each}
+        </select>
+      </div>
+      <div class="feld">
+        <label for="regel-ungesehen">Ungelesen löschen nach</label>
+        <select id="regel-ungesehen" bind:value={wahlUngesehen}>
+          {#each wahl(UNGESEHEN_WAHL, wahlUngesehen) as w (w)}<option value={w}>{dauerText(w)}</option>{/each}
+        </select>
+      </div>
+      <div class="zeile">
+        <button class="knopf" type="submit">Speichern</button>
+        {#if eigeneRegel}
+          <button class="knopf zweit" type="button" onclick={() => regelSpeichern(null)}>Standard verwenden</button>
+        {/if}
+        <button class="knopf zweit" type="button" onclick={() => (regelOffen = false)}>Abbrechen</button>
+      </div>
+      {#if regelFehler}<p class="fehlertext" role="alert">{regelFehler}</p>{/if}
+    </form>
+  {/if}
 
   {#if pausiert && kontakt}
     <div class="karte warnbanner" role="alert">
@@ -133,7 +207,7 @@
       <div class="blase" class:eigen={n.eigen}>
         <p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>
         <span class="meta">
-          {uhrzeit(n.zeit)}{#if n.eigen && n.zustand} · {ZUSTELLUNG[n.zustand]}{/if}
+          {uhrzeit(n.zeit)}{#if n.eigen && n.zustand} · {ZUSTELLUNG[n.zustand]}{/if}{#if regel} · {restText(loeschzeit(n, regel) - jetzt)}{/if}
         </span>
       </div>
     {/each}
@@ -161,17 +235,26 @@
 
 <style>
   .chat {
-    display: grid; grid-template-rows: auto auto 1fr auto auto; gap: .75rem; max-width: 46rem;
+    display: flex; flex-direction: column; gap: .75rem; max-width: 46rem;
     height: calc(100dvh - 9rem); min-height: 22rem;
   }
   .chatkopf { display: flex; align-items: center; gap: .75rem; min-width: 0; }
   .titel { min-width: 0; }
   .titel h1 { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
+  .regel {
+    display: block; font: inherit; font-size: .8rem; color: var(--leise); background: none; border: 0;
+    padding: .1rem 0; text-align: left; cursor: pointer; text-decoration: underline dotted;
+  }
+  .regel:hover { color: var(--text); }
+  select {
+    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--feld-rand);
+    border-radius: var(--radius); padding: .55rem .7rem; min-height: 44px;
+  }
   .warnbanner { border-color: var(--gefahr); }
   .warnbanner h3 { color: var(--gefahr); }
   .abstand { margin-top: .75rem; }
   .verlauf {
-    overflow-y: auto; display: flex; flex-direction: column; gap: .35rem; padding: .25rem .1rem;
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: .35rem; padding: .25rem .1rem;
     min-height: 0; overscroll-behavior: contain;
   }
   .leer { color: var(--leise); margin: auto; text-align: center; }
