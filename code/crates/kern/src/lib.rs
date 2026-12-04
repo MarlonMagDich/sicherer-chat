@@ -4,6 +4,7 @@
 pub mod anbieter;
 pub mod fehler;
 pub mod gate;
+pub mod gruppe;
 pub mod identitaet;
 pub mod schluesselpakete;
 
