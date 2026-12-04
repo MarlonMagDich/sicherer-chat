@@ -46,6 +46,15 @@ fn fest(daten: &[u8]) -> Result<&[u8; 32], JsError> {
         .map_err(|_| JsError::new("expected 32 bytes"))
 }
 
+fn mitglied(m: sitzung::Mitglied) -> JsValue {
+    obj(&[
+        ("index", m.index.into()),
+        ("benutzername", m.benutzername.into()),
+        ("geraetId", b(&m.geraet_id)),
+        ("identitaet", b(&m.identitaet)),
+    ])
+}
+
 fn liste(v: &[Vec<u8>]) -> Array {
     v.iter().map(|x| b(x)).collect()
 }
@@ -147,6 +156,18 @@ impl Kern {
         Ok(Uint8Array::from(&self.s.beitreten(welcome).map_err(f)?[..]))
     }
 
+    /// Deletes a group's local MLS state.
+    #[wasm_bindgen(js_name = gruppeLoeschen)]
+    pub fn gruppe_loeschen(&mut self, gruppe: &[u8]) -> Result<(), JsError> {
+        self.s.gruppe_loeschen(gruppe).map_err(f)
+    }
+
+    /// `{ index: 0, benutzername, geraetId, identitaet }` of a validated key package.
+    #[wasm_bindgen(js_name = paketInfo)]
+    pub fn paket_info(&self, paket: &[u8]) -> Result<JsValue, JsError> {
+        Ok(mitglied(self.s.paket_info(paket).map_err(f)?))
+    }
+
     /// Returns `{ commit, welcome, epoche }`; pending until [`Kern::bestaetigt`].
     pub fn hinzufuegen(&mut self, gruppe: &[u8], pakete: Array) -> Result<JsValue, JsError> {
         let p: Vec<Vec<u8>> = pakete
@@ -211,14 +232,7 @@ impl Kern {
             .mitglieder(gruppe)
             .map_err(f)?
             .into_iter()
-            .map(|m| {
-                obj(&[
-                    ("index", m.index.into()),
-                    ("benutzername", m.benutzername.into()),
-                    ("geraetId", b(&m.geraet_id)),
-                    ("identitaet", b(&m.identitaet)),
-                ])
-            })
+            .map(mitglied)
             .collect())
     }
 

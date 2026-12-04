@@ -1,0 +1,167 @@
+// Two (and more) simulated clients against the local server binary (BA-06 T02/T09): real wasm
+// core per client, real HTTP + WebSocket, fake IndexedDB. Needs `target/debug/server`
+// (built by `cargo test` / `cargo build -p server`).
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { IDBFactory } from "fake-indexeddb";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { befehleErstellen, type Befehl, type Befehle } from "../kern/befehle";
+import { initSync } from "../kern/pkg/kern.js";
+import { webPlattform } from "../plattform";
+import { Api } from "./api";
+import { ausB64 } from "./bytes";
+import { fingerabdruck } from "./beziehung";
+import { Konto, type KernZugriff } from "./konto";
+import { Tresor } from "./speicher";
+
+const BINAER = new URL("../../../target/debug/server", import.meta.url).pathname;
+const KLEIN = { speicherKib: 19 * 1024, durchlaeufe: 2 };
+
+let prozess: ChildProcess | undefined;
+let verzeichnis = "";
+let basis = "";
+
+function kernFuer(): KernZugriff & { b: Befehle } {
+  const b = befehleErstellen();
+  return {
+    b,
+    rufen: (<B extends Befehl>(n: B, ...args: Parameters<Befehle[B]>) =>
+      Promise.resolve().then(() => (b[n] as (...a: unknown[]) => unknown)(...args))) as KernZugriff["rufen"],
+    beenden: () => b.schliessen(),
+  };
+}
+
+const offen: Konto[] = [];
+
+async function client(name: string): Promise<Konto & { kb: Befehle }> {
+  const p = webPlattform(new IDBFactory());
+  const k = kernFuer();
+  const tresor = new Tresor(p, (a, s, m, t) => Promise.resolve(k.b.argon2id(a, s, m, t)), KLEIN);
+  const konto = new Konto(p, tresor, new Api({ basis, WebSocket }), k);
+  await konto.registrieren(name, "", "eine lange Passphrase");
+  offen.push(konto);
+  return Object.assign(konto, { kb: k.b });
+}
+
+beforeAll(async () => {
+  if (!existsSync(BINAER)) throw new Error(`Server-Binary fehlt: ${BINAER} (cargo build -p server)`);
+  initSync({ module: readFileSync(new URL("../kern/pkg/kern_bg.wasm", import.meta.url)) });
+  verzeichnis = mkdtempSync(join(tmpdir(), "chat-ba06-"));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  basis = `http://127.0.0.1:${port}`;
+  prozess = spawn(BINAER, [], {
+    env: {
+      ...process.env,
+      CHAT_ADRESSE: `127.0.0.1:${port}`,
+      CHAT_DATEN: verzeichnis,
+      CHAT_WEB: verzeichnis,
+      CHAT_REGISTRIERUNG: "offen",
+    },
+    stdio: "ignore",
+  });
+  for (let i = 0; i < 100; i++) {
+    const ok = await fetch(`${basis}/api/gesundheit`).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (ok) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("Server startet nicht");
+}, 30_000);
+
+afterAll(() => {
+  for (const k of offen) k.sperren();
+  prozess?.kill();
+  rmSync(verzeichnis, { recursive: true, force: true });
+});
+
+/** Both sides share the group: a message from `a` decrypts at `b`. */
+async function gemeinsameGruppe(a: Konto & { kb: Befehle }, b: Konto & { kb: Befehle }, gruppe: string) {
+  const g = ausB64(gruppe);
+  const n = a.kb.senden(g, new TextEncoder().encode("hallo"));
+  const e = b.kb.empfangen(g, n);
+  expect(e.art).toBe("nachricht");
+  if (e.art === "nachricht") expect(new TextDecoder().decode(e.daten)).toBe("hallo");
+}
+
+describe("Kontakte gegen den lokalen Server", () => {
+  it("Benutzername: Anfrage, Annehmen, gemeinsame Gruppe und Postfach", async () => {
+    const alice = await client("alice");
+    const bert = await client("bert");
+    const k = await alice.beziehungen.aufbauen("bert", "name");
+    expect(k.zustand).toBe("unverifiziert");
+    await bert.eingangAbholen();
+    expect(await bert.kontakte.alle()).toEqual([]);
+    const anfragen = await bert.beziehungen.anfragen();
+    expect(anfragen.map((a) => a.name)).toEqual(["alice"]);
+    const kb = await bert.beziehungen.annehmen(anfragen[0]!.gruppe);
+    expect(kb.name).toBe("alice");
+    expect(kb.gruppe).toBe(k.gruppe);
+    expect(kb.postfach.id).toBe(k.postfach.id);
+    expect(kb.identitaet).not.toBe(k.identitaet);
+    expect(await bert.beziehungen.anfragen()).toEqual([]);
+    await gemeinsameGruppe(alice, bert, k.gruppe);
+    // The group mailbox exists and accepts the shared token.
+    const r = await bert.relais();
+    const a = await r.anfrage("abholen", { ziel: "gruppe", postfach: kb.postfach.id, token: kb.postfach.token });
+    expect(a.epoche).toBe(kb.postfach.epoche);
+    // Contacts persist across lock/unlock.
+    bert.sperren();
+    expect(await bert.entsperren("eine lange Passphrase")).toBe(true);
+    expect((await bert.kontakte.alle()).map((x) => x.name)).toEqual(["alice"]);
+  }, 60_000);
+
+  it("Benutzername: Ablehnen verwirft still, unbekannter Name scheitert", async () => {
+    const clara = await client("clara");
+    const dora = await client("dora");
+    await clara.beziehungen.aufbauen("dora", "name");
+    await dora.eingangAbholen();
+    const [a] = await dora.beziehungen.anfragen();
+    const vorher = dora.kb.gruppen().length;
+    await dora.beziehungen.ablehnen(a!.gruppe);
+    expect(dora.kb.gruppen().length).toBe(vorher - 1);
+    expect(await dora.beziehungen.anfragen()).toEqual([]);
+    expect(await dora.kontakte.alle()).toEqual([]);
+    await expect(clara.beziehungen.aufbauen("niemand", "name")).rejects.toThrow("Diesen Benutzernamen gibt es nicht.");
+    await expect(clara.beziehungen.aufbauen("clara", "name")).rejects.toThrow("Das bist du selbst.");
+    await expect(clara.beziehungen.aufbauen("dora", "name")).rejects.toThrow("schon ein Kontakt");
+  }, 60_000);
+
+  it("Einladungscode: Einlösen fügt beide Seiten automatisch hinzu, nur einmal", async () => {
+    const emil = await client("emil");
+    const frida = await client("frida");
+    const gustav = await client("gustav");
+    const code = await emil.beziehungen.codeErstellen();
+    const k = await frida.beziehungen.codeEinloesen(code.toUpperCase());
+    expect(k.name).toBe("emil");
+    expect(k.weg).toBe("code");
+    await emil.eingangAbholen();
+    expect(await emil.beziehungen.anfragen()).toEqual([]);
+    const [ke] = await emil.kontakte.alle();
+    expect(ke?.name).toBe("frida");
+    expect(ke?.zustand).toBe("unverifiziert");
+    await gemeinsameGruppe(frida, emil, k.gruppe);
+    await expect(gustav.beziehungen.codeEinloesen(code)).rejects.toThrow("ungültig oder abgelaufen");
+  }, 60_000);
+
+  it("QR persönlich: beide Seiten verifiziert, falscher Fingerabdruck bricht ab", async () => {
+    const hanna = await client("hanna");
+    const ida = await client("ida");
+    const geheimnis = await hanna.beziehungen.qrGeheimnis();
+    const fp = await fingerabdruck(hanna.kb.identitaet());
+    await expect(
+      ida.beziehungen.aufbauen("hanna", "qr", { geheimnis, fingerabdruck: new Uint8Array(16) }),
+    ).rejects.toThrow("passt nicht");
+    expect(ida.kb.gruppen()).toEqual([]);
+    const k = await ida.beziehungen.aufbauen("hanna", "qr", { geheimnis, fingerabdruck: fp });
+    expect(k.zustand).toBe("verifiziert");
+    await hanna.eingangAbholen();
+    const [kh] = await hanna.kontakte.alle();
+    expect(kh?.name).toBe("ida");
+    expect(kh?.zustand).toBe("verifiziert");
+    await gemeinsameGruppe(hanna, ida, k.gruppe);
+  }, 60_000);
+});

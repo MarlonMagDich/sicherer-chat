@@ -20,6 +20,28 @@ fn export_mit_gruppen() {
     assert!(a.letzte_zuflucht().unwrap().len() > 1000);
 }
 
+#[test]
+fn paket_info_und_gruppe_loeschen() {
+    let mut a = Sitzung::neu("alice").unwrap();
+    let b = Sitzung::neu("bert").unwrap();
+    let paket = b.schluesselpakete(1).unwrap().remove(0);
+    let info = a.paket_info(&paket).unwrap();
+    assert_eq!(info.benutzername, "bert");
+    assert_eq!(info.geraet_id, b.geraet_id());
+    assert_eq!(info.identitaet, b.identitaet().unwrap());
+    let mut kaputt = paket.clone();
+    let n = kaputt.len() - 10;
+    kaputt[n] ^= 1;
+    assert!(a.paket_info(&kaputt).is_err());
+
+    let id = a.gruppe_erstellen().unwrap();
+    a.gruppe_loeschen(&id).unwrap();
+    assert!(a.gruppen().is_empty());
+    assert!(a.gruppe_loeschen(&id).is_err());
+    let c = Sitzung::importieren(&a.exportieren().unwrap()).unwrap();
+    assert!(c.gruppen().is_empty());
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }

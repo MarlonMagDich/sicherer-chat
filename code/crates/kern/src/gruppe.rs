@@ -223,6 +223,11 @@ impl Gruppe {
             .map_err(krypto("merge pending"))
     }
 
+    /// Removes the group's whole MLS state from storage (contact deleted / group left).
+    pub fn loeschen(mut self, a: &Anbieter) -> Ergebnis<()> {
+        self.mls.delete(a.storage()).map_err(krypto("delete group"))
+    }
+
     /// Server rejected the own commit (`epoche_veraltet`): discard it.
     pub fn verworfen(&mut self, a: &Anbieter) -> Ergebnis<()> {
         self.mls

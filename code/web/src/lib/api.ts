@@ -48,6 +48,15 @@ export interface NeuesGeraet {
   postfach: Uint8Array;
 }
 
+/** A contact's device from the key directory. */
+export interface FremdesGeraet {
+  /** Account-signed inbox-key certificate (`Postfachausweis`). */
+  ausweis: Uint8Array;
+  /** Device inbox address (SHA-256 of its token). */
+  postfach: Uint8Array;
+  schluesselpaket: Uint8Array;
+}
+
 export interface Schluesselstatus {
   schluesselpakete: number;
   reserve: boolean;
@@ -216,6 +225,31 @@ export class Api {
     })) as Schluesselstatus;
   }
 
+  /**
+   * Devices of account `name` (exact username; there is no listing or search) with one key
+   * package each. Own call excludes this device. `nicht_gefunden` if none.
+   */
+  async geraeteAbrufen(name: string): Promise<FremdesGeraet[]> {
+    const v = (await this.mitSitzung("GET", `/api/schluesselpakete/${encodeURIComponent(name)}`)) as {
+      geraete: { credential: string; postfach: string; schluesselpaket: string }[];
+    };
+    return v.geraete.map((g) => ({
+      ausweis: ausB64(g.credential),
+      postfach: ausB64(g.postfach),
+      schluesselpaket: ausB64(g.schluesselpaket),
+    }));
+  }
+
+  /** New contact invite code (24 h, single use). */
+  async kontaktcodeErstellen(): Promise<string> {
+    return ((await this.mitSitzung("POST", "/api/kontaktcodes")) as { code: string }).code;
+  }
+
+  /** Redeems a contact invite code; returns the inviter's username. */
+  async kontaktcodeEinloesen(code: string): Promise<string> {
+    return ((await this.mitSitzung("POST", "/api/kontaktcodes/einloesen", { code })) as { name: string }).name;
+  }
+
   /** Opens the relay WebSocket (logs in first if needed). */
   async verbinden(beiNachricht: (v: Record<string, unknown>) => void): Promise<Verbindung> {
     if (!this.sitzung) await this.anmelden();
@@ -244,6 +278,7 @@ export class Verbindung {
   private naechste = 1;
   private offen = new Map<number, { ok: (v: Record<string, unknown>) => void; nein: (e: Error) => void }>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private wartende: (() => void)[] = [];
   verbunden = false;
 
   constructor(
@@ -270,6 +305,8 @@ export class Verbindung {
         if (v.ok) {
           this.verbunden = true;
           this.versuch = 0;
+          for (const w of this.wartende.splice(0)) w();
+          this.beiNachricht({ typ: "verbunden" });
         } else if (v.fehler === "nicht_angemeldet") {
           // Session expired: log in again, then reconnect.
           ws.close();
@@ -293,6 +330,22 @@ export class Verbindung {
       if (this.zu) return;
       this.timer = setTimeout(() => this.starten(), wartezeit(this.versuch++));
     };
+  }
+
+  /** Resolves once the connection is logged in (rejects with `netzwerk` after `ms`). */
+  bereit(ms = 10_000): Promise<void> {
+    if (this.verbunden) return Promise.resolve();
+    return new Promise((ok, nein) => {
+      const t = setTimeout(() => {
+        this.wartende = this.wartende.filter((w) => w !== fertig);
+        nein(new ApiFehler("netzwerk", 0));
+      }, ms);
+      const fertig = () => {
+        clearTimeout(t);
+        ok();
+      };
+      this.wartende.push(fertig);
+    });
   }
 
   /** Sends a request and resolves with the server's reply. */

@@ -11,6 +11,10 @@ function kontoAttrappe(eingerichtet: boolean) {
     daten: undefined as { name: string; einstellungen: { sperrMinuten: number } } | undefined,
     gesperrt: 0,
     eingerichtet: async () => eingerichtet,
+    verbunden: 0,
+    verbindungStarten() {
+      k.verbunden++;
+    },
     sperren() {
       k.gesperrt++;
       k.offen = false;

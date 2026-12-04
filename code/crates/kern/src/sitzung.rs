@@ -160,6 +160,28 @@ impl Sitzung {
         Ok(id)
     }
 
+    /// Forgets a group: all its MLS state leaves the provider storage.
+    pub fn gruppe_loeschen(&mut self, id: &[u8]) -> Ergebnis<()> {
+        let g = self
+            .gruppen
+            .remove(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        g.loeschen(&self.anbieter)
+    }
+
+    /// Validates a contact's key package; returns its verified device credential's username,
+    /// device id and account identity (TLS), as for group members.
+    pub fn paket_info(&self, paket: &[u8]) -> Ergebnis<Mitglied> {
+        let p = schluesselpakete::pruefen(&self.anbieter, paket)?;
+        let n = p.nachweis;
+        Ok(Mitglied {
+            index: 0,
+            benutzername: String::from_utf8_lossy(n.inhalt.benutzername()).into(),
+            geraet_id: n.inhalt.geraet_id,
+            identitaet: n.inhalt.konto.tls_serialize_detached()?,
+        })
+    }
+
     pub fn hinzufuegen(&mut self, id: &[u8], pakete: &[&[u8]]) -> Ergebnis<Ausgang> {
         let (a, g) = (&self.anbieter, &self.geraet);
         let gr = self

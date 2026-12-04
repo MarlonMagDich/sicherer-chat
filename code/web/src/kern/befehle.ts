@@ -12,62 +12,68 @@ import type {
   UmschlagArt,
 } from "./typen";
 
-let sitzung: Kern | undefined;
+/**
+ * Command table bound to its own device session. The worker uses one table (`befehle`);
+ * tests create one per simulated client.
+ */
+export function befehleErstellen() {
+  let sitzung: Kern | undefined;
 
-function k(): Kern {
-  if (!sitzung) throw new Error("keine Sitzung");
-  return sitzung;
-}
+  function k(): Kern {
+    if (!sitzung) throw new Error("keine Sitzung");
+    return sitzung;
+  }
 
-function setzen(neu: Kern): void {
-  sitzung?.free();
-  sitzung = neu;
-}
-
-export const befehle = {
-  selbsttest: (): string => selbsttest(),
-  argon2id: (passwort: Uint8Array, salz: Uint8Array, speicherKib: number, durchlaeufe: number): Uint8Array =>
-    argon2id(passwort, salz, speicherKib, durchlaeufe),
-  neu: (name: string): void => setzen(Kern.neu(name)),
-  laden: (zustand: Uint8Array): void => setzen(Kern.laden(zustand)),
-  schliessen: (): void => {
+  function setzen(neu: Kern): void {
     sitzung?.free();
-    sitzung = undefined;
-  },
-  exportieren: (): Uint8Array => k().exportieren(),
-  benutzername: (): string => k().benutzername(),
-  geraetId: (): Uint8Array => k().geraetId(),
-  identitaet: (): Uint8Array => k().identitaet(),
-  postfachausweis: (): Uint8Array => k().postfachausweis(),
-  serverschluessel: (): Hybrid => k().serverschluessel() as Hybrid,
-  registrierungSignieren: (herausforderung: Uint8Array, postfach: Uint8Array, credential: Uint8Array): Hybrid =>
-    k().registrierungSignieren(herausforderung, postfach, credential) as Hybrid,
-  anmeldungSignieren: (herausforderung: Uint8Array): Hybrid =>
-    k().anmeldungSignieren(herausforderung) as Hybrid,
-  schluesselpakete: (anzahl: number): Uint8Array[] => k().schluesselpakete(anzahl) as Uint8Array[],
-  letzteZuflucht: (): Uint8Array => k().letzteZuflucht(),
-  gruppen: (): Uint8Array[] => k().gruppen() as Uint8Array[],
-  gruppeErstellen: (): Uint8Array => k().gruppeErstellen(),
-  beitreten: (welcome: Uint8Array): Uint8Array => k().beitreten(welcome),
-  hinzufuegen: (gruppe: Uint8Array, pakete: Uint8Array[]): Ausgang =>
-    k().hinzufuegen(gruppe, pakete) as Ausgang,
-  entfernen: (gruppe: Uint8Array, leaves: number[]): Ausgang =>
-    k().entfernen(gruppe, Uint32Array.from(leaves)) as Ausgang,
-  aktualisieren: (gruppe: Uint8Array): Ausgang => k().aktualisieren(gruppe) as Ausgang,
-  bestaetigt: (gruppe: Uint8Array): void => k().bestaetigt(gruppe),
-  verworfen: (gruppe: Uint8Array): void => k().verworfen(gruppe),
-  epoche: (gruppe: Uint8Array): number => k().epoche(gruppe),
-  senden: (gruppe: Uint8Array, daten: Uint8Array): Uint8Array => k().senden(gruppe, daten),
-  empfangen: (gruppe: Uint8Array, nachricht: Uint8Array): Empfang =>
-    k().empfangen(gruppe, nachricht) as Empfang,
-  mitglieder: (gruppe: Uint8Array): Mitglied[] => k().mitglieder(gruppe) as Mitglied[],
-  postfach: (gruppe: Uint8Array): PostfachDaten => k().postfach(gruppe) as PostfachDaten,
-  verschliessen: (ausweis: Uint8Array, identitaet: Uint8Array, art: UmschlagArt, nutzlast: Uint8Array): Uint8Array =>
-    k().verschliessen(ausweis, identitaet, art, nutzlast),
-  oeffnen: (umschlag: Uint8Array): Geoeffnet => k().oeffnen(umschlag) as Geoeffnet,
-  sicherheitsnummer: (fremd: Uint8Array): Sicherheitsnummer =>
-    k().sicherheitsnummer(fremd) as Sicherheitsnummer,
-};
+    sitzung = neu;
+  }
+
+  return {
+    selbsttest: (): string => selbsttest(),
+    argon2id: (passwort: Uint8Array, salz: Uint8Array, speicherKib: number, durchlaeufe: number): Uint8Array =>
+      argon2id(passwort, salz, speicherKib, durchlaeufe),
+    neu: (name: string): void => setzen(Kern.neu(name)),
+    laden: (zustand: Uint8Array): void => setzen(Kern.laden(zustand)),
+    schliessen: (): void => {
+      sitzung?.free();
+      sitzung = undefined;
+    },
+    exportieren: (): Uint8Array => k().exportieren(),
+    benutzername: (): string => k().benutzername(),
+    geraetId: (): Uint8Array => k().geraetId(),
+    identitaet: (): Uint8Array => k().identitaet(),
+    postfachausweis: (): Uint8Array => k().postfachausweis(),
+    serverschluessel: (): Hybrid => k().serverschluessel() as Hybrid,
+    registrierungSignieren: (herausforderung: Uint8Array, postfach: Uint8Array, credential: Uint8Array): Hybrid =>
+      k().registrierungSignieren(herausforderung, postfach, credential) as Hybrid,
+    anmeldungSignieren: (herausforderung: Uint8Array): Hybrid => k().anmeldungSignieren(herausforderung) as Hybrid,
+    schluesselpakete: (anzahl: number): Uint8Array[] => k().schluesselpakete(anzahl) as Uint8Array[],
+    letzteZuflucht: (): Uint8Array => k().letzteZuflucht(),
+    gruppen: (): Uint8Array[] => k().gruppen() as Uint8Array[],
+    gruppeErstellen: (): Uint8Array => k().gruppeErstellen(),
+    beitreten: (welcome: Uint8Array): Uint8Array => k().beitreten(welcome),
+    hinzufuegen: (gruppe: Uint8Array, pakete: Uint8Array[]): Ausgang => k().hinzufuegen(gruppe, pakete) as Ausgang,
+    entfernen: (gruppe: Uint8Array, leaves: number[]): Ausgang =>
+      k().entfernen(gruppe, Uint32Array.from(leaves)) as Ausgang,
+    aktualisieren: (gruppe: Uint8Array): Ausgang => k().aktualisieren(gruppe) as Ausgang,
+    bestaetigt: (gruppe: Uint8Array): void => k().bestaetigt(gruppe),
+    verworfen: (gruppe: Uint8Array): void => k().verworfen(gruppe),
+    epoche: (gruppe: Uint8Array): number => k().epoche(gruppe),
+    senden: (gruppe: Uint8Array, daten: Uint8Array): Uint8Array => k().senden(gruppe, daten),
+    empfangen: (gruppe: Uint8Array, nachricht: Uint8Array): Empfang => k().empfangen(gruppe, nachricht) as Empfang,
+    mitglieder: (gruppe: Uint8Array): Mitglied[] => k().mitglieder(gruppe) as Mitglied[],
+    postfach: (gruppe: Uint8Array): PostfachDaten => k().postfach(gruppe) as PostfachDaten,
+    verschliessen: (ausweis: Uint8Array, identitaet: Uint8Array, art: UmschlagArt, nutzlast: Uint8Array): Uint8Array =>
+      k().verschliessen(ausweis, identitaet, art, nutzlast),
+    oeffnen: (umschlag: Uint8Array): Geoeffnet => k().oeffnen(umschlag) as Geoeffnet,
+    sicherheitsnummer: (fremd: Uint8Array): Sicherheitsnummer => k().sicherheitsnummer(fremd) as Sicherheitsnummer,
+    gruppeLoeschen: (gruppe: Uint8Array): void => k().gruppeLoeschen(gruppe),
+    paketInfo: (paket: Uint8Array): Mitglied => k().paketInfo(paket) as Mitglied,
+  };
+}
+
+export const befehle = befehleErstellen();
 
 export type Befehle = typeof befehle;
 export type Befehl = keyof Befehle;

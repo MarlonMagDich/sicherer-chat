@@ -5,9 +5,11 @@
 // session and the device signer; nothing decrypted stays reachable.
 import * as kern from "../kern";
 import type { Plattform } from "../plattform";
-import { Api } from "./api";
+import { Api, type Verbindung } from "./api";
+import { Beziehungen, type Relais } from "./beziehung";
 import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
 import { auffuellen } from "./schluessel";
+import { Kontakte } from "./kontakte";
 import { Tresor } from "./speicher";
 
 /** Non-secret-at-rest account data (stored encrypted all the same). */
@@ -34,13 +36,67 @@ export interface KernZugriff {
 
 export class Konto {
   daten: Kontodaten | undefined;
+  /** Fires `kontakte` when contacts or requests changed (incoming Welcome). */
+  readonly ereignisse = new EventTarget();
+  readonly kontakte: Kontakte;
+  private verbindung: Verbindung | undefined;
+  private eingang: Promise<unknown> = Promise.resolve();
 
   constructor(
     readonly p: Plattform,
     readonly tresor: Tresor = new Tresor(p),
     readonly api: Api = new Api(),
     readonly k: KernZugriff = { rufen: kern.rufen, beenden: kern.beenden },
-  ) {}
+  ) {
+    this.kontakte = new Kontakte(this.tresor);
+  }
+
+  /** Contact setup and requests (needs an unlocked account). */
+  get beziehungen(): Beziehungen {
+    const d = this.daten;
+    if (!d) throw new Error("Konto gesperrt");
+    return new Beziehungen({
+      api: this.api,
+      k: this.k,
+      relais: () => this.relais(),
+      kontakte: this.kontakte,
+      ablage: this.tresor,
+      speichern: () => this.speichern(),
+      name: d.name,
+      postfachToken: () => this.postfachToken(),
+    });
+  }
+
+  /** Logged-in relay connection (opened on first use, reconnects by itself). */
+  async relais(): Promise<Relais> {
+    if (!this.offen) throw new Error("Konto gesperrt");
+    this.verbindung ??= await this.api.verbinden((v) => this.beiRelais(v));
+    await this.verbindung.bereit();
+    return this.verbindung;
+  }
+
+  /** Opens the relay after unlock; incoming contact envelopes are fetched on every (re)connect. */
+  verbindungStarten(): void {
+    void this.relais().catch(() => undefined);
+  }
+
+  private beiRelais(v: Record<string, unknown>): void {
+    if (v.typ === "verbunden" || (v.typ === "neu" && (v.ziel === "geraet" || v.ziel === "anfrage"))) {
+      void this.eingangAbholen().catch(() => undefined);
+    }
+  }
+
+  /** Fetches device inbox and contact requests (serialised). */
+  eingangAbholen(): Promise<unknown> {
+    this.eingang = this.eingang
+      .catch(() => undefined)
+      .then(async () => {
+        if (!this.offen) return;
+        await this.beziehungen.eingangAbholen();
+        this.ereignisse.dispatchEvent(new Event("kontakte"));
+      });
+    return this.eingang;
+  }
 
   get offen(): boolean {
     return this.tresor.offen && this.daten !== undefined;
@@ -117,6 +173,9 @@ export class Konto {
 
   /** Locks: worker terminated, data key, session and account data dropped. */
   sperren(): void {
+    this.verbindung?.schliessen();
+    this.verbindung = undefined;
+    this.kontakte.vergessen();
     this.k.beenden();
     this.tresor.sperren();
     this.api.vergessen();

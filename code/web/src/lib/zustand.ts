@@ -64,6 +64,7 @@ export function zustandErstellen(konto: Konto, ziel?: EventTarget): AppZustand {
       einladung.set("");
       sperre.setzen(konto.daten.einstellungen.sperrMinuten);
       sperre.starten();
+      konto.verbindungStarten();
       ansicht.set("uebersicht");
     },
     sperren,
