@@ -29,6 +29,17 @@
   let entwurf = $state("");
   let fehler = $state("");
   let verlauf: HTMLElement | undefined = $state();
+  /** Keep the newest message in view when the history area shrinks (e.g. the rule form opens). */
+  let amEnde = true;
+  $effect(() => {
+    const v = verlauf;
+    if (!v) return;
+    const ro = new ResizeObserver(() => {
+      if (amEnde) v.scrollTop = v.scrollHeight;
+    });
+    ro.observe(v);
+    return () => ro.disconnect();
+  });
   const pausiert = $derived(kontakt?.zustand === "schluessel_geaendert");
   let regel: Regel | undefined = $state();
   let eigeneRegel = $state(false);
@@ -198,16 +209,16 @@
     </div>
   {/if}
 
-  <div class="verlauf" bind:this={verlauf} aria-live="polite" aria-label="Nachrichten">
+  <div class="verlauf" bind:this={verlauf} onscroll={() => (amEnde = !!verlauf && verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80)} aria-live="polite" aria-label="Nachrichten">
     {#if !nachrichten.length}
       <p class="leer">Noch keine Nachrichten. Schreib die erste.</p>
     {/if}
     {#each nachrichten as n, i (n.id)}
       {#if neuerTag(i)}<div class="datum" role="separator">{tag(n.zeit)}</div>{/if}
-      <div class="blase" class:eigen={n.eigen}>
+      <div class="blase" class:eigen={n.eigen} data-zustand={n.zustand}>
         <p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>
         <span class="meta">
-          {uhrzeit(n.zeit)}{#if n.eigen && n.zustand} · {ZUSTELLUNG[n.zustand]}{/if}{#if regel} · {restText(loeschzeit(n, regel) - jetzt)}{/if}
+          {[uhrzeit(n.zeit), n.eigen && n.zustand ? ZUSTELLUNG[n.zustand] : "", regel ? restText(loeschzeit(n, regel) - jetzt) : ""].filter(Boolean).join(" · ")}
         </span>
       </div>
     {/each}
@@ -235,14 +246,14 @@
 
 <style>
   .chat {
-    display: flex; flex-direction: column; gap: .75rem; max-width: 46rem;
+    display: flex; flex-direction: column; gap: .75rem;
     height: calc(100dvh - 9rem); min-height: 22rem;
   }
   .chatkopf { display: flex; align-items: center; gap: .75rem; min-width: 0; }
   .titel { min-width: 0; }
   .titel h1 { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
   .regel {
-    display: block; font: inherit; font-size: .8rem; color: var(--leise); background: none; border: 0;
+    display: block; font: inherit; font-size: .9rem; color: var(--leise); background: none; border: 0;
     padding: .1rem 0; text-align: left; cursor: pointer; text-decoration: underline dotted;
   }
   .regel:hover { color: var(--text); }
@@ -273,7 +284,7 @@
   .nachricht { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .nachricht a { color: inherit; text-decoration: underline; }
   .meta { display: block; text-align: right; font-size: .72rem; color: var(--leise); margin-top: .15rem; }
-  .blase.eigen .meta { color: #45454d; }
+  .blase.eigen .meta { color: inherit; opacity: .78; }
   .eingabe { display: flex; gap: .5rem; align-items: flex-end; }
   .eingabe textarea {
     flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 9rem; min-height: 44px;

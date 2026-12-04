@@ -154,6 +154,8 @@ export class Nachrichten {
   private wiederholung = new Map<string, { versuch: number; timer: ReturnType<typeof setTimeout> }>();
   private gesperrt = false;
   private feger: ReturnType<typeof setInterval> | undefined;
+  /** Group mailboxes fetched on the current connection (the server pushes `neu` for them). */
+  readonly abonniert = new Set<string>();
 
   constructor(private readonly u: NachrichtenUmgebung) {}
 
@@ -492,6 +494,7 @@ export class Nachrichten {
       let a: { eintraege: { seq: number; daten: string; commit?: boolean }[]; mehr: boolean; zugestellt_bis?: number };
       try {
         a = (await relais.anfrage("abholen", { ...ziel(k), leser: c.leser })) as typeof a;
+        this.abonniert.add(gruppe);
       } catch (e) {
         if (e instanceof ApiFehler && e.code === "nicht_gefunden") {
           c.beendet = true;

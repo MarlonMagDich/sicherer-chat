@@ -58,6 +58,8 @@ export class Konto {
     readonly uhr: () => number = () => Date.now(),
   ) {
     this.kontakte = new Kontakte(this.tresor);
+    // New contact (any add path): fetch its chat once, which also subscribes to its pushes.
+    this.ereignisse.addEventListener("kontakte", () => void this.neueChatsAbonnieren().catch(() => undefined));
     this.nachrichten = new Nachrichten({
       k: this.k,
       relais: () => this.relais(),
@@ -102,7 +104,10 @@ export class Konto {
     if (v.typ === "verbunden" || (v.typ === "neu" && (v.ziel === "geraet" || v.ziel === "anfrage"))) {
       void this.eingangAbholen().catch(() => undefined);
     }
-    if (v.typ === "verbunden") void this.chatsAbholen().catch(() => undefined);
+    if (v.typ === "verbunden") {
+      this.nachrichten.abonniert.clear();
+      void this.chatsAbholen().catch(() => undefined);
+    }
     if (v.typ === "neu" && v.ziel === "gruppe" && typeof v.postfach === "string") {
       const postfach = v.postfach;
       void this.kontakte
@@ -110,6 +115,14 @@ export class Konto {
         .then((alle) => alle.find((k) => k.postfach.id === postfach))
         .then((k) => k && this.nachrichten.abholen(k.gruppe))
         .catch(() => undefined);
+    }
+  }
+
+  /** Fetches chats not yet fetched on this connection (new contacts). */
+  async neueChatsAbonnieren(): Promise<void> {
+    if (!this.offen || !this.verbindung?.verbunden) return;
+    for (const k of await this.kontakte.alle()) {
+      if (!this.nachrichten.abonniert.has(k.gruppe)) await this.nachrichten.abholen(k.gruppe).catch(() => undefined);
     }
   }
 

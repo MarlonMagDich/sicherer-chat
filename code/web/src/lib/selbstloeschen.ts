@@ -47,7 +47,8 @@ export function restText(ms: number): string {
 
 /** Human-readable rule for the chat header, e.g. „1 Tag nach dem Lesen · 4 Tage ungelesen“. */
 export function regelText(r: Regel): string {
-  return `${dauerText(r.nachAnsehen)} nach dem Lesen · ${dauerText(r.ungesehen)} ungelesen`;
+  // No-break space before „·“, so a wrapped line never starts with the separator.
+  return `${dauerText(r.nachAnsehen)} nach dem Lesen\u00a0· ${dauerText(r.ungesehen)} ungelesen`;
 }
 
 export function dauerText(ms: number): string {

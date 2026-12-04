@@ -26,7 +26,7 @@ describe("Selbstlöschen (D-02)", () => {
     expect(regelGueltig(r)).toBe(true);
     expect(regelGueltig({ nachAnsehen: 0, ungesehen: TAG })).toBe(false);
     expect(regelGueltig({ nachAnsehen: TAG, ungesehen: 31 * TAG })).toBe(false);
-    expect(regelText(STANDARD_REGEL)).toBe("1 Tag nach dem Lesen · 4 Tage ungelesen");
+    expect(regelText(STANDARD_REGEL)).toBe("1 Tag nach dem Lesen\u00a0· 4 Tage ungelesen");
     expect(restText(3 * STD)).toBe("löscht sich in 3 Std.");
     expect(restText(2.5 * STD)).toBe("löscht sich in 3 Std.");
     expect(restText(10 * 60_000)).toBe("löscht sich in 10 Min.");
