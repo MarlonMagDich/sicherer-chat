@@ -3,7 +3,7 @@
 import { b64 } from "./bytes";
 import type { Mitglied } from "../kern/typen";
 import type { KernZugriff } from "./konto";
-import type { Gruppenpostfach, JsonAblage, KontaktGeraet, Kontakte } from "./kontakte";
+import type { Gruppenpostfach, JsonAblage, Kontakt, KontaktGeraet, Kontakte, Kontaktzustand } from "./kontakte";
 
 /** Maximum accounts per group (R-06, enforced in the kern too). */
 export const MAX_MITGLIEDER = 50;
@@ -34,6 +34,20 @@ export interface Gruppeneintrag {
   angelegt: number;
   /** Own leave requested (ms) and the epoch of the proposals. */
   verlassen?: { zeit: number; epoche: number };
+}
+
+/**
+ * How a member is shown: the matching contact (same name and account identity) or, for
+ * everyone else, „Gruppenmitglied“ – unverified, no safety number compared.
+ */
+export function mitgliedArt(
+  m: Pick<Gruppenmitglied, "name" | "identitaet" | "eigen">,
+  kontakte: Kontakt[],
+): { kontakt?: Kontakt; marke: string; zustand: Kontaktzustand } {
+  if (m.eigen) return { marke: "Du", zustand: "verifiziert" };
+  const k = kontakte.find((x) => x.identitaet === m.identitaet && x.name === m.name);
+  if (k) return { kontakt: k, marke: k.zustand === "verifiziert" ? "Kontakt · verifiziert" : "Kontakt", zustand: k.zustand };
+  return { marke: "Gruppenmitglied", zustand: "unverifiziert" };
 }
 
 /** Groups kern members by account. */

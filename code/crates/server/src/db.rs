@@ -24,7 +24,8 @@ pub mod art {
 }
 
 /// Migrations in order; `PRAGMA user_version` counts the applied ones.
-const MIGRATIONEN: &[&str] = &[r#"
+const MIGRATIONEN: &[&str] = &[
+    r#"
 CREATE TABLE einstellungen (
     schluessel TEXT PRIMARY KEY,
     wert TEXT NOT NULL
@@ -146,7 +147,17 @@ CREATE TABLE datei_abrufe (
     leser BLOB NOT NULL,
     PRIMARY KEY (datei, leser)
 ) STRICT;
-"#];
+"#,
+    r#"
+-- BA-08: epoch window of a delivery token. A token reads and acknowledges only items of the
+-- epochs it was current in (von..bis; bis = NULL while current): members added later do not see
+-- or count older items, removed members see nothing after their last epoch.
+ALTER TABLE gruppen_token ADD COLUMN von_epoche INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE gruppen_token ADD COLUMN bis_epoche INTEGER;
+ALTER TABLE lesemarken ADD COLUMN von_epoche INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE lesemarken ADD COLUMN bis_epoche INTEGER;
+"#,
+];
 
 /// Opens (or creates) the database and applies pending migrations.
 pub fn oeffnen(pfad: &Path) -> rusqlite::Result<Connection> {

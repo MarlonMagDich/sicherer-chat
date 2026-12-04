@@ -2,7 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serverStarten, verbinden, type Client, type Testserver } from "./testserver";
 import type { Kontakt } from "./kontakte";
-import { GruppenFehler } from "./gruppen";
+import { GruppenFehler, mitgliedArt } from "./gruppen";
+import { b64, zufall } from "./bytes";
 
 let s: Testserver;
 
@@ -71,7 +72,30 @@ describe("Gruppen über den Server", () => {
     expect((await ben.gruppen.zuGruppe(g))?.admin).toBe(true);
   });
 
-  it("Entfernen: Mitglied scheidet aus, die anderen sehen es", async () => {
+  it("Zustellung: ein Einwurf für alle Geräte, Absender sichtbar, Nicht-Kontakt = Gruppenmitglied", async () => {
+    await anna.nachrichten.abholen(g);
+    await anna.nachrichten.senden(g, "Hallo Gruppe");
+    for (const x of [ben, carl, dora]) {
+      await x.nachrichten.abholen(g);
+      const n = (await x.nachrichten.chat(g)).nachrichten.at(-1);
+      expect([n?.text, n?.absender, n?.eigen]).toEqual(["Hallo Gruppe", "anna", false]);
+    }
+    await dora.nachrichten.senden(g, "Hallo von Dora");
+    await ben.nachrichten.abholen(g);
+    const eb = await ben.gruppen.zuGruppe(g);
+    const doraM = eb?.mitglieder.find((m) => m.name === "dora");
+    if (!doraM) throw new Error("dora fehlt");
+    expect(mitgliedArt(doraM, await ben.kontakte.alle()).marke).toBe("Gruppenmitglied");
+    const annaM = eb?.mitglieder.find((m) => m.name === "anna");
+    if (!annaM) throw new Error("anna fehlt");
+    expect(mitgliedArt(annaM, await ben.kontakte.alle()).kontakt?.name).toBe("anna");
+    // Delivered once every device of every member acknowledged.
+    for (const x of [anna, carl, dora, anna]) await x.nachrichten.abholen(g);
+    const eigene = (await anna.nachrichten.chat(g)).nachrichten.filter((n) => n.eigen);
+    expect(eigene.at(-1)?.zustand).toBe("zugestellt");
+  });
+
+  it("Entfernen: Mitglied scheidet aus, bekommt nichts Neues mehr", async () => {
     const carlId = (await kontakt(anna, "carl")).identitaet;
     await ben.nachrichten.abholen(g);
     await ben.nachrichten.mitgliedEntfernen(g, carlId);
@@ -79,6 +103,29 @@ describe("Gruppen über den Server", () => {
     expect((await carl.nachrichten.chat(g)).beendet).toBe(true);
     await anna.nachrichten.abholen(g);
     expect(await namen(anna, g)).toEqual(["anna", "ben", "dora"]);
+    await anna.nachrichten.senden(g, "ohne Carl");
+    // Carl's last token only reaches the epochs he was a member of.
+    const ec = await carl.gruppen.zuGruppe(g);
+    if (!ec) throw new Error("Eintrag fehlt");
+    const r = (await (await carl.relais()).anfrage("abholen", {
+      ziel: "gruppe",
+      postfach: ec.postfach.id,
+      token: ec.postfach.token,
+      leser: b64(zufall(16)),
+    })) as { eintraege: { epoche: number }[]; mehr: boolean };
+    expect(r.eintraege.every((e) => e.epoche <= ec.postfach.epoche)).toBe(true);
+    expect(r.mehr).toBe(true);
+    await expect(
+      (await carl.relais()).anfrage("einwerfen", {
+        ziel: "gruppe",
+        postfach: ec.postfach.id,
+        token: ec.postfach.token,
+        epoche: ec.postfach.epoche + 1,
+        commit: false,
+        erwartet: 3,
+        daten: b64(zufall(64)),
+      }),
+    ).rejects.toThrow();
   });
 
   it("Verlassen: Vorschlag, ein anderes Mitglied schreibt ihn fest", async () => {

@@ -200,7 +200,7 @@ export class Senden extends Empfang {
     const relais = await this.u.relais();
     const erwartet = (await kern.rufen("mitglieder", g)).length;
     try {
-      const a = await relais.anfrage("einwerfen", {
+      await relais.anfrage("einwerfen", {
         ...ziel(k),
         epoche: o.epoche,
         commit: true,
@@ -208,10 +208,6 @@ export class Senden extends Empfang {
         neuer_token: o.neuerToken,
         daten: o.daten,
       });
-      c.eigeneSeqs = [...c.eigeneSeqs, Number(a.seq)].slice(-MAX_EIGENE_SEQS);
-      await this.commitBestaetigt(c);
-      await this.sichern(c);
-      return "bestaetigt";
     } catch (e) {
       if (e instanceof ApiFehler && e.code === "epoche_veraltet") {
         // Lost the race: drop ours, process the winner, try again later.
@@ -230,5 +226,15 @@ export class Senden extends Empfang {
       // Unknown outcome: keep it pending (resolved on the next fetch or deposited again).
       return "offen";
     }
+    // Accepted. Read on with the old token up to our own commit: the fetch confirms it (as after
+    // a lost answer) and our ack counts for the epoch it closes; only then the token moves on.
+    try {
+      await this.abholenJetzt(gruppe);
+    } catch {
+      return "offen";
+    }
+    if (c.offenerCommit?.daten === o.daten) await this.commitBestaetigt(c);
+    await this.sichern(c);
+    return "bestaetigt";
   }
 }

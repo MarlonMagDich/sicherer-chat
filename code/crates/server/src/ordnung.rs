@@ -35,16 +35,35 @@ pub struct Angenommen {
 
 /// Checks a group delivery token; `NichtGefunden` for unknown mailbox or wrong token (same
 /// answer, so tokens cannot be probed per mailbox).
-pub fn token_pruefen(conn: &Connection, postfach: &[u8; 32], token: &[u8]) -> Result<(), Fehler> {
-    let ok: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM gruppen_token WHERE token_hash = ?1 AND postfach = ?2)",
+pub fn token_pruefen(
+    conn: &Connection,
+    postfach: &[u8; 32],
+    token: &[u8],
+) -> Result<Fenster, Fehler> {
+    conn.query_row(
+        "SELECT von_epoche, bis_epoche FROM gruppen_token WHERE token_hash = ?1 AND postfach = ?2",
         params![hash(token), postfach],
-        |r| r.get(0),
-    )?;
-    if ok {
-        Ok(())
-    } else {
-        Err(Fehler::NichtGefunden)
+        |r| {
+            Ok(Fenster {
+                von: r.get(0)?,
+                bis: r.get(1)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or(Fehler::NichtGefunden)
+}
+
+/// Epochs a delivery token was current in (`bis` = `None` while it is the current token).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fenster {
+    pub von: i64,
+    pub bis: Option<i64>,
+}
+
+impl Fenster {
+    pub fn enthaelt(&self, epoche: i64) -> bool {
+        epoche >= self.von && self.bis.is_none_or(|b| epoche <= b)
     }
 }
 
@@ -77,8 +96,8 @@ pub fn anlegen(
         params![postfach, epoche, heute],
     )?;
     tx.execute(
-        "INSERT INTO gruppen_token (token_hash, postfach) VALUES (?1, ?2)",
-        params![hash(token), postfach],
+        "INSERT INTO gruppen_token (token_hash, postfach, von_epoche) VALUES (?1, ?2, ?3)",
+        params![hash(token), postfach, epoche],
     )?;
     tx.commit()?;
     Ok(())
@@ -96,7 +115,7 @@ pub fn einwerfen(conn: &mut Connection, e: &Einwurf, heute: i64) -> Result<Angen
         return Err(Fehler::Ungueltig("neuer_token"));
     }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    token_pruefen(&tx, e.postfach, e.token)?;
+    let fenster = token_pruefen(&tx, e.postfach, e.token)?;
     let (epoche, seq): (i64, i64) = tx
         .query_row(
             "SELECT epoche, naechste_seq FROM gruppen_postfaecher WHERE id = ?1",
@@ -105,6 +124,10 @@ pub fn einwerfen(conn: &mut Connection, e: &Einwurf, heute: i64) -> Result<Angen
         )
         .optional()?
         .ok_or(Fehler::NichtGefunden)?;
+    // A replaced token (e.g. of a removed member) cannot deposit after its last epoch.
+    if fenster.bis.is_some_and(|b| e.epoche > b) {
+        return Err(Fehler::EpocheVeraltet(epoche));
+    }
     let neue_epoche = if e.commit {
         if e.epoche != epoche {
             return Err(Fehler::EpocheVeraltet(epoche));
@@ -137,14 +160,14 @@ pub fn einwerfen(conn: &mut Connection, e: &Einwurf, heute: i64) -> Result<Angen
     )?;
     if let Some(neu) = e.neuer_token {
         tx.execute(
-            "UPDATE gruppen_token SET abgeloest_tag = ?2
-             WHERE postfach = ?1 AND abgeloest_tag IS NULL",
-            params![e.postfach, heute],
+            "UPDATE gruppen_token SET abgeloest_tag = ?2, bis_epoche = ?3
+             WHERE postfach = ?1 AND bis_epoche IS NULL",
+            params![e.postfach, heute, e.epoche],
         )?;
         tx.execute(
-            "INSERT INTO gruppen_token (token_hash, postfach) VALUES (?1, ?2)
+            "INSERT INTO gruppen_token (token_hash, postfach, von_epoche) VALUES (?1, ?2, ?3)
              ON CONFLICT(token_hash) DO NOTHING",
-            params![hash(neu), e.postfach],
+            params![hash(neu), e.postfach, neue_epoche],
         )?;
     }
     tx.commit()?;
@@ -158,7 +181,10 @@ pub fn einwerfen(conn: &mut Connection, e: &Einwurf, heute: i64) -> Result<Angen
 /// valid delivery token, like any deposit; unknown mailbox or wrong token → `NichtGefunden`.
 pub fn loeschen(conn: &mut Connection, postfach: &[u8; 32], token: &[u8]) -> Result<(), Fehler> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    token_pruefen(&tx, postfach, token)?;
+    // Only a current member (current token) may delete the mailbox.
+    if token_pruefen(&tx, postfach, token)?.bis.is_some() {
+        return Err(Fehler::NichtGefunden);
+    }
     tx.execute(
         "DELETE FROM nachrichten WHERE art = ?1 AND postfach = ?2",
         params![db::art::GRUPPE, postfach],

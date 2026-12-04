@@ -123,3 +123,41 @@ fn admins_austritt_umbenennen() {
             .is_none()
     );
 }
+
+#[test]
+fn entfernte_schreiben_nicht_in_alter_epoche() {
+    use kern::nachricht::{Empfangen, empfangen, senden};
+    let (alice, bob, carol) = (t("alice"), t("bob"), t("carol"));
+    let info = Gruppeninfo {
+        name: "Drei".into(),
+        admins: vec![hash(&alice)],
+    };
+    let mut ga = Gruppe::erstellen_mit_info(&alice.a, &alice.g, &info).unwrap();
+    let aus = ga
+        .hinzufuegen(&alice.a, &alice.g, &[&paket(&bob), &paket(&carol)])
+        .unwrap();
+    ga.bestaetigt(&alice.a).unwrap();
+    let w = aus.welcome.unwrap();
+    let mut gb = Gruppe::beitreten(&bob.a, &w).unwrap();
+    let mut gc = Gruppe::beitreten(&carol.a, &w).unwrap();
+
+    // Both write in epoch 1; then Alice removes Bob (epoch 2).
+    let von_bob = senden(&mut gb, &bob.a, &bob.g, b"noch da").unwrap();
+    let von_alice = senden(&mut ga, &alice.a, &alice.g, b"auch da").unwrap();
+    let r = ga
+        .entfernen(&alice.a, &alice.g, &[gb.eigener_index()])
+        .unwrap();
+    ga.bestaetigt(&alice.a).unwrap();
+    gc.verarbeiten(&carol.a, &r.commit).unwrap();
+
+    // Late delivery: Alice (still a member) is accepted, Bob (removed) is not.
+    assert!(matches!(
+        empfangen(&mut gc, &carol.a, &von_alice).unwrap(),
+        Empfangen::Nachricht { .. }
+    ));
+    assert!(empfangen(&mut gc, &carol.a, &von_bob).is_err());
+    // Bob cannot read the next epoch.
+    let neu = senden(&mut gc, &carol.a, &carol.g, b"ohne Bob").unwrap();
+    assert!(gb.verarbeiten(&bob.a, &r.commit).is_ok());
+    assert!(empfangen(&mut gb, &bob.a, &neu).is_err());
+}

@@ -45,7 +45,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::begrenzung::grenze;
 use crate::db::art;
 use crate::konto::Sitzung;
-use crate::ordnung::{self, Einwurf};
+use crate::ordnung::{self, Einwurf, Fenster};
 use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, einladungen, hash};
 
 /// Application messages: largest padding bucket (256 KiB) plus MLS framing overhead.
@@ -204,13 +204,14 @@ fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehl
             einwerfen(z, b, heute)
         }
         "abholen" => {
-            let (p, leser) = leser_postfach(z, &s, b)?;
+            let (p, leser, fenster) = leser_postfach(z, &s, b)?;
             let conn = z.db();
+            let fenster = fenster_mit_lesemarke(&conn, &p, leser.as_deref(), fenster)?;
             let ab = match b.ab {
                 Some(ab) => ab,
                 None => cursor(&conn, &p, leser.as_deref())?,
             };
-            let (eintraege, mehr) = abholen(&conn, &p, ab)?;
+            let (eintraege, mehr) = abholen(&conn, &p, ab, fenster)?;
             let mut a = json!({ "eintraege": eintraege, "mehr": mehr });
             if p.art == art::GRUPPE {
                 a["epoche"] = json!(ordnung::epoche(&conn, &p.schluessel)?);
@@ -221,10 +222,10 @@ fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehl
             Ok(a)
         }
         "quittieren" => {
-            let (p, leser) = leser_postfach(z, &s, b)?;
+            let (p, leser, fenster) = leser_postfach(z, &s, b)?;
             let leser = leser.ok_or(Fehler::Ungueltig("leser"))?;
             let bis = b.bis.ok_or(Fehler::Ungueltig("bis"))?;
-            let geloescht = quittieren(&mut z.db(), &p, &leser, bis, heute)?;
+            let geloescht = quittieren(&mut z.db(), &p, &leser, bis, fenster, heute)?;
             // Group items gone after all acks: tell subscribers (the sender's „zugestellt“).
             if geloescht > 0 && p.art == art::GRUPPE {
                 let _ = z.neu.send(p);
@@ -235,18 +236,42 @@ fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehl
     }
 }
 
+/// A known group reader also sees late items of earlier epochs it already read in (in-flight
+/// messages encrypted before a commit); a reader that is new with a later token does not.
+fn fenster_mit_lesemarke(
+    conn: &Connection,
+    p: &Postfach,
+    leser: Option<&[u8]>,
+    fenster: Option<Fenster>,
+) -> Result<Option<Fenster>, Fehler> {
+    let (Some(f), Some(leser)) = (fenster, leser) else {
+        return Ok(fenster);
+    };
+    let von: Option<i64> = conn
+        .query_row(
+            "SELECT von_epoche FROM lesemarken WHERE art = ?1 AND postfach = ?2 AND leser = ?3",
+            params![p.art, p.schluessel, leser],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(Some(Fenster {
+        von: von.map_or(f.von, |v| v.min(f.von)),
+        bis: f.bis,
+    }))
+}
+
 /// Resolves the mailbox and reader for `abholen` / `quittieren`.
 fn leser_postfach(
     z: &Zustand,
     s: &Sitzung,
     b: &Befehl,
-) -> Result<(Postfach, Option<Vec<u8>>), Fehler> {
+) -> Result<(Postfach, Option<Vec<u8>>, Option<Fenster>), Fehler> {
     let geraet_leser = s.geraet.to_be_bytes().to_vec();
     match feld(&b.ziel, "ziel")? {
         "gruppe" => {
             let postfach: [u8; 32] = aus_b64_fest(feld(&b.postfach, "postfach")?)?;
             let token = aus_b64(feld(&b.token, "token")?)?;
-            ordnung::token_pruefen(&z.db(), &postfach, &token)?;
+            let fenster = ordnung::token_pruefen(&z.db(), &postfach, &token)?;
             let leser = b.leser.as_deref().map(aus_b64).transpose()?;
             if leser
                 .as_ref()
@@ -260,6 +285,7 @@ fn leser_postfach(
                     schluessel: postfach.to_vec(),
                 },
                 leser,
+                Some(fenster),
             ))
         }
         "geraet" => {
@@ -279,6 +305,7 @@ fn leser_postfach(
                     schluessel: adresse.to_vec(),
                 },
                 Some(geraet_leser),
+                None,
             ))
         }
         "anfrage" => Ok((
@@ -287,6 +314,7 @@ fn leser_postfach(
                 schluessel: s.konto.to_be_bytes().to_vec(),
             },
             Some(geraet_leser),
+            None,
         )),
         _ => Err(Fehler::Ungueltig("ziel")),
     }
@@ -442,12 +470,30 @@ pub fn cursor(conn: &Connection, p: &Postfach, leser: Option<&[u8]>) -> Result<i
 }
 
 /// Items with `seq > ab`, at most 100 or ~4 MiB; second value: more are waiting.
-pub fn abholen(conn: &Connection, p: &Postfach, ab: i64) -> Result<(Vec<Value>, bool), Fehler> {
+/// Group mailboxes: only items inside the token's epoch window; `mehr` is also set when items
+/// of later epochs wait (the reader processes the commit, then fetches with the new token).
+pub fn abholen(
+    conn: &Connection,
+    p: &Postfach,
+    ab: i64,
+    fenster: Option<Fenster>,
+) -> Result<(Vec<Value>, bool), Fehler> {
+    let (von, bis) = fenster.map_or((i64::MIN, None), |f| (f.von, f.bis));
+    let bis_wert = bis.unwrap_or(i64::MAX);
     let mut abfrage = conn.prepare(
         "SELECT seq, epoche, ist_commit, daten FROM nachrichten
-         WHERE art = ?1 AND postfach = ?2 AND seq > ?3 ORDER BY seq LIMIT ?4",
+         WHERE art = ?1 AND postfach = ?2 AND seq > ?3
+           AND (epoche IS NULL OR (epoche >= ?5 AND epoche <= ?6))
+         ORDER BY seq LIMIT ?4",
     )?;
-    let mut zeilen = abfrage.query(params![p.art, p.schluessel, ab, MAX_ABHOLEN_ANZAHL + 1])?;
+    let mut zeilen = abfrage.query(params![
+        p.art,
+        p.schluessel,
+        ab,
+        MAX_ABHOLEN_ANZAHL + 1,
+        von,
+        bis_wert
+    ])?;
     let mut eintraege = Vec::new();
     let mut bytes = 0;
     let mut mehr = false;
@@ -466,6 +512,14 @@ pub fn abholen(conn: &Connection, p: &Postfach, ab: i64) -> Result<(Vec<Value>, 
             e["commit"] = json!(z.get::<_, bool>(2)?);
         }
         eintraege.push(e);
+    }
+    if let (Some(b), false) = (bis, mehr) {
+        mehr = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM nachrichten
+                           WHERE art = ?1 AND postfach = ?2 AND seq > ?3 AND epoche > ?4)",
+            params![p.art, p.schluessel, ab, b],
+            |r| r.get(0),
+        )?;
     }
     Ok((eintraege, mehr))
 }
@@ -518,6 +572,7 @@ pub fn quittieren(
     p: &Postfach,
     leser: &[u8],
     bis: i64,
+    fenster: Option<Fenster>,
     heute: i64,
 ) -> Result<usize, Fehler> {
     if bis < 0 {
@@ -526,16 +581,26 @@ pub fn quittieren(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Never acknowledge items that do not exist yet.
     let bis = bis.min(letzte_seq(&tx, p)?);
+    // The read mark keeps the union of the windows of the tokens this reader used: an ack counts
+    // only for items of those epochs (a later member does not count for older items, a removed
+    // one not for newer ones).
+    let (von, bis_epoche) = fenster.map_or((0, None), |f| (f.von, f.bis));
     tx.execute(
-        "INSERT INTO lesemarken (art, postfach, leser, bis, tag) VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO lesemarken (art, postfach, leser, bis, tag, von_epoche, bis_epoche)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT(art, postfach, leser) DO UPDATE
-         SET bis = max(bis, excluded.bis), tag = excluded.tag",
-        params![p.art, p.schluessel, leser, bis, heute],
+         SET bis = max(bis, excluded.bis), tag = excluded.tag,
+             von_epoche = min(von_epoche, excluded.von_epoche),
+             bis_epoche = CASE WHEN bis_epoche IS NULL OR excluded.bis_epoche IS NULL THEN NULL
+                               ELSE max(bis_epoche, excluded.bis_epoche) END",
+        params![p.art, p.schluessel, leser, bis, heute, von, bis_epoche],
     )?;
     let geloescht = tx.execute(
         "DELETE FROM nachrichten AS n WHERE n.art = ?1 AND n.postfach = ?2 AND n.seq <= ?3
          AND n.erwartet <= (SELECT COUNT(*) FROM lesemarken l
-                            WHERE l.art = ?1 AND l.postfach = ?2 AND l.bis >= n.seq)",
+                            WHERE l.art = ?1 AND l.postfach = ?2 AND l.bis >= n.seq
+                              AND (n.epoche IS NULL OR (l.von_epoche <= n.epoche
+                                   AND (l.bis_epoche IS NULL OR l.bis_epoche >= n.epoche))))",
         params![p.art, p.schluessel, bis],
     )?;
     tx.commit()?;

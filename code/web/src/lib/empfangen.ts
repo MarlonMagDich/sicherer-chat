@@ -102,6 +102,7 @@ export class Empfang {
   protected async abholenJetzt(gruppe: string): Promise<void> {
     const c = await this.chat(gruppe);
     if (c.beendet) return;
+    await this.tokenAuffrischen(gruppe);
     const relais = await this.u.relais();
     for (;;) {
       const k = await this.teilnahme(gruppe);
@@ -141,7 +142,8 @@ export class Empfang {
         // Kern state and chat first, then the ack: an acked item is never lost.
         await this.u.speichern();
         await this.sichern(c);
-        await relais.anfrage("quittieren", { ...ziel(await this.teilnahme(gruppe)), leser: c.leser, bis: letzte.seq });
+        // Ack with the fetch token: its epoch window covers exactly the items just read.
+        await relais.anfrage("quittieren", { ...ziel(k), leser: c.leser, bis: letzte.seq });
       } else if (geaendert) {
         await this.sichern(c);
       }
@@ -228,6 +230,20 @@ export class Empfang {
       c.welcomeAusgang = c.welcomeAusgang.slice(1);
       await this.sichern(c);
     }
+  }
+
+  /**
+   * Self-heal: the kern is ahead of the stored token (a merge whose bookkeeping was lost). A
+   * replaced token reaches no newer epochs, so the current one is derived again.
+   */
+  private async tokenAuffrischen(gruppe: string): Promise<void> {
+    const t = await this.teilnahme(gruppe);
+    const g = ausB64(gruppe);
+    if ((await this.u.k.rufen("epoche", g)) <= t.postfach.epoche) return;
+    const p = await this.u.k.rufen("postfach", g);
+    const postfach = { id: t.postfach.id, token: b64(p.token), epoche: p.epoche };
+    if (t.kontakt) await this.u.kontakte.aendern(gruppe, (k) => ({ ...k, postfach }));
+    else await this.u.gruppen.aendern(gruppe, (e) => ({ ...e, postfach }));
   }
 
   /** After a merged commit: new epoch token, key-change check / group refresh, removal. */

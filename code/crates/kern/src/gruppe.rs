@@ -373,6 +373,14 @@ impl Gruppe {
             Sender::Member(i) => *i,
             _ => return Err(Fehler::Regel("sender is not a member")),
         };
+        // A message from a past epoch counts only if its sender is still the same member now
+        // (removed members cannot keep writing in their last epoch; leaf indices get reused).
+        if matches!(p.content(), ProcessedMessageContent::ApplicationMessage(_))
+            && p.epoch() != self.mls.epoch()
+            && self.mls.member_at(absender).map(|m| m.credential) != Some(p.credential().clone())
+        {
+            return Err(Fehler::Regel("sender left the group"));
+        }
         match p.into_content() {
             ProcessedMessageContent::ApplicationMessage(m) => Ok(Eingang::Anwendung {
                 daten: m.into_bytes(),

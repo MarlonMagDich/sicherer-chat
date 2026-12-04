@@ -897,8 +897,14 @@ async fn konkurrierende_commits_genau_einer_gewinnt() {
         .await;
     assert_eq!(r["eintraege"].as_array().unwrap().len(), 1);
     assert_eq!(r["eintraege"][0]["commit"], true);
-    // Next epoch: a commit for 6 is accepted once.
-    let commit6 = json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+    // Next epoch: a commit for 6 is accepted once – with the winner's new token; the replaced
+    // token is limited to epochs up to 5 (BA-08 token window).
+    let sieger = ergebnisse.iter().position(|r| r["ok"] == true).unwrap();
+    let t6 = [sieger as u8 + 1; 32];
+    let alt = json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                      "epoche": 6, "commit": true, "erwartet": 2, "daten": b64(b"alt") });
+    assert_eq!(ws.rufen(alt).await["fehler"], "epoche_veraltet");
+    let commit6 = json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t6),
                           "epoche": 6, "commit": true, "erwartet": 2, "daten": b64(b"c6") });
     assert_eq!(ws.rufen(commit6.clone()).await["epoche"], 7);
     assert_eq!(ws.rufen(commit6).await["fehler"], "epoche_veraltet");
@@ -1251,4 +1257,76 @@ async fn kern_nachweise_werden_akzeptiert() {
         (StatusCode::OK, Some("carla")),
         "{v}"
     );
+}
+
+/// BA-08: a token reads and acknowledges only the epochs it was current in. A member added by a
+/// commit neither sees nor counts older items; a removed member (left with the replaced token)
+/// sees nothing newer, cannot deposit after its last epoch and cannot delete the mailbox.
+#[tokio::test]
+async fn gruppe_token_fenster_neue_und_entfernte_mitglieder() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let mut a = Ws::neu(adresse, &alice).await;
+    let (p, t1, anlegen) = gruppe(1);
+    assert_eq!(a.rufen(anlegen).await["ok"], true);
+    let t2 = zufall::<32>();
+    let einwurf = |t: &[u8; 32], epoche: i64, commit: bool, erwartet: i64, daten: &str| {
+        let mut j = json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(t),
+                            "epoche": epoche, "commit": commit, "erwartet": erwartet, "daten": b64(daten.as_bytes()) });
+        if commit {
+            j["neuer_token"] = json!(b64(&t2));
+        }
+        j
+    };
+    let abholen = |t: &[u8; 32], l: &str| json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(t), "leser": l });
+    let quittieren = |t: &[u8; 32], l: &str, bis: i64| json!({ "typ": "quittieren", "ziel": "gruppe", "postfach": b64(&p), "token": b64(t), "leser": l, "bis": bis });
+    let daten = |r: &Value| -> Vec<String> {
+        r["eintraege"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["daten"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // Epoch 1: alt (2 readers: x, entfernt). Commit 1→2 removes "entfernt" and adds "neu".
+    assert_eq!(a.rufen(einwurf(&t1, 1, false, 2, "alt")).await["seq"], 1);
+    assert_eq!(
+        a.rufen(einwurf(&t1, 1, true, 2, "commit")).await["epoche"],
+        2
+    );
+    // Epoch 2: neu (2 readers: x, neu).
+    assert_eq!(a.rufen(einwurf(&t2, 2, false, 2, "neu")).await["seq"], 3);
+
+    let (x, entfernt, neu) = (
+        b64(&zufall::<16>()),
+        b64(&zufall::<16>()),
+        b64(&zufall::<16>()),
+    );
+    // The new member sees only epoch 2; its ack does not count for epoch-1 items.
+    let r = a.rufen(abholen(&t2, &neu)).await;
+    assert_eq!(daten(&r), vec![b64(b"neu")]);
+    assert_eq!(a.rufen(quittieren(&t2, &neu, 3)).await["geloescht"], 0);
+    // The removed member with the old token: epoch 1 only, `mehr` because later items wait.
+    let r = a.rufen(abholen(&t1, &entfernt)).await;
+    assert_eq!(daten(&r), vec![b64(b"alt"), b64(b"commit")]);
+    assert_eq!(r["mehr"], true);
+    assert_eq!(a.rufen(quittieren(&t1, &entfernt, 3)).await["geloescht"], 0);
+    // It cannot deposit after its last epoch, nor delete the mailbox.
+    assert_eq!(
+        a.rufen(einwurf(&t1, 2, false, 2, "spaet")).await["fehler"],
+        "epoche_veraltet"
+    );
+    let loeschen = json!({ "typ": "gruppe_loeschen", "postfach": b64(&p), "token": b64(&t1) });
+    assert_eq!(a.rufen(loeschen).await["fehler"], "nicht_gefunden");
+    // The remaining member x reads both epochs (old token first, then the new one): only now
+    // every item has its expected acks.
+    let r = a.rufen(abholen(&t1, &x)).await;
+    assert_eq!(daten(&r).len(), 2);
+    assert_eq!(a.rufen(quittieren(&t1, &x, 2)).await["geloescht"], 2);
+    let r = a.rufen(abholen(&t2, &x)).await;
+    assert_eq!(daten(&r), vec![b64(b"neu")]);
+    assert_eq!(a.rufen(quittieren(&t2, &x, 3)).await["geloescht"], 1);
+    assert_eq!(anzahl_nachrichten(&u), 0);
 }
