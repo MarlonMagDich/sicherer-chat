@@ -260,12 +260,11 @@ fn fenster_mit_lesemarke(
     }))
 }
 
+/// Mailbox, reader id and (group) token window of a fetch or ack.
+type Lesezugriff = (Postfach, Option<Vec<u8>>, Option<Fenster>);
+
 /// Resolves the mailbox and reader for `abholen` / `quittieren`.
-fn leser_postfach(
-    z: &Zustand,
-    s: &Sitzung,
-    b: &Befehl,
-) -> Result<(Postfach, Option<Vec<u8>>, Option<Fenster>), Fehler> {
+fn leser_postfach(z: &Zustand, s: &Sitzung, b: &Befehl) -> Result<Lesezugriff, Fehler> {
     let geraet_leser = s.geraet.to_be_bytes().to_vec();
     match feld(&b.ziel, "ziel")? {
         "gruppe" => {
