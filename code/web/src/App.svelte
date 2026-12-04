@@ -111,12 +111,10 @@
   .selbsttest { margin-top: 1.5rem; }
 
   .fuss {
-    padding-top: 1.25rem;
     padding-bottom: max(1.75rem, env(safe-area-inset-bottom));
-    border-top: 1px solid var(--rand);
     color: var(--leise); font-size: .9rem;
   }
-  .fuss p { margin: 0; }
+  .fuss p { margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--rand); }
 
   @media (min-width: 64rem) {
     .kopf-innen, .start, .fuss { max-width: var(--breite-weit); }

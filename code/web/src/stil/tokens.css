@@ -77,7 +77,8 @@ h3 { font-size: 1.1rem; font-weight: 700; letter-spacing: -.01em; margin: 0 0 .2
   transition: opacity .15s, border-color .15s;
 }
 .knopf:hover { opacity: .88; }
-.knopf:disabled { opacity: .55; cursor: not-allowed; }
+.knopf:disabled { opacity: .72; cursor: not-allowed; }
+.knopf.zweit:disabled { opacity: 1; color: var(--leise); border-color: var(--rand-hover); }
 .knopf.zweit { background: transparent; color: var(--text); border: 1px solid var(--feld-rand); }
 .knopf.zweit:hover { opacity: 1; border-color: var(--text); }
 
