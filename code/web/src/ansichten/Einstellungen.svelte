@@ -1,0 +1,232 @@
+<script lang="ts">
+  import { ApiFehler, type Einladung } from "../lib/api";
+  import type { Konto } from "../lib/konto";
+  import { MINDESTLAENGE, staerke } from "../lib/passphrase";
+  import QrCode from "../teile/QrCode.svelte";
+
+  interface Props {
+    konto: Konto;
+    /** After the timeout changed (minutes, 0 = never). */
+    sperrzeitGeaendert: (minuten: number) => void;
+    /** After the account was deleted. */
+    geloescht: () => void;
+  }
+  let { konto, sperrzeitGeaendert, geloescht }: Props = $props();
+
+  const fehlerText = (f: unknown, sonst: string) => (f instanceof ApiFehler ? f.message : sonst);
+
+  // ---- invite
+  let einladung: Einladung | undefined = $state();
+  let einladungLaeuft = $state(false);
+  let einladungFehler = $state("");
+  let kopiert = $state(false);
+  const link = $derived(einladung ? `${location.origin}/#einladung=${encodeURIComponent(einladung.code)}` : "");
+
+  async function einladen() {
+    einladungLaeuft = true;
+    einladungFehler = "";
+    kopiert = false;
+    try {
+      einladung = await konto.api.einladungErstellen();
+    } catch (f) {
+      einladungFehler = fehlerText(f, "Die Einladung konnte nicht erstellt werden.");
+    } finally {
+      einladungLaeuft = false;
+    }
+  }
+
+  async function kopieren() {
+    if (!einladung) return;
+    try {
+      await navigator.clipboard.writeText(einladung.code);
+      kopiert = true;
+    } catch {
+      einladungFehler = "Kopieren nicht möglich. Bitte den Code markieren und kopieren.";
+    }
+  }
+
+  // ---- auto-lock
+  const SPERRZEITEN = [
+    { wert: 1, text: "1 Minute" },
+    { wert: 5, text: "5 Minuten" },
+    { wert: 15, text: "15 Minuten" },
+    { wert: 30, text: "30 Minuten" },
+    { wert: 60, text: "1 Stunde" },
+    { wert: 0, text: "Nie" },
+  ];
+  // svelte-ignore state_referenced_locally
+  let sperrMinuten = $state(konto.daten?.einstellungen.sperrMinuten ?? 15);
+
+  async function sperrzeitSetzen() {
+    await konto.einstellungenSetzen({ sperrMinuten });
+    sperrzeitGeaendert(sperrMinuten);
+  }
+
+  // ---- passphrase
+  let alt = $state("");
+  let neu = $state("");
+  let neu2 = $state("");
+  let passLaeuft = $state(false);
+  let passMeldung = $state("");
+  let passOk = $state(false);
+  const st = $derived(staerke(neu));
+  const passBereit = $derived(alt !== "" && st.stufe >= 1 && neu === neu2 && !passLaeuft);
+
+  async function passAendern(e: SubmitEvent) {
+    e.preventDefault();
+    if (!passBereit) return;
+    passLaeuft = true;
+    passMeldung = "";
+    try {
+      passOk = await konto.passphraseAendern(alt, neu);
+      passMeldung = passOk ? "Passphrase geändert." : "Die bisherige Passphrase stimmt nicht.";
+      if (passOk) alt = neu = neu2 = "";
+    } catch {
+      passOk = false;
+      passMeldung = "Die Passphrase konnte nicht geändert werden.";
+    } finally {
+      passLaeuft = false;
+    }
+  }
+
+  // ---- delete
+  let loeschenOffen = $state(false);
+  let bestaetigung = $state("");
+  let loeschenLaeuft = $state(false);
+  let loeschenFehler = $state("");
+
+  async function loeschen() {
+    if (bestaetigung !== konto.daten?.name) return;
+    loeschenLaeuft = true;
+    loeschenFehler = "";
+    try {
+      await konto.loeschen();
+      geloescht();
+    } catch (f) {
+      loeschenFehler = fehlerText(f, "Das Konto konnte nicht gelöscht werden.");
+    } finally {
+      loeschenLaeuft = false;
+    }
+  }
+</script>
+
+<section class="einstellungen" aria-labelledby="einst-titel">
+  <h1 id="einst-titel">Einstellungen</h1>
+
+  <div class="karte">
+    <h3>Benutzername</h3>
+    <p class="name">{konto.daten?.name}</p>
+    <p>Unter diesem Namen finden dich deine Kontakte. Er lässt sich nicht ändern.</p>
+  </div>
+
+  <h2>Einladungen</h2>
+  <div class="karte">
+    <h3>Einladung erstellen</h3>
+    <p>Mit einem Einladungscode kann sich jemand neu registrieren. Er gilt 7 Tage und nur einmal.</p>
+    <div class="zeile abstand">
+      <button class="knopf" type="button" onclick={einladen} disabled={einladungLaeuft}>
+        {einladungLaeuft ? "Wird erstellt …" : einladung ? "Weitere Einladung erstellen" : "Einladung erstellen"}
+      </button>
+    </div>
+    {#if einladungFehler}<p class="fehlertext" role="alert">{einladungFehler}</p>{/if}
+    {#if einladung}
+      <div class="einladung">
+        <QrCode text={link} beschriftung="QR-Code der Einladung" />
+        <div>
+          <p class="code" aria-label="Einladungscode">{einladung.code}</p>
+          <div class="zeile">
+            <button class="knopf zweit" type="button" onclick={kopieren}>Code kopieren</button>
+            <span class="info gut" role="status">{kopiert ? "Kopiert." : ""}</span>
+          </div>
+          <p>Offene Einladungen: {einladung.offen} von {einladung.max}.</p>
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  <h2>Sicherheit</h2>
+  <div class="karte">
+    <div class="feld">
+      <label for="sperrzeit">Automatisch sperren nach</label>
+      <select id="sperrzeit" bind:value={sperrMinuten} onchange={sperrzeitSetzen}>
+        {#each SPERRZEITEN as s (s.wert)}<option value={s.wert}>{s.text}</option>{/each}
+      </select>
+      <p class="info">Ohne Bedienung sperrt sich die App; zum Öffnen brauchst du die Passphrase.</p>
+    </div>
+  </div>
+
+  <div class="karte">
+    <h3>Passphrase ändern</h3>
+    <form class="formular abstand" onsubmit={passAendern}>
+      <div class="feld">
+        <label for="pass-alt">Bisherige Passphrase</label>
+        <input id="pass-alt" type="password" bind:value={alt} autocomplete="current-password" />
+      </div>
+      <div class="feld">
+        <label for="pass-neu">Neue Passphrase</label>
+        <input id="pass-neu" type="password" bind:value={neu} autocomplete="new-password" aria-describedby="pass-neu-info" />
+        <p id="pass-neu-info" class="info" class:gut={st.stufe === 3} class:schlecht={neu !== "" && st.stufe <= 1}>
+          {neu === "" ? `Mindestens ${MINDESTLAENGE} Zeichen.` : st.text}
+        </p>
+      </div>
+      <div class="feld">
+        <label for="pass-neu2">Neue Passphrase wiederholen</label>
+        <input id="pass-neu2" type="password" bind:value={neu2} autocomplete="new-password"
+          aria-invalid={neu2 !== "" && neu !== neu2} />
+        {#if neu2 !== "" && neu !== neu2}<p class="info schlecht">Die Passphrasen stimmen nicht überein.</p>{/if}
+      </div>
+      {#if passMeldung}<p class="info" class:gut={passOk} class:schlecht={!passOk} role="status">{passMeldung}</p>{/if}
+      <div class="zeile">
+        <button class="knopf" type="submit" disabled={!passBereit}>
+          {passLaeuft ? "Wird geändert …" : "Passphrase ändern"}
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <h2>Konto</h2>
+  <div class="karte gefahrzone">
+    <h3>Konto löschen</h3>
+    <p>Löscht dein Konto auf dem Server und alle Daten auf diesem Gerät. Das lässt sich nicht rückgängig machen.</p>
+    {#if !loeschenOffen}
+      <div class="zeile abstand">
+        <button class="knopf zweit" type="button" onclick={() => (loeschenOffen = true)}>Konto löschen …</button>
+      </div>
+    {:else}
+      <div class="feld abstand">
+        <label for="loeschen-name">Zur Bestätigung deinen Benutzernamen eingeben</label>
+        <input id="loeschen-name" bind:value={bestaetigung} autocomplete="off" autocapitalize="off" spellcheck="false" />
+      </div>
+      {#if loeschenFehler}<p class="fehlertext" role="alert">{loeschenFehler}</p>{/if}
+      <div class="zeile abstand">
+        <button class="knopf gefahr" type="button" onclick={loeschen}
+          disabled={bestaetigung !== konto.daten?.name || loeschenLaeuft}>
+          {loeschenLaeuft ? "Wird gelöscht …" : "Endgültig löschen"}
+        </button>
+        <button class="knopf zweit" type="button" onclick={() => { loeschenOffen = false; bestaetigung = ""; }}>Abbrechen</button>
+      </div>
+    {/if}
+  </div>
+</section>
+
+<style>
+  .einstellungen { display: grid; gap: .75rem; max-width: 40rem; }
+  .einstellungen h2 { margin: 1.5rem 0 0; }
+  .einstellungen h1 { margin-bottom: .25rem; }
+  .name { font-size: 1.2rem; font-weight: 700; color: var(--text) !important; }
+  .abstand { margin-top: .9rem; }
+  .einladung { display: grid; gap: 1rem; margin-top: 1rem; align-items: start; }
+  .code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.05rem;
+    color: var(--text) !important; letter-spacing: .04em; user-select: all; margin-bottom: .5rem !important;
+  }
+  select {
+    font: inherit; color: var(--text); background: var(--fl);
+    border: 1px solid var(--feld-rand); border-radius: var(--radius);
+    padding: .55rem .75rem; min-height: 44px; max-width: 16rem;
+  }
+  .gefahrzone { border-color: var(--gefahr); }
+  @media (min-width: 40rem) {
+    .einladung { grid-template-columns: 15rem minmax(0, 1fr); }
+  }
+</style>
