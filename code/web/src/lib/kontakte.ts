@@ -19,6 +19,12 @@ export interface Gruppenpostfach {
   epoche: number;
 }
 
+/** A contact device: id and Ed25519 leaf key from its co-signed credential (base64url). */
+export interface KontaktGeraet {
+  id: string;
+  schluessel: string;
+}
+
 export interface Kontakt {
   /** Username of the contact. */
   name: string;
@@ -31,8 +37,8 @@ export interface Kontakt {
   /** MLS group id (32 random bytes), base64url – also the contact's key in the store. */
   gruppe: string;
   postfach: Gruppenpostfach;
-  /** Device ids (base64url) of the contact seen in the group, all co-signed by `identitaet`. */
-  geraete: string[];
+  /** Devices of the contact seen in the group, all co-signed by `identitaet`. */
+  geraete: KontaktGeraet[];
   weg: Weg;
   /** Milliseconds since the epoch. */
   angelegt: number;

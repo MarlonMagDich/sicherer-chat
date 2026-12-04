@@ -16,6 +16,8 @@ export interface Mitglied {
   index: number;
   benutzername: string;
   geraetId: Uint8Array;
+  /** Device Ed25519 key (leaf signature key) from the co-signed credential. */
+  geraetSchluessel: Uint8Array;
   identitaet: Uint8Array;
 }
 

@@ -51,6 +51,7 @@ fn mitglied(m: sitzung::Mitglied) -> JsValue {
         ("index", m.index.into()),
         ("benutzername", m.benutzername.into()),
         ("geraetId", b(&m.geraet_id)),
+        ("geraetSchluessel", b(&m.geraet_schluessel)),
         ("identitaet", b(&m.identitaet)),
     ])
 }
@@ -162,7 +163,7 @@ impl Kern {
         self.s.gruppe_loeschen(gruppe).map_err(f)
     }
 
-    /// `{ index: 0, benutzername, geraetId, identitaet }` of a validated key package.
+    /// `{ index: 0, benutzername, geraetId, geraetSchluessel, identitaet }` of a validated key package.
     #[wasm_bindgen(js_name = paketInfo)]
     pub fn paket_info(&self, paket: &[u8]) -> Result<JsValue, JsError> {
         Ok(mitglied(self.s.paket_info(paket).map_err(f)?))
@@ -225,7 +226,7 @@ impl Kern {
         })
     }
 
-    /// `[{ index, benutzername, geraetId, identitaet }]`.
+    /// `[{ index, benutzername, geraetId, geraetSchluessel, identitaet }]`.
     pub fn mitglieder(&mut self, gruppe: &[u8]) -> Result<Array, JsError> {
         Ok(self
             .s

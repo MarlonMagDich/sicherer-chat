@@ -48,6 +48,8 @@ pub struct Mitglied {
     pub index: u32,
     pub benutzername: String,
     pub geraet_id: [u8; 16],
+    /// Device Ed25519 key (MLS leaf signature key) from the co-signed credential.
+    pub geraet_schluessel: Vec<u8>,
     pub identitaet: Vec<u8>,
 }
 
@@ -178,6 +180,7 @@ impl Sitzung {
             index: 0,
             benutzername: String::from_utf8_lossy(n.inhalt.benutzername()).into(),
             geraet_id: n.inhalt.geraet_id,
+            geraet_schluessel: n.inhalt.geraet_ed25519.as_slice().to_vec(),
             identitaet: n.inhalt.konto.tls_serialize_detached()?,
         })
     }
@@ -258,6 +261,7 @@ impl Sitzung {
                     index,
                     benutzername: String::from_utf8_lossy(n.inhalt.benutzername()).into(),
                     geraet_id: n.inhalt.geraet_id,
+                    geraet_schluessel: n.inhalt.geraet_ed25519.as_slice().to_vec(),
                     identitaet: n.inhalt.konto.tls_serialize_detached()?,
                 })
             })

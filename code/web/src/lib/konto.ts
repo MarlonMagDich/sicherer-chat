@@ -9,7 +9,8 @@ import { Api, type Verbindung } from "./api";
 import { Beziehungen, type Relais } from "./beziehung";
 import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
 import { auffuellen } from "./schluessel";
-import { Kontakte } from "./kontakte";
+import { bestaetigen, Kontakte, type Kontakt } from "./kontakte";
+import { schluesselPruefen } from "./schluesselwechsel";
 import { Tresor } from "./speicher";
 
 /** Non-secret-at-rest account data (stored encrypted all the same). */
@@ -93,6 +94,7 @@ export class Konto {
       .then(async () => {
         if (!this.offen) return;
         await this.beziehungen.eingangAbholen();
+        await this.schluesselPruefen();
         this.ereignisse.dispatchEvent(new Event("kontakte"));
       });
     return this.eingang;
@@ -169,6 +171,21 @@ export class Konto {
     await this.geraetAnmelden();
     void this.schluesselAuffuellen().catch(() => 0);
     return true;
+  }
+
+  /** Key change check of all contacts (see schluesselwechsel.ts); returns the contacts. */
+  async schluesselPruefen(): Promise<Kontakt[]> {
+    const alle: Kontakt[] = [];
+    for (const k of await this.kontakte.alle()) {
+      alle.push(await schluesselPruefen(this.k, this.kontakte, k).catch(() => k));
+    }
+    return alle;
+  }
+
+  /** „Bestätigen“ of a key change: adopt the new keys; the contact is unverified again. */
+  async schluesselBestaetigen(gruppe: string): Promise<Kontakt> {
+    const k = await this.kontakte.aendern(gruppe, bestaetigen);
+    return schluesselPruefen(this.k, this.kontakte, k);
   }
 
   /** Locks: worker terminated, data key, session and account data dropped. */

@@ -16,7 +16,14 @@ import type { Mitglied } from "../kern";
 import { ApiFehler, type Api, type FremdesGeraet } from "./api";
 import { ausB64, b64, sha256, zufall } from "./bytes";
 import type { KernZugriff } from "./konto";
-import { Kontakte, type Gruppenpostfach, type JsonAblage, type Kontakt, type Weg } from "./kontakte";
+import {
+  Kontakte,
+  type Gruppenpostfach,
+  type JsonAblage,
+  type Kontakt,
+  type KontaktGeraet,
+  type Weg,
+} from "./kontakte";
 
 /** Relay requests (the WebSocket `Verbindung` or a fake). */
 export interface Relais {
@@ -138,7 +145,12 @@ export function qrLesen(text: string): QrKontakt | undefined {
   }
 }
 
-function gleich(a: Uint8Array, b: Uint8Array): boolean {
+/** Stored form of a contact device. */
+export function geraetVon(m: Mitglied): KontaktGeraet {
+  return { id: b64(m.geraetId), schluessel: b64(m.geraetSchluessel) };
+}
+
+export function gleich(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
@@ -244,7 +256,7 @@ export class Beziehungen {
         zustand: weg === "qr" ? "verifiziert" : "unverifiziert",
         gruppe: b64(gruppe),
         postfach: { id: b64(p.id), token: b64(p.token), epoche: p.epoche },
-        geraete: infos.map((i) => b64(i.geraetId)),
+        geraete: infos.map(geraetVon),
         weg,
         angelegt: Date.now(),
       });
@@ -380,7 +392,7 @@ export class Beziehungen {
       zustand: weg === "qr" ? "verifiziert" : "unverifiziert",
       gruppe: b64(gruppe),
       postfach,
-      geraete: fremde.map((m) => b64(m.geraetId)),
+      geraete: fremde.map(geraetVon),
       weg,
       angelegt: Date.now(),
     });

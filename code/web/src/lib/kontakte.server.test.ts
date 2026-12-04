@@ -11,7 +11,7 @@ import { befehleErstellen, type Befehl, type Befehle } from "../kern/befehle";
 import { initSync } from "../kern/pkg/kern.js";
 import { webPlattform } from "../plattform";
 import { Api } from "./api";
-import { ausB64 } from "./bytes";
+import { ausB64, b64 } from "./bytes";
 import { fingerabdruck } from "./beziehung";
 import { Konto, type KernZugriff } from "./konto";
 import { Tresor } from "./speicher";
@@ -34,6 +34,8 @@ function kernFuer(): KernZugriff & { b: Befehle } {
 }
 
 const offen: Konto[] = [];
+/** Clients by name: the server allows 10 registrations per hour and IP, so tests reuse them. */
+const clients = new Map<string, Konto & { kb: Befehle }>();
 
 async function client(name: string): Promise<Konto & { kb: Befehle }> {
   const p = webPlattform(new IDBFactory());
@@ -42,7 +44,9 @@ async function client(name: string): Promise<Konto & { kb: Befehle }> {
   const konto = new Konto(p, tresor, new Api({ basis, WebSocket }), k);
   await konto.registrieren(name, "", "eine lange Passphrase");
   offen.push(konto);
-  return Object.assign(konto, { kb: k.b });
+  const c = Object.assign(konto, { kb: k.b });
+  clients.set(name, c);
+  return c;
 }
 
 beforeAll(async () => {
@@ -163,5 +167,23 @@ describe("Kontakte gegen den lokalen Server", () => {
     expect(kh?.name).toBe("ida");
     expect(kh?.zustand).toBe("verifiziert");
     await gemeinsameGruppe(hanna, ida, k.gruppe);
+    // Same safety number on both sides.
+    expect(hanna.kb.sicherheitsnummer(ida.kb.identitaet()).qr).toEqual(
+      ida.kb.sicherheitsnummer(hanna.kb.identitaet()).qr,
+    );
+  }, 60_000);
+
+  it("Schlüsselwechsel: fremdes Konto in der Kontaktgruppe pausiert den Chat", async () => {
+    // emil and frida are contacts (invite code test); gustav is a third account.
+    const [emil, frida, gustav] = ["emil", "frida", "gustav"].map((n) => clients.get(n)!);
+    const k = (await frida.kontakte.zuName("emil"))!;
+    const g = ausB64(k.gruppe);
+    // frida's device adds a leaf of another account (as a malicious or broken client could).
+    const a = frida.kb.hinzufuegen(g, [gustav.kb.schluesselpakete(1)[0]!]);
+    frida.kb.bestaetigt(g);
+    expect(emil.kb.empfangen(g, a.commit).art).toBe("commit");
+    const [ke] = await emil.schluesselPruefen();
+    expect(ke?.zustand).toBe("schluessel_geaendert");
+    expect(ke?.neueIdentitaet).toBe(b64(gustav.kb.identitaet()));
   }, 60_000);
 });

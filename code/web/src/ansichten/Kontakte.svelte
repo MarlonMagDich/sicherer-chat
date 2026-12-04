@@ -28,7 +28,8 @@
   let gewaehlt: Kontakt | undefined = $state();
 
   async function laden() {
-    kontakte = await konto.kontakte.alle();
+    kontakte = await konto.schluesselPruefen();
+    if (gewaehlt) gewaehlt = kontakte.find((k) => k.gruppe === gewaehlt?.gruppe);
     anfragen = (await konto.beziehungen.anfragen()).length;
   }
   void laden();
@@ -37,6 +38,18 @@
     konto.ereignisse.addEventListener("kontakte", neu);
     return () => konto.ereignisse.removeEventListener("kontakte", neu);
   });
+
+  let bestaetigenFehler = $state("");
+  async function bestaetigenKlick() {
+    if (!gewaehlt) return;
+    bestaetigenFehler = "";
+    try {
+      gewaehlt = await konto.schluesselBestaetigen(gewaehlt.gruppe);
+      await laden();
+    } catch {
+      bestaetigenFehler = "Das hat nicht geklappt.";
+    }
+  }
 
   function zurueck() {
     seite = "liste";
@@ -58,6 +71,20 @@
       <button class="knopf zweit klein" type="button" onclick={zurueck}>Zurück</button>
     </div>
     <h1 id="kontakt-titel">{gewaehlt.name}</h1>
+    {#if gewaehlt.zustand === "schluessel_geaendert"}
+      <div class="karte warnbanner" role="alert">
+        <h3>Schlüssel geändert</h3>
+        <p>
+          Die Schlüssel von {gewaehlt.name} haben sich geändert – etwa durch ein neues Gerät oder eine Neuinstallation,
+          im schlimmsten Fall durch einen Angriff. Der Chat ist pausiert, bis du die Änderung bestätigst.
+          {#if gewaehlt.vorher === "verifiziert"}Danach müsst ihr euch erneut verifizieren.{/if}
+        </p>
+        <div class="zeile">
+          <button class="knopf" type="button" onclick={bestaetigenKlick}>Bestätigen</button>
+        </div>
+        {#if bestaetigenFehler}<p class="fehlertext">{bestaetigenFehler}</p>{/if}
+      </div>
+    {/if}
     <div class="karte">
       {#key gewaehlt.identitaet}
         <Sicherheitsnummer {konto} kontakt={gewaehlt} geaendert={(k) => (gewaehlt = k)} />
@@ -85,4 +112,6 @@
 
 <style>
   .kontakte { display: grid; gap: .75rem; max-width: 40rem; }
+  .warnbanner { border-color: var(--gefahr); }
+  .warnbanner h3 { color: var(--gefahr); }
 </style>

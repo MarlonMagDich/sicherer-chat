@@ -28,6 +28,7 @@ fn paket_info_und_gruppe_loeschen() {
     let info = a.paket_info(&paket).unwrap();
     assert_eq!(info.benutzername, "bert");
     assert_eq!(info.geraet_id, b.geraet_id());
+    assert_eq!(info.geraet_schluessel.len(), 32);
     assert_eq!(info.identitaet, b.identitaet().unwrap());
     let mut kaputt = paket.clone();
     let n = kaputt.len() - 10;

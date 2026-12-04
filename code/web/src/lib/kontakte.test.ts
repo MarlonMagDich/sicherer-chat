@@ -19,7 +19,7 @@ function kontakt(teil: Partial<Kontakt> = {}): Kontakt {
     zustand: "unverifiziert",
     gruppe: "g1",
     postfach: { id: "p", token: "t", epoche: 1 },
-    geraete: ["d1"],
+    geraete: [{ id: "d1", schluessel: "s1" }],
     weg: "name",
     angelegt: 0,
     ...teil,
