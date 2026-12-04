@@ -1,0 +1,253 @@
+//! Sicherer Chat server: key directory, MLS delivery service (mailbox relay with per-group
+//! commit ordering) and blob store. Knows only usernames, device credentials, key packages and
+//! opaque padded ciphertext (BA-04).
+
+pub mod ablauf;
+pub mod begrenzung;
+pub mod cli;
+pub mod dateien;
+pub mod db;
+pub mod einladungen;
+pub mod fehler;
+pub mod konto;
+pub mod ordnung;
+pub mod relais;
+pub mod statisch;
+pub mod verzeichnis;
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use axum::extract::{FromRequest, Request};
+use axum::{Json, Router, routing::get};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rusqlite::Connection;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+pub use ablauf::{SystemUhr, TestUhr, Uhr};
+pub use fehler::Fehler;
+
+/// Registration mode (D-01): invite only, or open to everyone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Registrierung {
+    Einladung,
+    Offen,
+}
+
+impl Registrierung {
+    pub fn lesen(wert: &str) -> Option<Self> {
+        match wert {
+            "einladung" => Some(Self::Einladung),
+            "offen" => Some(Self::Offen),
+            _ => None,
+        }
+    }
+
+    pub fn als_text(self) -> &'static str {
+        match self {
+            Self::Einladung => "einladung",
+            Self::Offen => "offen",
+        }
+    }
+}
+
+/// Runtime configuration (environment variables `CHAT_*`).
+#[derive(Clone, Debug)]
+pub struct Konfig {
+    /// `CHAT_ADRESSE`, listen address (default `127.0.0.1:8080`).
+    pub adresse: String,
+    /// `CHAT_DATEN`, data directory with `chat.db` and `dateien/` (default `./daten`).
+    pub daten: PathBuf,
+    /// `CHAT_WEB`, web build to serve (default `web/dist`).
+    pub web: PathBuf,
+    /// `CHAT_REGISTRIERUNG`, default registration mode; the CLI setting in the DB overrides it.
+    pub registrierung: Registrierung,
+    /// `CHAT_AUFBEWAHRUNG_TAGE`, max days an undelivered item or blob is kept (D-06, default 4).
+    pub aufbewahrung_tage: u64,
+    /// `CHAT_VERTRAUTER_PROXY`, socket IP of `cloudflared`; only then `CF-Connecting-IP` counts.
+    pub vertrauter_proxy: Option<IpAddr>,
+    /// `CHAT_EINLADUNGEN_PRO_KONTO`, open registration invites per account (default 5).
+    pub einladungen_pro_konto: u32,
+}
+
+impl Default for Konfig {
+    fn default() -> Self {
+        Self {
+            adresse: "127.0.0.1:8080".into(),
+            daten: "./daten".into(),
+            web: "web/dist".into(),
+            registrierung: Registrierung::Einladung,
+            aufbewahrung_tage: 4,
+            vertrauter_proxy: None,
+            einladungen_pro_konto: 5,
+        }
+    }
+}
+
+impl Konfig {
+    pub fn aus_umgebung() -> Result<Self, String> {
+        let mut k = Self::default();
+        let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
+        if let Some(v) = var("CHAT_ADRESSE") {
+            k.adresse = v;
+        }
+        if let Some(v) = var("CHAT_DATEN") {
+            k.daten = v.into();
+        }
+        if let Some(v) = var("CHAT_WEB") {
+            k.web = v.into();
+        }
+        if let Some(v) = var("CHAT_REGISTRIERUNG") {
+            k.registrierung = Registrierung::lesen(&v)
+                .ok_or("CHAT_REGISTRIERUNG must be 'einladung' or 'offen'")?;
+        }
+        if let Some(v) = var("CHAT_AUFBEWAHRUNG_TAGE") {
+            k.aufbewahrung_tage = v
+                .parse()
+                .ok()
+                .filter(|t| (1..=4).contains(t))
+                .ok_or("CHAT_AUFBEWAHRUNG_TAGE must be 1..=4 (D-06)")?;
+        }
+        if let Some(v) = var("CHAT_VERTRAUTER_PROXY") {
+            k.vertrauter_proxy = Some(v.parse().map_err(|_| "CHAT_VERTRAUTER_PROXY: not an IP")?);
+        }
+        if let Some(v) = var("CHAT_EINLADUNGEN_PRO_KONTO") {
+            k.einladungen_pro_konto = v.parse().map_err(|_| "CHAT_EINLADUNGEN_PRO_KONTO")?;
+        }
+        Ok(k)
+    }
+
+    pub fn datenbank(&self) -> PathBuf {
+        self.daten.join("chat.db")
+    }
+
+    pub fn dateien(&self) -> PathBuf {
+        self.daten.join("dateien")
+    }
+}
+
+/// Shared server state.
+pub struct Innen {
+    pub konfig: Konfig,
+    db: Mutex<Connection>,
+    pub uhr: Arc<dyn Uhr>,
+    /// Open login/registration challenges: challenge → expiry (unix seconds). Memory only.
+    pub herausforderungen: Mutex<HashMap<[u8; 32], u64>>,
+    /// Rate-limit counters (memory only).
+    pub begrenzer: begrenzung::Begrenzer,
+    /// „New item“ notifications for WebSocket subscribers (no content).
+    pub neu: tokio::sync::broadcast::Sender<relais::Postfach>,
+}
+
+#[derive(Clone)]
+pub struct Zustand(Arc<Innen>);
+
+impl std::ops::Deref for Zustand {
+    type Target = Innen;
+    fn deref(&self) -> &Innen {
+        &self.0
+    }
+}
+
+impl Zustand {
+    pub fn neu(konfig: Konfig, conn: Connection, uhr: Arc<dyn Uhr>) -> Self {
+        Self(Arc::new(Innen {
+            konfig,
+            db: Mutex::new(conn),
+            uhr,
+            herausforderungen: Mutex::default(),
+            begrenzer: begrenzung::Begrenzer::default(),
+            neu: tokio::sync::broadcast::channel(1024).0,
+        }))
+    }
+
+    /// Opens the database in the configured data directory.
+    pub fn oeffnen(konfig: Konfig, uhr: Arc<dyn Uhr>) -> Result<Self, String> {
+        std::fs::create_dir_all(konfig.dateien()).map_err(|e| format!("data dir: {e}"))?;
+        let conn = db::oeffnen(&konfig.datenbank()).map_err(|e| format!("database: {e}"))?;
+        Ok(Self::neu(konfig, conn, uhr))
+    }
+
+    /// The single database connection; every request is short, so a mutex serialises writes
+    /// and makes each handler's transaction atomic with respect to all others.
+    pub fn db(&self) -> MutexGuard<'_, Connection> {
+        self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Current unix time in seconds.
+    pub fn jetzt(&self) -> u64 {
+        self.uhr.jetzt()
+    }
+
+    /// Today's day number.
+    pub fn heute(&self) -> i64 {
+        db::tag(self.jetzt())
+    }
+}
+
+/// Cryptographically secure random bytes.
+pub fn zufall<const N: usize>() -> [u8; N] {
+    let mut b = [0u8; N];
+    getrandom::fill(&mut b).expect("OS random source");
+    b
+}
+
+/// SHA-256.
+pub fn hash(daten: &[u8]) -> [u8; 32] {
+    Sha256::digest(daten).into()
+}
+
+/// base64url without padding (wire encoding of all binary values).
+pub fn b64(daten: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(daten)
+}
+
+/// Decodes base64url without padding.
+pub fn aus_b64(text: &str) -> Result<Vec<u8>, Fehler> {
+    URL_SAFE_NO_PAD
+        .decode(text)
+        .map_err(|_| Fehler::Ungueltig("base64"))
+}
+
+/// Decodes base64url into exactly `N` bytes.
+pub fn aus_b64_fest<const N: usize>(text: &str) -> Result<[u8; N], Fehler> {
+    aus_b64(text)?
+        .try_into()
+        .map_err(|_| Fehler::Ungueltig("laenge"))
+}
+
+/// JSON body extractor whose rejection is the uniform `{"fehler":"ungueltig"}`.
+pub struct Eingabe<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Eingabe<T> {
+    type Rejection = Fehler;
+
+    async fn from_request(anfrage: Request, zustand: &S) -> Result<Self, Fehler> {
+        Json::<T>::from_request(anfrage, zustand)
+            .await
+            .map(|Json(t)| Self(t))
+            .map_err(|_| Fehler::Ungueltig("json"))
+    }
+}
+
+async fn gesundheit() -> Json<Value> {
+    Json(json!({ "ok": true }))
+}
+
+/// Full router: API plus static web build, wrapped in the security headers.
+pub fn app(zustand: Zustand, web: &Path) -> Router {
+    let api = Router::new()
+        .route("/api/gesundheit", get(gesundheit))
+        .merge(konto::routen())
+        .merge(einladungen::routen())
+        .merge(verzeichnis::routen())
+        .merge(relais::routen())
+        .merge(dateien::routen())
+        .with_state(zustand);
+    statisch::mit_kopfzeilen(api.merge(statisch::router(web)))
+}

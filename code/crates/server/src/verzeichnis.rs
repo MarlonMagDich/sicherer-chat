@@ -1,0 +1,174 @@
+//! Key directory.
+//!
+//! - `POST /api/schluesselpakete` uploads MLS key packages of the own device (normal ones and
+//!   optionally one last-resort package that replaces the previous one).
+//! - `GET /api/schluesselpakete` own status incl. the „wenige Schlüsselpakete“ flag.
+//! - `GET /api/schluesselpakete/{name}` exact username only: one key package per device of
+//!   that account (normal ones are consumed, the last-resort one never), plus each device's
+//!   credential and inbox address. Unknown name, malformed name and „no packages“ all answer
+//!   the same `nicht_gefunden`; there is no listing or search. Rate-limited per session token.
+
+use axum::extract::{Path, State};
+use axum::routing::get;
+use axum::{Json, Router};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::begrenzung::grenze;
+use crate::konto::{Sitzung, name_gueltig};
+use crate::{Eingabe, Fehler, Zustand, aus_b64, b64};
+
+/// Below this many normal key packages the device is asked to upload more.
+pub const WENIGE: i64 = 10;
+/// Max normal key packages stored per device (concept: 100 + one last-resort).
+pub const MAX_GESPEICHERT: i64 = 200;
+pub const MAX_PRO_UPLOAD: usize = 100;
+pub const MAX_PAKET: usize = 32 * 1024;
+
+pub fn routen() -> Router<Zustand> {
+    Router::new()
+        .route("/api/schluesselpakete", get(status).post(hochladen))
+        .route("/api/schluesselpakete/{name}", get(abrufen))
+}
+
+#[derive(Deserialize)]
+struct Hochladen {
+    #[serde(default)]
+    pakete: Vec<String>,
+    reserve: Option<String>,
+}
+
+fn status_von(conn: &rusqlite::Connection, geraet: i64) -> Result<Value, Fehler> {
+    let (anzahl, reserve): (i64, bool) = conn.query_row(
+        "SELECT COUNT(*) FILTER (WHERE letzte_reserve = 0),
+                COUNT(*) FILTER (WHERE letzte_reserve = 1) > 0
+         FROM schluesselpakete WHERE geraet = ?1",
+        [geraet],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(json!({
+        "schluesselpakete": anzahl,
+        "reserve": reserve,
+        "wenige_schluesselpakete": anzahl < WENIGE || !reserve,
+    }))
+}
+
+async fn status(State(z): State<Zustand>, s: Sitzung) -> Result<Json<Value>, Fehler> {
+    Ok(Json(status_von(&z.db(), s.geraet)?))
+}
+
+async fn hochladen(
+    State(z): State<Zustand>,
+    s: Sitzung,
+    Eingabe(a): Eingabe<Hochladen>,
+) -> Result<Json<Value>, Fehler> {
+    if a.pakete.len() > MAX_PRO_UPLOAD {
+        return Err(Fehler::Ungueltig("zu_viele"));
+    }
+    let gueltig = |p: Vec<u8>| {
+        if p.is_empty() || p.len() > MAX_PAKET {
+            Err(Fehler::Ungueltig("schluesselpaket"))
+        } else {
+            Ok(p)
+        }
+    };
+    let pakete = a
+        .pakete
+        .iter()
+        .map(|p| aus_b64(p).and_then(gueltig))
+        .collect::<Result<Vec<_>, _>>()?;
+    let reserve = a
+        .reserve
+        .as_deref()
+        .map(aus_b64)
+        .transpose()?
+        .map(gueltig)
+        .transpose()?;
+    let heute = z.heute();
+    let mut conn = z.db();
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let vorhanden: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM schluesselpakete WHERE geraet = ?1 AND letzte_reserve = 0",
+        [s.geraet],
+        |r| r.get(0),
+    )?;
+    if vorhanden + pakete.len() as i64 > MAX_GESPEICHERT {
+        return Err(Fehler::Grenze("zu_viele_schluesselpakete"));
+    }
+    for p in &pakete {
+        tx.execute(
+            "INSERT INTO schluesselpakete (geraet, paket, letzte_reserve, tag) VALUES (?1, ?2, 0, ?3)",
+            params![s.geraet, p, heute],
+        )?;
+    }
+    if let Some(r) = reserve {
+        tx.execute(
+            "DELETE FROM schluesselpakete WHERE geraet = ?1 AND letzte_reserve = 1",
+            [s.geraet],
+        )?;
+        tx.execute(
+            "INSERT INTO schluesselpakete (geraet, paket, letzte_reserve, tag) VALUES (?1, ?2, 1, ?3)",
+            params![s.geraet, r, heute],
+        )?;
+    }
+    let status = status_von(&tx, s.geraet)?;
+    tx.commit()?;
+    Ok(Json(status))
+}
+
+async fn abrufen(
+    State(z): State<Zustand>,
+    s: Sitzung,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, Fehler> {
+    z.begrenzer.zaehlen(
+        s.schluessel("schluesselpakete"),
+        grenze::SCHLUESSELPAKETE,
+        z.jetzt(),
+    )?;
+    if !name_gueltig(&name) {
+        return Err(Fehler::NichtGefunden);
+    }
+    let mut conn = z.db();
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let geraete: Vec<(i64, Vec<u8>, Vec<u8>)> = tx
+        .prepare(
+            "SELECT g.id, g.credential, p.token_hash FROM geraete g
+             JOIN konten k ON k.id = g.konto
+             JOIN geraete_postfaecher p ON p.geraet = g.id
+             WHERE k.name = ?1 AND g.id != ?2 ORDER BY g.id",
+        )?
+        .query_map(params![name, s.geraet], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut antwort = Vec::new();
+    for (geraet, credential, postfach) in geraete {
+        // Oldest normal package first; the last-resort one only when none is left.
+        let paket: Option<(i64, Vec<u8>, bool)> = tx
+            .query_row(
+                "SELECT id, paket, letzte_reserve FROM schluesselpakete WHERE geraet = ?1
+                 ORDER BY letzte_reserve, id LIMIT 1",
+                [geraet],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((id, paket, reserve)) = paket else {
+            continue;
+        };
+        if !reserve {
+            tx.execute("DELETE FROM schluesselpakete WHERE id = ?1", [id])?;
+        }
+        antwort.push(json!({
+            "credential": b64(&credential),
+            "postfach": b64(&postfach),
+            "schluesselpaket": b64(&paket),
+        }));
+    }
+    tx.commit()?;
+    if antwort.is_empty() {
+        return Err(Fehler::NichtGefunden);
+    }
+    Ok(Json(json!({ "geraete": antwort })))
+}

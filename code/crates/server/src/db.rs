@@ -1,0 +1,258 @@
+//! SQLite schema and migrations. The database holds no plaintext, no IP addresses and no exact
+//! timestamps: every time column is a day number (`unix seconds / 86400`, UTC). Secrets that
+//! grant access (session tokens, mailbox tokens, invite codes, file capabilities) are stored only
+//! as SHA-256 hashes.
+
+use std::path::Path;
+
+use rusqlite::Connection;
+
+/// Seconds per day; all stored times are `secs / TAG`.
+pub const TAG: u64 = 86_400;
+
+/// Day number of a unix time in seconds.
+pub fn tag(sekunden: u64) -> i64 {
+    (sekunden / TAG) as i64
+}
+
+/// Mailbox kinds in `nachrichten` / `lesemarken` (separate key spaces, so a client-chosen group
+/// id can never alias a device inbox or an account's request mailbox).
+pub mod art {
+    pub const GRUPPE: i64 = 1;
+    pub const GERAET: i64 = 2;
+    pub const ANFRAGE: i64 = 3;
+}
+
+/// Migrations in order; `PRAGMA user_version` counts the applied ones.
+const MIGRATIONEN: &[&str] = &[r#"
+CREATE TABLE einstellungen (
+    schluessel TEXT PRIMARY KEY,
+    wert TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE konten (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    tag INTEGER NOT NULL
+) STRICT;
+
+-- Device credential: Ed25519 + ML-DSA-65 public keys (login) and the opaque MLS credential.
+CREATE TABLE geraete (
+    id INTEGER PRIMARY KEY,
+    konto INTEGER NOT NULL REFERENCES konten(id) ON DELETE CASCADE,
+    ed25519 BLOB NOT NULL UNIQUE,
+    mldsa BLOB NOT NULL,
+    credential BLOB NOT NULL,
+    tag INTEGER NOT NULL
+) STRICT;
+CREATE INDEX geraete_konto ON geraete(konto);
+
+CREATE TABLE sitzungen (
+    token_hash BLOB PRIMARY KEY,
+    geraet INTEGER NOT NULL REFERENCES geraete(id) ON DELETE CASCADE,
+    ablauf_tag INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE schluesselpakete (
+    id INTEGER PRIMARY KEY,
+    geraet INTEGER NOT NULL REFERENCES geraete(id) ON DELETE CASCADE,
+    paket BLOB NOT NULL,
+    letzte_reserve INTEGER NOT NULL DEFAULT 0 CHECK (letzte_reserve IN (0, 1)),
+    tag INTEGER NOT NULL
+) STRICT;
+CREATE INDEX schluesselpakete_geraet ON schluesselpakete(geraet, letzte_reserve, id);
+CREATE UNIQUE INDEX schluesselpakete_reserve ON schluesselpakete(geraet) WHERE letzte_reserve = 1;
+
+-- Registration invites; konto NULL = created by the operator CLI.
+CREATE TABLE einladungen (
+    hash BLOB PRIMARY KEY,
+    konto INTEGER REFERENCES konten(id) ON DELETE CASCADE,
+    ablauf_tag INTEGER NOT NULL
+) STRICT;
+CREATE INDEX einladungen_konto ON einladungen(konto);
+
+CREATE TABLE kontaktcodes (
+    hash BLOB PRIMARY KEY,
+    konto INTEGER NOT NULL REFERENCES konten(id) ON DELETE CASCADE,
+    ablauf_tag INTEGER NOT NULL
+) STRICT;
+
+-- Device inbox: addressed by SHA-256 of the inbox token (published in the directory);
+-- fetching needs the token itself and the owning device's session.
+CREATE TABLE geraete_postfaecher (
+    token_hash BLOB PRIMARY KEY,
+    geraet INTEGER NOT NULL UNIQUE REFERENCES geraete(id) ON DELETE CASCADE,
+    naechste_seq INTEGER NOT NULL DEFAULT 1
+) STRICT;
+
+-- Contact-request mailbox, one per account.
+CREATE TABLE anfrage_postfaecher (
+    konto INTEGER PRIMARY KEY REFERENCES konten(id) ON DELETE CASCADE,
+    naechste_seq INTEGER NOT NULL DEFAULT 1
+) STRICT;
+
+-- Group mailbox: random id, current MLS epoch (commit ordering), next sequence number.
+CREATE TABLE gruppen_postfaecher (
+    id BLOB PRIMARY KEY,
+    epoche INTEGER NOT NULL,
+    naechste_seq INTEGER NOT NULL DEFAULT 1,
+    tag INTEGER NOT NULL
+) STRICT;
+
+-- Delivery tokens of a group mailbox (hashes). A commit may rotate the token; replaced tokens
+-- stay valid for the retention period so devices that missed several epochs can catch up.
+CREATE TABLE gruppen_token (
+    token_hash BLOB PRIMARY KEY,
+    postfach BLOB NOT NULL REFERENCES gruppen_postfaecher(id) ON DELETE CASCADE,
+    abgeloest_tag INTEGER
+) STRICT;
+CREATE INDEX gruppen_token_postfach ON gruppen_token(postfach);
+
+-- Opaque padded ciphertext; no sender. erwartet = devices that must acknowledge.
+CREATE TABLE nachrichten (
+    art INTEGER NOT NULL,
+    postfach BLOB NOT NULL,
+    seq INTEGER NOT NULL,
+    epoche INTEGER,
+    ist_commit INTEGER NOT NULL DEFAULT 0,
+    daten BLOB NOT NULL,
+    erwartet INTEGER NOT NULL,
+    tag INTEGER NOT NULL,
+    PRIMARY KEY (art, postfach, seq)
+) STRICT;
+CREATE INDEX nachrichten_tag ON nachrichten(tag);
+
+-- Per-reader cursor (last acknowledged seq); reader = device id or an anonymous group reader id.
+CREATE TABLE lesemarken (
+    art INTEGER NOT NULL,
+    postfach BLOB NOT NULL,
+    leser BLOB NOT NULL,
+    bis INTEGER NOT NULL,
+    tag INTEGER NOT NULL,
+    PRIMARY KEY (art, postfach, leser)
+) STRICT;
+
+-- Blobs: id = SHA-256 of the capability; content lives in <daten>/dateien/<hex id>.
+CREATE TABLE dateien (
+    id BLOB PRIMARY KEY,
+    groesse INTEGER NOT NULL,
+    erwartet INTEGER NOT NULL,
+    tag INTEGER NOT NULL
+) STRICT;
+CREATE INDEX dateien_tag ON dateien(tag);
+
+CREATE TABLE datei_abrufe (
+    datei BLOB NOT NULL REFERENCES dateien(id) ON DELETE CASCADE,
+    leser BLOB NOT NULL,
+    PRIMARY KEY (datei, leser)
+) STRICT;
+"#];
+
+/// Opens (or creates) the database and applies pending migrations.
+pub fn oeffnen(pfad: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(pfad)?;
+    einrichten(&conn)?;
+    Ok(conn)
+}
+
+/// In-memory database for tests.
+pub fn im_speicher() -> rusqlite::Result<Connection> {
+    let conn = Connection::open_in_memory()?;
+    einrichten(&conn)?;
+    Ok(conn)
+}
+
+fn einrichten(conn: &Connection) -> rusqlite::Result<()> {
+    // secure_delete overwrites deleted rows, so fetched ciphertext does not linger in free pages.
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;
+         PRAGMA busy_timeout = 5000;",
+    )?;
+    migrieren(conn)
+}
+
+fn migrieren(conn: &Connection) -> rusqlite::Result<()> {
+    let stand: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    for (i, sql) in MIGRATIONEN.iter().enumerate().skip(stand as usize) {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", i as i64 + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+/// Reads a setting from `einstellungen`.
+pub fn einstellung(conn: &Connection, schluessel: &str) -> rusqlite::Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    conn.query_row(
+        "SELECT wert FROM einstellungen WHERE schluessel = ?1",
+        [schluessel],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// Writes a setting to `einstellungen`.
+pub fn einstellung_setzen(conn: &Connection, schluessel: &str, wert: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO einstellungen (schluessel, wert) VALUES (?1, ?2)
+         ON CONFLICT(schluessel) DO UPDATE SET wert = excluded.wert",
+        [schluessel, wert],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Schema check: no column may hold IPs, exact times or plaintext-ish names.
+    #[test]
+    fn schema_ohne_ip_und_zeitstempel() {
+        let conn = im_speicher().unwrap();
+        let mut abfrage = conn
+            .prepare(
+                "SELECT m.name, p.name, p.type FROM sqlite_master m, pragma_table_info(m.name) p
+                 WHERE m.type = 'table'",
+            )
+            .unwrap();
+        let spalten: Vec<(String, String, String)> = abfrage
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(spalten.len() > 40);
+        for (tabelle, spalte, typ) in &spalten {
+            let s = spalte.to_lowercase();
+            for verboten in [
+                "ip", "adresse", "zeit", "time", "absender", "sender", "klartext",
+            ] {
+                assert!(!s.contains(verboten), "{tabelle}.{spalte}");
+            }
+            if s.contains("tag") {
+                assert_eq!(typ, "INTEGER", "{tabelle}.{spalte} must be a day number");
+            }
+        }
+    }
+
+    #[test]
+    fn migration_idempotent() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("t.db");
+        drop(oeffnen(&p).unwrap());
+        let conn = oeffnen(&p).unwrap();
+        let v: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(v as usize, MIGRATIONEN.len());
+        einstellung_setzen(&conn, "a", "1").unwrap();
+        einstellung_setzen(&conn, "a", "2").unwrap();
+        assert_eq!(einstellung(&conn, "a").unwrap().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn tag_rundet() {
+        assert_eq!(tag(TAG * 3 + 86_399), 3);
+    }
+}

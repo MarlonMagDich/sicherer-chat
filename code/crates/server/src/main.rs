@@ -1,53 +1,62 @@
-//! Sicherer Chat server: key directory and mailbox relay (from BA-04). BA-02: health and
-//! static web build with security headers.
+//! Sicherer Chat server binary: `server` serves; `server einladung` and
+//! `server registrierung offen|einladung` are operator commands (see `cli.rs`).
 
-mod statisch;
+use std::net::SocketAddr;
+use std::sync::Arc;
 
-use std::path::{Path, PathBuf};
-
-use axum::{Json, Router, routing::get};
-use serde_json::{Value, json};
-
-/// Runtime configuration from the environment.
-struct Konfig {
-    /// `CHAT_ADRESSE`, listen address (default `127.0.0.1:8080`).
-    adresse: String,
-    /// `CHAT_DATEN`, data directory (default `./daten`).
-    daten: PathBuf,
-    /// `CHAT_WEB`, web build to serve (default `web/dist`).
-    web: PathBuf,
-}
-
-impl Konfig {
-    fn aus_umgebung() -> Self {
-        Self {
-            adresse: std::env::var("CHAT_ADRESSE").unwrap_or_else(|_| "127.0.0.1:8080".into()),
-            daten: std::env::var("CHAT_DATEN")
-                .unwrap_or_else(|_| "./daten".into())
-                .into(),
-            web: std::env::var("CHAT_WEB")
-                .unwrap_or_else(|_| "web/dist".into())
-                .into(),
-        }
-    }
-}
-
-async fn gesundheit() -> Json<Value> {
-    Json(json!({ "ok": true }))
-}
-
-fn app(web: &Path) -> Router {
-    let api = Router::new().route("/api/gesundheit", get(gesundheit));
-    statisch::mit_kopfzeilen(api.merge(statisch::router(web)))
-}
+use server::{Konfig, SystemUhr, Zustand};
 
 #[tokio::main]
-async fn main() -> std::io::Result<()> {
-    let konfig = Konfig::aus_umgebung();
-    std::fs::create_dir_all(&konfig.daten)?;
-    let listener = tokio::net::TcpListener::bind(&konfig.adresse).await?;
-    eprintln!("sicherer-chat server on {}", konfig.adresse);
-    axum::serve(listener, app(&konfig.web))
+async fn main() -> std::process::ExitCode {
+    let konfig = match Konfig::aus_umgebung() {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("configuration: {e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let argumente: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(ergebnis) = server::cli::ausfuehren(&argumente, &konfig) {
+        return match ergebnis {
+            Ok(ausgabe) => {
+                println!("{ausgabe}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    // Logs: startup, cleanup counts and internal errors only. No access log, no remote
+    // addresses (the peer address is used in memory for rate limits only).
+    tracing_subscriber::fmt()
+        .with_target(false)
+        .with_ansi(false)
+        .without_time()
+        .with_max_level(tracing::Level::INFO)
+        .init();
+    let zustand = match Zustand::oeffnen(konfig.clone(), Arc::new(SystemUhr)) {
+        Ok(z) => z,
+        Err(e) => {
+            eprintln!("{e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    if let Err(e) = starten(zustand).await {
+        eprintln!("server: {e}");
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+async fn starten(zustand: Zustand) -> std::io::Result<()> {
+    let listener = tokio::net::TcpListener::bind(&zustand.konfig.adresse).await?;
+    tracing::info!("sicherer-chat server on {}", zustand.konfig.adresse);
+    server::ablauf::starten(zustand.clone());
+    let web = zustand.konfig.web.clone();
+    let app = server::app(zustand, &web).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })
@@ -56,11 +65,14 @@ async fn main() -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::path::Path;
+
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
+
+    use super::*;
 
     fn web() -> tempfile::TempDir {
         let d = tempfile::tempdir().unwrap();
@@ -75,7 +87,12 @@ mod tests {
     }
 
     async fn holen(web: &Path, pfad: &str) -> axum::response::Response {
-        app(web)
+        let z = Zustand::neu(
+            Konfig::default(),
+            server::db::im_speicher().unwrap(),
+            Arc::new(SystemUhr),
+        );
+        server::app(z, web)
             .oneshot(Request::get(pfad).body(Body::empty()).unwrap())
             .await
             .unwrap()
@@ -86,7 +103,10 @@ mod tests {
         let d = web();
         let antwort = holen(d.path(), "/api/gesundheit").await;
         assert_eq!(antwort.status(), StatusCode::OK);
-        assert_eq!(antwort.headers()["content-security-policy"], statisch::CSP);
+        assert_eq!(
+            antwort.headers()["content-security-policy"],
+            server::statisch::CSP
+        );
         let body = antwort.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], br#"{"ok":true}"#);
     }
@@ -98,7 +118,7 @@ mod tests {
             let a = holen(d.path(), pfad).await;
             assert_eq!(a.status(), StatusCode::OK, "{pfad}");
             let h = a.headers();
-            assert_eq!(h["content-security-policy"], statisch::CSP);
+            assert_eq!(h["content-security-policy"], server::statisch::CSP);
             assert!(
                 h["strict-transport-security"]
                     .to_str()

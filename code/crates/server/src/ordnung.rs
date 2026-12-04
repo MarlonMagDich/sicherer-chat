@@ -1,0 +1,251 @@
+//! MLS delivery-service ordering for group mailboxes (RFC 9420 §14: the DS orders handshake
+//! messages). The mailbox stores the group's current epoch. A commit for epoch n is accepted only
+//! while the mailbox is at epoch n: the first one wins and moves the mailbox to n + 1, every
+//! later commit for n is rejected with `epoche_veraltet` (and the current epoch), so its sender
+//! drops its pending commit, fetches the winner and retries. Application messages are tagged
+//! with the epoch they were encrypted in. Check and insert run in one immediate SQLite
+//! transaction, so concurrent deposits cannot both win.
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+
+use crate::{Fehler, db, hash};
+
+/// Max devices that may be expected to fetch one item (50 accounts × several devices).
+pub const MAX_ERWARTET: i64 = 500;
+
+/// A group deposit.
+pub struct Einwurf<'a> {
+    pub postfach: &'a [u8; 32],
+    pub token: &'a [u8],
+    pub epoche: i64,
+    pub commit: bool,
+    /// Commit only: token for the new epoch (the old one stays valid for the retention period).
+    pub neuer_token: Option<&'a [u8]>,
+    pub erwartet: i64,
+    pub daten: &'a [u8],
+}
+
+/// Result of an accepted group deposit.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Angenommen {
+    pub seq: i64,
+    /// Mailbox epoch after the deposit.
+    pub epoche: i64,
+}
+
+/// Checks a group delivery token; `NichtGefunden` for unknown mailbox or wrong token (same
+/// answer, so tokens cannot be probed per mailbox).
+pub fn token_pruefen(conn: &Connection, postfach: &[u8; 32], token: &[u8]) -> Result<(), Fehler> {
+    let ok: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM gruppen_token WHERE token_hash = ?1 AND postfach = ?2)",
+        params![hash(token), postfach],
+        |r| r.get(0),
+    )?;
+    if ok {
+        Ok(())
+    } else {
+        Err(Fehler::NichtGefunden)
+    }
+}
+
+/// Creates a group mailbox at `epoche` with its first delivery token.
+pub fn anlegen(
+    conn: &mut Connection,
+    postfach: &[u8; 32],
+    token: &[u8],
+    epoche: i64,
+    heute: i64,
+) -> Result<(), Fehler> {
+    if !(16..=64).contains(&token.len()) {
+        return Err(Fehler::Ungueltig("token"));
+    }
+    if epoche < 0 {
+        return Err(Fehler::Ungueltig("epoche"));
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let vorhanden: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM gruppen_postfaecher WHERE id = ?1)
+             OR EXISTS(SELECT 1 FROM gruppen_token WHERE token_hash = ?2)",
+        params![postfach, hash(token)],
+        |r| r.get(0),
+    )?;
+    if vorhanden {
+        return Err(Fehler::Grenze("postfach_existiert"));
+    }
+    tx.execute(
+        "INSERT INTO gruppen_postfaecher (id, epoche, tag) VALUES (?1, ?2, ?3)",
+        params![postfach, epoche, heute],
+    )?;
+    tx.execute(
+        "INSERT INTO gruppen_token (token_hash, postfach) VALUES (?1, ?2)",
+        params![hash(token), postfach],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Deposits into a group mailbox with commit ordering (one transaction).
+pub fn einwerfen(conn: &mut Connection, e: &Einwurf, heute: i64) -> Result<Angenommen, Fehler> {
+    if !(1..=MAX_ERWARTET).contains(&e.erwartet) {
+        return Err(Fehler::Ungueltig("erwartet"));
+    }
+    if e.neuer_token.is_some_and(|t| !(16..=64).contains(&t.len())) {
+        return Err(Fehler::Ungueltig("token"));
+    }
+    if e.neuer_token.is_some() && !e.commit {
+        return Err(Fehler::Ungueltig("neuer_token"));
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    token_pruefen(&tx, e.postfach, e.token)?;
+    let (epoche, seq): (i64, i64) = tx
+        .query_row(
+            "SELECT epoche, naechste_seq FROM gruppen_postfaecher WHERE id = ?1",
+            [e.postfach],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or(Fehler::NichtGefunden)?;
+    let neue_epoche = if e.commit {
+        if e.epoche != epoche {
+            return Err(Fehler::EpocheVeraltet(epoche));
+        }
+        epoche + 1
+    } else {
+        // Members lagging behind may still send in an older epoch; a future epoch is invalid.
+        if e.epoche > epoche || e.epoche < 0 {
+            return Err(Fehler::Ungueltig("epoche"));
+        }
+        epoche
+    };
+    tx.execute(
+        "INSERT INTO nachrichten (art, postfach, seq, epoche, ist_commit, daten, erwartet, tag)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            db::art::GRUPPE,
+            e.postfach,
+            seq,
+            e.epoche,
+            e.commit,
+            e.daten,
+            e.erwartet,
+            heute
+        ],
+    )?;
+    tx.execute(
+        "UPDATE gruppen_postfaecher SET epoche = ?2, naechste_seq = ?3 WHERE id = ?1",
+        params![e.postfach, neue_epoche, seq + 1],
+    )?;
+    if let Some(neu) = e.neuer_token {
+        tx.execute(
+            "UPDATE gruppen_token SET abgeloest_tag = ?2
+             WHERE postfach = ?1 AND abgeloest_tag IS NULL",
+            params![e.postfach, heute],
+        )?;
+        tx.execute(
+            "INSERT INTO gruppen_token (token_hash, postfach) VALUES (?1, ?2)
+             ON CONFLICT(token_hash) DO NOTHING",
+            params![hash(neu), e.postfach],
+        )?;
+    }
+    tx.commit()?;
+    Ok(Angenommen {
+        seq,
+        epoche: neue_epoche,
+    })
+}
+
+/// Current epoch of a group mailbox.
+pub fn epoche(conn: &Connection, postfach: &[u8]) -> Result<i64, Fehler> {
+    conn.query_row(
+        "SELECT epoche FROM gruppen_postfaecher WHERE id = ?1",
+        [postfach],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or(Fehler::NichtGefunden)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn einwurf<'a>(p: &'a [u8; 32], t: &'a [u8], epoche: i64, commit: bool) -> Einwurf<'a> {
+        Einwurf {
+            postfach: p,
+            token: t,
+            epoche,
+            commit,
+            neuer_token: None,
+            erwartet: 2,
+            daten: b"x",
+        }
+    }
+
+    #[test]
+    fn erster_commit_gewinnt() {
+        let mut c = db::im_speicher().unwrap();
+        let p = [7u8; 32];
+        let t = [1u8; 32];
+        anlegen(&mut c, &p, &t, 1, 0).unwrap();
+        assert_eq!(
+            anlegen(&mut c, &p, &[2u8; 32], 1, 0),
+            Err(Fehler::Grenze("postfach_existiert"))
+        );
+        let a = einwerfen(&mut c, &einwurf(&p, &t, 1, true), 0).unwrap();
+        assert_eq!(a, Angenommen { seq: 1, epoche: 2 });
+        assert_eq!(
+            einwerfen(&mut c, &einwurf(&p, &t, 1, true), 0),
+            Err(Fehler::EpocheVeraltet(2))
+        );
+        // Application messages: current and older epochs ok, future rejected.
+        assert_eq!(
+            einwerfen(&mut c, &einwurf(&p, &t, 2, false), 0)
+                .unwrap()
+                .seq,
+            2
+        );
+        assert_eq!(
+            einwerfen(&mut c, &einwurf(&p, &t, 1, false), 0)
+                .unwrap()
+                .seq,
+            3
+        );
+        assert_eq!(
+            einwerfen(&mut c, &einwurf(&p, &t, 3, false), 0),
+            Err(Fehler::Ungueltig("epoche"))
+        );
+        assert_eq!(
+            einwerfen(&mut c, &einwurf(&p, &t, 2, true), 0)
+                .unwrap()
+                .epoche,
+            3
+        );
+        assert_eq!(
+            einwerfen(&mut c, &einwurf(&p, &[9u8; 32], 3, false), 0),
+            Err(Fehler::NichtGefunden)
+        );
+    }
+
+    #[test]
+    fn tokenwechsel_alte_bleiben_gueltig() {
+        let mut c = db::im_speicher().unwrap();
+        let p = [7u8; 32];
+        let t1 = [1u8; 32];
+        let t2 = [2u8; 32];
+        let t3 = [3u8; 32];
+        anlegen(&mut c, &p, &t1, 0, 0).unwrap();
+        for (alt, neu, ep) in [(&t1, &t2, 0), (&t2, &t3, 1)] {
+            let mut e = einwurf(&p, alt, ep, true);
+            e.neuer_token = Some(neu);
+            einwerfen(&mut c, &e, 0).unwrap();
+        }
+        for t in [&t1, &t2, &t3] {
+            token_pruefen(&c, &p, t).unwrap();
+        }
+        // A device two epochs behind gets epoche_veraltet with its old token, not "unknown".
+        assert_eq!(
+            einwerfen(&mut c, &einwurf(&p, &t1, 0, true), 0),
+            Err(Fehler::EpocheVeraltet(2))
+        );
+    }
+}

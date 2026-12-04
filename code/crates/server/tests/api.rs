@@ -1,0 +1,1101 @@
+//! In-process API tests (BA-04 T10).
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use http_body_util::BodyExt;
+use libcrux_ml_dsa::ml_dsa_65 as mldsa;
+use serde_json::{Value, json};
+use server::{Konfig, TestUhr, Zustand, b64, hash, konto, zufall};
+use tower::ServiceExt;
+
+/// 2027-01-01 12:00 UTC.
+const START: u64 = 1_798_804_800;
+
+struct Umgebung {
+    z: Zustand,
+    uhr: Arc<TestUhr>,
+    app: Router,
+    _verzeichnis: tempfile::TempDir,
+}
+
+impl Umgebung {
+    fn neu() -> Self {
+        Self::mit(|_| {})
+    }
+
+    fn mit(anpassen: impl FnOnce(&mut Konfig)) -> Self {
+        let verzeichnis = tempfile::tempdir().unwrap();
+        let mut konfig = Konfig {
+            daten: verzeichnis.path().join("daten"),
+            web: verzeichnis.path().join("web"),
+            ..Konfig::default()
+        };
+        anpassen(&mut konfig);
+        let uhr = Arc::new(TestUhr::neu(START));
+        let z = Zustand::oeffnen(konfig.clone(), uhr.clone()).unwrap();
+        let app = server::app(z.clone(), &konfig.web);
+        Self {
+            z,
+            uhr,
+            app,
+            _verzeichnis: verzeichnis,
+        }
+    }
+
+    async fn roh(
+        &self,
+        methode: Method,
+        pfad: &str,
+        sitzung: Option<&str>,
+        body: Body,
+    ) -> (StatusCode, Vec<u8>) {
+        let mut a = Request::builder().method(methode).uri(pfad);
+        if let Some(s) = sitzung {
+            a = a.header("authorization", format!("Bearer {s}"));
+        }
+        let antwort = self
+            .app
+            .clone()
+            .oneshot(a.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = antwort.status();
+        let bytes = antwort.into_body().collect().await.unwrap().to_bytes();
+        (status, bytes.to_vec())
+    }
+
+    async fn json(
+        &self,
+        methode: Method,
+        pfad: &str,
+        sitzung: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let body = match body {
+            Some(b) => Body::from(b.to_string()),
+            None => Body::empty(),
+        };
+        let mut a = Request::builder().method(methode).uri(pfad);
+        if let Some(s) = sitzung {
+            a = a.header("authorization", format!("Bearer {s}"));
+        }
+        let antwort = self
+            .app
+            .clone()
+            .oneshot(
+                a.header("content-type", "application/json")
+                    .body(body)
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = antwort.status();
+        let bytes = antwort.into_body().collect().await.unwrap().to_bytes();
+        let wert = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, wert)
+    }
+
+    async fn herausforderung(&self) -> [u8; 32] {
+        let (s, v) = self
+            .json(Method::POST, "/api/herausforderung", None, None)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        server::aus_b64_fest(v["herausforderung"].as_str().unwrap()).unwrap()
+    }
+
+    fn einladung(&self) -> String {
+        server::einladungen::einladung_anlegen(&self.z.db(), None, self.z.jetzt()).unwrap()
+    }
+
+    /// Registers `name` with a fresh device; returns (status, body, device).
+    async fn registrieren(
+        &self,
+        name: &str,
+        einladung: Option<&str>,
+    ) -> (StatusCode, Value, Geraet) {
+        let g = Geraet::neu();
+        let h = self.herausforderung().await;
+        let credential = format!("credential:{name}").into_bytes();
+        let n = konto::registrierungs_nachricht(&h, &g.postfach(), &credential, name);
+        let (s, v) = self
+            .json(
+                Method::POST,
+                "/api/konto",
+                None,
+                Some(json!({
+                    "name": name,
+                    "einladung": einladung,
+                    "herausforderung": b64(&h),
+                    "geraet": {
+                        "ed25519": b64(&g.ed_pk),
+                        "mldsa": b64(g.ml.verification_key.as_slice()),
+                        "credential": b64(&credential),
+                        "postfach": b64(&g.postfach()),
+                        "signatur_ed25519": b64(&g.ed(&n)),
+                        "signatur_mldsa": b64(&g.mldsa(&n)),
+                    }
+                })),
+            )
+            .await;
+        (s, v, g)
+    }
+
+    /// Registers with a fresh operator invite and returns the session token.
+    async fn konto(&self, name: &str) -> (String, Geraet) {
+        let e = self.einladung();
+        let (s, v, g) = self.registrieren(name, Some(&e)).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        (v["sitzung"].as_str().unwrap().to_string(), g)
+    }
+}
+
+struct Geraet {
+    ed_sk: [u8; 32],
+    ed_pk: [u8; 32],
+    ml: mldsa::MLDSA65KeyPair,
+    postfach_token: [u8; 32],
+}
+
+impl Geraet {
+    fn neu() -> Self {
+        let ed_sk = zufall::<32>();
+        let mut ed_pk = [0u8; 32];
+        libcrux_ed25519::secret_to_public(&mut ed_pk, &ed_sk);
+        Self {
+            ed_sk,
+            ed_pk,
+            ml: mldsa::generate_key_pair(zufall::<32>()),
+            postfach_token: zufall::<32>(),
+        }
+    }
+
+    fn postfach(&self) -> [u8; 32] {
+        hash(&self.postfach_token)
+    }
+
+    fn ed(&self, n: &[u8]) -> [u8; 64] {
+        libcrux_ed25519::sign(n, &self.ed_sk).unwrap()
+    }
+
+    fn mldsa(&self, n: &[u8]) -> Vec<u8> {
+        mldsa::sign(
+            &self.ml.signing_key,
+            n,
+            konto::MLDSA_KONTEXT,
+            zufall::<32>(),
+        )
+        .unwrap()
+        .as_slice()
+        .to_vec()
+    }
+}
+
+async fn anmelden(u: &Umgebung, g: &Geraet) -> (StatusCode, Value) {
+    let h = u.herausforderung().await;
+    let n = konto::anmelde_nachricht(&h);
+    u.json(
+        Method::POST,
+        "/api/anmeldung",
+        None,
+        Some(json!({
+            "ed25519": b64(&g.ed_pk),
+            "herausforderung": b64(&h),
+            "signatur_ed25519": b64(&g.ed(&n)),
+            "signatur_mldsa": b64(&g.mldsa(&n)),
+        })),
+    )
+    .await
+}
+
+// ---------------------------------------------------------------- registration and login
+
+#[tokio::test]
+async fn registrierung_nur_mit_einladung() {
+    let u = Umgebung::neu();
+    let (s, v, _) = u.registrieren("alice", None).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("einladung_ungueltig"))
+    );
+    let (s, v, _) = u
+        .registrieren("alice", Some("aaaa-bbbb-cccc-dddd-eeee-ffff"))
+        .await;
+    assert_eq!(v["fehler"], "einladung_ungueltig", "{s}");
+
+    let e = u.einladung();
+    let (s, v, _) = u.registrieren("alice", Some(&e)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["name"], "alice");
+    // One-time: the same invite does not work twice.
+    let (_, v, _) = u.registrieren("bob", Some(&e)).await;
+    assert_eq!(v["fehler"], "einladung_ungueltig");
+}
+
+#[tokio::test]
+async fn name_vergeben_verbraucht_einladung_nicht() {
+    let u = Umgebung::neu();
+    u.konto("alice").await;
+    let e = u.einladung();
+    let (s, v, _) = u.registrieren("alice", Some(&e)).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::CONFLICT, Some("name_vergeben"))
+    );
+    let (s, _, _) = u.registrieren("bob", Some(&e)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    // Name rule.
+    let (s, v, _) = u.registrieren("Ungueltig!", Some(&u.einladung())).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("ungueltig"))
+    );
+}
+
+#[tokio::test]
+async fn einladung_laeuft_ab() {
+    let u = Umgebung::neu();
+    let e = u.einladung();
+    u.uhr.vorstellen(7 * 86_400 + 3600);
+    let (_, v, _) = u.registrieren("alice", Some(&e)).await;
+    assert_eq!(v["fehler"], "einladung_ungueltig");
+}
+
+#[tokio::test]
+async fn schalter_offen_per_umgebung_und_cli() {
+    let u = Umgebung::mit(|k| k.registrierung = server::Registrierung::Offen);
+    let (s, _, _) = u.registrieren("alice", None).await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    let u = Umgebung::neu();
+    server::db::einstellung_setzen(&u.z.db(), "registrierung", "offen").unwrap();
+    let (s, _, _) = u.registrieren("alice", None).await;
+    assert_eq!(s, StatusCode::CREATED);
+    server::db::einstellung_setzen(&u.z.db(), "registrierung", "einladung").unwrap();
+    let (_, v, _) = u.registrieren("bob", None).await;
+    assert_eq!(v["fehler"], "einladung_ungueltig");
+}
+
+#[tokio::test]
+async fn registrierung_braucht_beide_signaturen() {
+    let u = Umgebung::neu();
+    let g = Geraet::neu();
+    let h = u.herausforderung().await;
+    let n = konto::registrierungs_nachricht(&h, &g.postfach(), b"c", "alice");
+    let fremd = Geraet::neu();
+    let (s, v) = u
+        .json(
+            Method::POST,
+            "/api/konto",
+            None,
+            Some(json!({
+                "name": "alice", "einladung": u.einladung(), "herausforderung": b64(&h),
+                "geraet": {
+                    "ed25519": b64(&g.ed_pk), "mldsa": b64(g.ml.verification_key.as_slice()),
+                    "credential": b64(b"c"), "postfach": b64(&g.postfach()),
+                    "signatur_ed25519": b64(&g.ed(&n)), "signatur_mldsa": b64(&fremd.mldsa(&n)),
+                }
+            })),
+        )
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("signatur_ungueltig"))
+    );
+}
+
+#[tokio::test]
+async fn anmeldung_und_sitzung() {
+    let u = Umgebung::neu();
+    let (_, g) = u.konto("alice").await;
+    let (s, v) = anmelden(&u, &g).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let sitzung = v["sitzung"].as_str().unwrap().to_string();
+    assert_eq!(v["name"], "alice");
+
+    // Unknown device and replayed challenge get the same answer.
+    let (s, v) = anmelden(&u, &Geraet::neu()).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("anmeldung_fehlgeschlagen"))
+    );
+
+    let (s, _) = u
+        .json(Method::POST, "/api/abmeldung", Some(&sitzung), None)
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, v) = u
+        .json(Method::POST, "/api/abmeldung", Some(&sitzung), None)
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("nicht_angemeldet"))
+    );
+}
+
+#[tokio::test]
+async fn sitzung_laeuft_ab() {
+    let u = Umgebung::neu();
+    let (sitzung, _) = u.konto("alice").await;
+    u.uhr.vorstellen((konto::SITZUNG_TAGE as u64 + 1) * 86_400);
+    let (s, _) = u
+        .json(Method::POST, "/api/abmeldung", Some(&sitzung), None)
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+// ---------------------------------------------------------------- key directory
+
+async fn pakete_hochladen(u: &Umgebung, sitzung: &str, anzahl: usize, reserve: bool) -> Value {
+    let pakete: Vec<String> = (0..anzahl)
+        .map(|i| b64(format!("paket-{i}").as_bytes()))
+        .collect();
+    let mut body = json!({ "pakete": pakete });
+    if reserve {
+        body["reserve"] = json!(b64(b"reserve"));
+    }
+    let (s, v) = u
+        .json(
+            Method::POST,
+            "/api/schluesselpakete",
+            Some(sitzung),
+            Some(body),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+#[tokio::test]
+async fn schluesselpakete_werden_verbraucht_reserve_nie() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (bob, _) = u.konto("bob").await;
+    let v = pakete_hochladen(&u, &bob, 2, true).await;
+    assert_eq!(v["schluesselpakete"], 2);
+    assert_eq!(v["wenige_schluesselpakete"], true);
+
+    let mut erhalten = Vec::new();
+    for _ in 0..4 {
+        let (s, v) = u
+            .json(Method::GET, "/api/schluesselpakete/bob", Some(&alice), None)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let g = &v["geraete"].as_array().unwrap()[0];
+        assert!(g["credential"].is_string() && g["postfach"].is_string());
+        erhalten.push(g["schluesselpaket"].as_str().unwrap().to_string());
+    }
+    assert_eq!(
+        erhalten,
+        [
+            b64(b"paket-0"),
+            b64(b"paket-1"),
+            b64(b"reserve"),
+            b64(b"reserve")
+        ]
+    );
+    let (_, v) = u
+        .json(Method::GET, "/api/schluesselpakete", Some(&bob), None)
+        .await;
+    assert_eq!(
+        (v["schluesselpakete"].as_i64(), v["reserve"].as_bool()),
+        (Some(0), Some(true))
+    );
+
+    let v = pakete_hochladen(&u, &bob, 20, true).await;
+    assert_eq!(v["wenige_schluesselpakete"], false);
+}
+
+#[tokio::test]
+async fn keine_aufzaehlung_im_verzeichnis() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (_bob, _) = u.konto("bob").await; // registered, but without key packages
+    let mut antworten = Vec::new();
+    for pfad in ["bob", "niemand", "Ungueltig!", "bo"] {
+        let (s, v) = u
+            .json(
+                Method::GET,
+                &format!("/api/schluesselpakete/{pfad}"),
+                Some(&alice),
+                None,
+            )
+            .await;
+        antworten.push((s, v));
+    }
+    for (s, v) in &antworten {
+        assert_eq!(
+            (*s, v),
+            (
+                StatusCode::NOT_FOUND,
+                &json!({ "fehler": "nicht_gefunden" })
+            )
+        );
+    }
+    // No listing endpoint, and no lookup without a session.
+    let (s, _) = u
+        .json(Method::GET, "/api/schluesselpakete/", Some(&alice), None)
+        .await;
+    assert_ne!(s, StatusCode::OK);
+    let (s, _) = u
+        .json(Method::GET, "/api/schluesselpakete/bob", None, None)
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn verzeichnis_ratenbegrenzung_pro_sitzung() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (carol, _) = u.konto("carol").await;
+    let (max, _) = server::begrenzung::grenze::SCHLUESSELPAKETE;
+    for _ in 0..max {
+        let (s, _) = u
+            .json(
+                Method::GET,
+                "/api/schluesselpakete/niemand",
+                Some(&alice),
+                None,
+            )
+            .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+    let (s, v) = u
+        .json(
+            Method::GET,
+            "/api/schluesselpakete/niemand",
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("zu_viele_anfragen"))
+    );
+    // Another session is unaffected; after the window the limit resets.
+    let (s, _) = u
+        .json(
+            Method::GET,
+            "/api/schluesselpakete/niemand",
+            Some(&carol),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    u.uhr.vorstellen(3600);
+    let (s, _) = u
+        .json(
+            Method::GET,
+            "/api/schluesselpakete/niemand",
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+// ---------------------------------------------------------------- invites and contact codes
+
+#[tokio::test]
+async fn einladungen_pro_konto_begrenzt() {
+    let u = Umgebung::mit(|k| k.einladungen_pro_konto = 2);
+    let (alice, _) = u.konto("alice").await;
+    let mut codes = Vec::new();
+    for i in 1..=2 {
+        let (s, v) = u
+            .json(Method::POST, "/api/einladungen", Some(&alice), None)
+            .await;
+        assert_eq!(
+            (s, v["offen"].as_i64()),
+            (StatusCode::CREATED, Some(i)),
+            "{v}"
+        );
+        codes.push(v["code"].as_str().unwrap().to_string());
+    }
+    let (s, v) = u
+        .json(Method::POST, "/api/einladungen", Some(&alice), None)
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::CONFLICT, Some("einladungen_aufgebraucht"))
+    );
+    // A used invite frees a slot.
+    let (s, _, _) = u.registrieren("bob", Some(&codes[0])).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (_, v) = u
+        .json(Method::GET, "/api/einladungen", Some(&alice), None)
+        .await;
+    assert_eq!(v, json!({ "offen": 1, "max": 2 }));
+}
+
+#[tokio::test]
+async fn kontaktcode_24_stunden_einmalig() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (bob, _) = u.konto("bob").await;
+    let neu = || async {
+        let (s, v) = u
+            .json(Method::POST, "/api/kontaktcodes", Some(&alice), None)
+            .await;
+        assert_eq!(s, StatusCode::CREATED);
+        v["code"].as_str().unwrap().to_string()
+    };
+    let einloesen = |code: String| {
+        let u = &u;
+        let bob = bob.clone();
+        async move {
+            u.json(
+                Method::POST,
+                "/api/kontaktcodes/einloesen",
+                Some(&bob),
+                Some(json!({ "code": code })),
+            )
+            .await
+        }
+    };
+    let code = neu().await;
+    let (s, v) = einloesen(code.clone()).await;
+    assert_eq!((s, v), (StatusCode::OK, json!({ "name": "alice" })));
+    let (s, v) = einloesen(code).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("code_ungueltig"))
+    );
+
+    let code = neu().await;
+    u.uhr.vorstellen(23 * 3600);
+    let spaeter = neu().await;
+    u.uhr.vorstellen(3600);
+    let (_, v) = einloesen(code).await;
+    assert_eq!(v["fehler"], "code_ungueltig", "expired after 24 h");
+    let (s, _) = einloesen(spaeter).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+// ---------------------------------------------------------------- relay (WebSocket)
+
+use futures_util::{SinkExt, StreamExt};
+use tokio_tungstenite::tungstenite::Message;
+
+type Strom =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+impl Umgebung {
+    /// Serves the app on a real socket (needed for WebSocket).
+    async fn starten(&self) -> std::net::SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = listener.local_addr().unwrap();
+        let app = self
+            .app
+            .clone()
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        adresse
+    }
+}
+
+struct Ws {
+    strom: Strom,
+    id: u64,
+    hinweise: Vec<Value>,
+}
+
+impl Ws {
+    async fn neu(adresse: std::net::SocketAddr, sitzung: &str) -> Self {
+        let (strom, _) = tokio_tungstenite::connect_async(format!("ws://{adresse}/api/ws"))
+            .await
+            .unwrap();
+        let mut ws = Self {
+            strom,
+            id: 0,
+            hinweise: Vec::new(),
+        };
+        let a = ws
+            .rufen(json!({ "typ": "anmelden", "sitzung": sitzung }))
+            .await;
+        assert_eq!(a["ok"], true, "{a}");
+        ws
+    }
+
+    async fn rufen(&mut self, mut befehl: Value) -> Value {
+        self.id += 1;
+        befehl["id"] = json!(self.id);
+        self.strom
+            .send(Message::text(befehl.to_string()))
+            .await
+            .unwrap();
+        loop {
+            let v = self.lesen().await;
+            if v["id"] == json!(self.id) {
+                return v;
+            }
+            self.hinweise.push(v);
+        }
+    }
+
+    async fn lesen(&mut self) -> Value {
+        let m = tokio::time::timeout(std::time::Duration::from_secs(5), self.strom.next())
+            .await
+            .expect("reply within 5 s")
+            .unwrap()
+            .unwrap();
+        serde_json::from_str(m.to_text().unwrap()).unwrap()
+    }
+
+    async fn hinweis(&mut self) -> Value {
+        if !self.hinweise.is_empty() {
+            return self.hinweise.remove(0);
+        }
+        self.lesen().await
+    }
+}
+
+fn gruppe(epoche: i64) -> ([u8; 32], [u8; 32], Value) {
+    let p = zufall::<32>();
+    let t = zufall::<32>();
+    let b =
+        json!({ "typ": "gruppe_anlegen", "postfach": b64(&p), "token": b64(&t), "epoche": epoche });
+    (p, t, b)
+}
+
+fn anzahl_nachrichten(u: &Umgebung) -> i64 {
+    u.z.db()
+        .query_row("SELECT COUNT(*) FROM nachrichten", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn ws_ohne_anmeldung_abgewiesen() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (strom, _) = tokio_tungstenite::connect_async(format!("ws://{adresse}/api/ws"))
+        .await
+        .unwrap();
+    let mut ws = Ws {
+        strom,
+        id: 0,
+        hinweise: Vec::new(),
+    };
+    let (_, _, b) = gruppe(1);
+    assert_eq!(ws.rufen(b).await["fehler"], "nicht_angemeldet");
+    let a = ws
+        .rufen(json!({ "typ": "anmelden", "sitzung": b64(&[0u8; 32]) }))
+        .await;
+    assert_eq!(a["fehler"], "nicht_angemeldet");
+}
+
+#[tokio::test]
+async fn gruppe_mehrere_geraete_loeschen_nach_allen_quittungen() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let (bob, _) = u.konto("bob").await;
+    let mut a = Ws::neu(adresse, &alice).await;
+    let mut b = Ws::neu(adresse, &bob).await;
+    let (p, t, anlegen) = gruppe(1);
+    assert_eq!(a.rufen(anlegen.clone()).await["ok"], true);
+    assert_eq!(a.rufen(anlegen).await["fehler"], "postfach_existiert");
+
+    let leser: Vec<String> = (0..3).map(|_| b64(&zufall::<16>())).collect();
+    let abholen = |l: &str| json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t), "leser": l });
+    // Bob subscribes (empty mailbox), then Alice deposits two items for 3 expected devices.
+    let leer = b.rufen(abholen(&leser[0])).await;
+    assert_eq!(
+        (
+            leer["eintraege"].as_array().unwrap().len(),
+            leer["epoche"].as_i64()
+        ),
+        (0, Some(1))
+    );
+    for i in 1..=2 {
+        let r = a
+            .rufen(json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                           "epoche": 1, "commit": false, "erwartet": 3, "daten": b64(format!("m{i}").as_bytes()) }))
+            .await;
+        assert_eq!(
+            (r["ok"].as_bool(), r["seq"].as_i64()),
+            (Some(true), Some(i)),
+            "{r}"
+        );
+    }
+    let h = b.hinweis().await;
+    assert_eq!(
+        h,
+        json!({ "typ": "neu", "ziel": "gruppe", "postfach": b64(&p) })
+    );
+
+    for l in &leser {
+        let r = b.rufen(abholen(l)).await;
+        let e = r["eintraege"].as_array().unwrap();
+        assert_eq!(e.len(), 2, "{r}");
+        assert_eq!(
+            (
+                e[0]["seq"].as_i64(),
+                e[0]["epoche"].as_i64(),
+                e[0]["commit"].as_bool()
+            ),
+            (Some(1), Some(1), Some(false))
+        );
+        assert_eq!(e[1]["daten"], b64(b"m2"));
+    }
+    let quittieren = |l: &str, bis: i64| json!({ "typ": "quittieren", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t), "leser": l, "bis": bis });
+    // Two of three devices acknowledged: still there; the same device twice does not count twice.
+    assert_eq!(b.rufen(quittieren(&leser[0], 2)).await["geloescht"], 0);
+    assert_eq!(b.rufen(quittieren(&leser[0], 2)).await["geloescht"], 0);
+    assert_eq!(b.rufen(quittieren(&leser[1], 1)).await["geloescht"], 0);
+    // Cursor: reader 1 only sees seq 2 now.
+    let r = b.rufen(abholen(&leser[1])).await;
+    assert_eq!(r["eintraege"].as_array().unwrap().len(), 1);
+    assert_eq!(b.rufen(quittieren(&leser[2], 99)).await["geloescht"], 1);
+    assert_eq!(anzahl_nachrichten(&u), 1);
+    assert_eq!(b.rufen(quittieren(&leser[1], 2)).await["geloescht"], 1);
+    assert_eq!(anzahl_nachrichten(&u), 0);
+
+    // Wrong token: same answer as unknown mailbox.
+    let r = b.rufen(json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&[1u8; 32]) })).await;
+    assert_eq!(r["fehler"], "nicht_gefunden");
+}
+
+#[tokio::test]
+async fn geraet_postfach_und_kontaktanfrage() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let (bob, bob_g) = u.konto("bob").await;
+    // Second device of bob (device linking is BA-09; inserted directly here).
+    let zweit = Geraet::neu();
+    {
+        let c = u.z.db();
+        c.execute(
+            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag)
+             SELECT konto, ?1, ?2, x'00', 0 FROM geraete LIMIT 1 OFFSET 1",
+            rusqlite::params![zweit.ed_pk, zweit.ml.verification_key.as_slice()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO geraete_postfaecher (token_hash, geraet) VALUES (?1, last_insert_rowid())",
+            [zweit.postfach()],
+        )
+        .unwrap();
+    }
+    let (s, v) = anmelden(&u, &zweit).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let bob2 = v["sitzung"].as_str().unwrap().to_string();
+
+    let mut a = Ws::neu(adresse, &alice).await;
+    let mut b1 = Ws::neu(adresse, &bob).await;
+    let mut b2 = Ws::neu(adresse, &bob2).await;
+
+    // Device inbox: Welcome to bob's first device by its public address.
+    let r = a
+        .rufen(json!({ "typ": "einwerfen", "ziel": "geraet", "postfach": b64(&bob_g.postfach()), "daten": b64(b"welcome") }))
+        .await;
+    assert_eq!(r["seq"], 1, "{r}");
+    let geraet_abholen =
+        json!({ "typ": "abholen", "ziel": "geraet", "token": b64(&bob_g.postfach_token) });
+    // Only the owning device may fetch, even with the token.
+    assert_eq!(
+        b2.rufen(geraet_abholen.clone()).await["fehler"],
+        "nicht_gefunden"
+    );
+    let r = b1.rufen(geraet_abholen.clone()).await;
+    assert_eq!(
+        r["eintraege"],
+        json!([{ "seq": 1, "daten": b64(b"welcome") }])
+    );
+    let r = b1
+        .rufen(json!({ "typ": "quittieren", "ziel": "geraet", "token": b64(&bob_g.postfach_token), "bis": 1 }))
+        .await;
+    assert_eq!(r["geloescht"], 1);
+
+    // Contact request to bob: both devices must fetch it.
+    b2.rufen(json!({ "typ": "abholen", "ziel": "anfrage" }))
+        .await;
+    let r = a
+        .rufen(
+            json!({ "typ": "einwerfen", "ziel": "anfrage", "name": "bob", "daten": b64(b"hallo") }),
+        )
+        .await;
+    assert_eq!(r["seq"], 1);
+    assert_eq!(
+        b2.hinweis().await,
+        json!({ "typ": "neu", "ziel": "anfrage" })
+    );
+    let r = a
+        .rufen(
+            json!({ "typ": "einwerfen", "ziel": "anfrage", "name": "niemand", "daten": b64(b"x") }),
+        )
+        .await;
+    assert_eq!(r["fehler"], "nicht_gefunden");
+    for ws in [&mut b1, &mut b2] {
+        let r = ws
+            .rufen(json!({ "typ": "abholen", "ziel": "anfrage" }))
+            .await;
+        assert_eq!(r["eintraege"][0]["daten"], b64(b"hallo"));
+    }
+    let q = json!({ "typ": "quittieren", "ziel": "anfrage", "bis": 1 });
+    assert_eq!(b1.rufen(q.clone()).await["geloescht"], 0);
+    assert_eq!(b2.rufen(q).await["geloescht"], 1);
+    assert_eq!(anzahl_nachrichten(&u), 0);
+}
+
+#[tokio::test]
+async fn konkurrierende_commits_genau_einer_gewinnt() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let (p, t, anlegen) = gruppe(5);
+    assert_eq!(
+        Ws::neu(adresse, &alice).await.rufen(anlegen).await["ok"],
+        true
+    );
+    let mut verbindungen = Vec::new();
+    for _ in 0..12 {
+        verbindungen.push(Ws::neu(adresse, &alice).await);
+    }
+    let ergebnisse = futures_util::future::join_all(verbindungen.iter_mut().enumerate().map(
+        |(i, ws)| {
+            ws.rufen(json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                             "epoche": 5, "commit": true, "erwartet": 2, "neuer_token": b64(&[i as u8 + 1; 32]),
+                             "daten": b64(format!("commit-{i}").as_bytes()) }))
+        },
+    ))
+    .await;
+    let gewonnen: Vec<&Value> = ergebnisse.iter().filter(|r| r["ok"] == true).collect();
+    assert_eq!(gewonnen.len(), 1, "{ergebnisse:?}");
+    assert_eq!(
+        (gewonnen[0]["seq"].as_i64(), gewonnen[0]["epoche"].as_i64()),
+        (Some(1), Some(6))
+    );
+    for r in ergebnisse.iter().filter(|r| r["ok"] != true) {
+        assert_eq!(r["fehler"], "epoche_veraltet");
+        assert_eq!(r["epoche"], 6);
+    }
+    let ws = &mut verbindungen[0];
+    let r = ws
+        .rufen(json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t) }))
+        .await;
+    assert_eq!(r["eintraege"].as_array().unwrap().len(), 1);
+    assert_eq!(r["eintraege"][0]["commit"], true);
+    // Next epoch: a commit for 6 is accepted once.
+    let commit6 = json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                          "epoche": 6, "commit": true, "erwartet": 2, "daten": b64(b"c6") });
+    assert_eq!(ws.rufen(commit6.clone()).await["epoche"], 7);
+    assert_eq!(ws.rufen(commit6).await["fehler"], "epoche_veraltet");
+}
+
+#[tokio::test]
+async fn eintrag_groesse_begrenzt() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let mut ws = Ws::neu(adresse, &alice).await;
+    let (p, t, anlegen) = gruppe(0);
+    ws.rufen(anlegen).await;
+    let einwurf = |n: usize, commit: bool| {
+        json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                                     "epoche": 0, "commit": commit, "erwartet": 1, "daten": b64(&vec![0u8; n]) })
+    };
+    let r = ws
+        .rufen(einwurf(server::relais::MAX_ANWENDUNG, false))
+        .await;
+    assert_eq!(r["ok"], true);
+    let r = ws
+        .rufen(einwurf(server::relais::MAX_ANWENDUNG + 1, false))
+        .await;
+    assert_eq!(r["fehler"], "zu_gross");
+    let r = ws
+        .rufen(einwurf(server::relais::MAX_ANWENDUNG + 1, true))
+        .await;
+    assert_eq!(r["ok"], true, "commits may be larger");
+}
+
+// ---------------------------------------------------------------- blobs
+
+fn dateien_auf_platte(u: &Umgebung) -> usize {
+    std::fs::read_dir(u.z.konfig.dateien()).unwrap().count()
+}
+
+#[tokio::test]
+async fn datei_lebenszyklus() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (bob, _) = u.konto("bob").await;
+    let inhalt: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let (s, body) = u
+        .roh(
+            Method::POST,
+            "/api/dateien?erwartet=2",
+            Some(&alice),
+            Body::from(inhalt.clone()),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    let datei = v["datei"].as_str().unwrap().to_string();
+    assert_eq!(v["groesse"], 300_000);
+    assert_eq!(dateien_auf_platte(&u), 1);
+
+    let laden = |leser: &'static [u8]| {
+        let pfad = format!("/api/dateien/{datei}?leser={}", b64(leser));
+        let bob = bob.clone();
+        let u = &u;
+        async move { u.roh(Method::GET, &pfad, Some(&bob), Body::empty()).await }
+    };
+    let (s, daten) = laden(b"leser-eins-123456").await;
+    assert_eq!((s, daten == inhalt), (StatusCode::OK, true));
+    // Same reader again does not count twice.
+    let (s, _) = laden(b"leser-eins-123456").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(dateien_auf_platte(&u), 1);
+    let (s, daten) = laden(b"leser-zwei-123456").await;
+    assert_eq!((s, daten.len()), (StatusCode::OK, inhalt.len()));
+    assert_eq!(
+        dateien_auf_platte(&u),
+        0,
+        "deleted after all recipients fetched"
+    );
+    let (s, _) = laden(b"leser-drei-123456").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Unknown capability and no session.
+    let (s, _) = u
+        .roh(
+            Method::GET,
+            &format!("/api/dateien/{}?leser={}", b64(&[0u8; 32]), b64(&[1u8; 16])),
+            Some(&bob),
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = u
+        .roh(
+            Method::POST,
+            "/api/dateien?erwartet=1",
+            None,
+            Body::from("x"),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn datei_zu_gross_wird_verworfen() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let stuecke = (server::dateien::MAX_DATEI / (1024 * 1024) + 1) as usize;
+    let strom = futures_util::stream::iter(
+        (0..stuecke)
+            .map(|_| Ok::<_, std::io::Error>(axum::body::Bytes::from(vec![7u8; 1024 * 1024]))),
+    );
+    let (s, body) = u
+        .roh(
+            Method::POST,
+            "/api/dateien?erwartet=1",
+            Some(&alice),
+            Body::from_stream(strom),
+        )
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(dateien_auf_platte(&u), 0, "partial upload removed");
+}
+
+// ---------------------------------------------------------------- expiry
+
+#[tokio::test]
+async fn ablauf_nach_vier_tagen_mit_falscher_uhr() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let (_bob, bob_g) = u.konto("bob").await;
+    let mut ws = Ws::neu(adresse, &alice).await;
+    let r = ws
+        .rufen(json!({ "typ": "einwerfen", "ziel": "geraet", "postfach": b64(&bob_g.postfach()), "daten": b64(b"nie abgeholt") }))
+        .await;
+    assert_eq!(r["ok"], true);
+    let (s, _) = u
+        .roh(
+            Method::POST,
+            "/api/dateien?erwartet=1",
+            Some(&alice),
+            Body::from("blob"),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (_, v) = u
+        .json(Method::POST, "/api/kontaktcodes", Some(&alice), None)
+        .await;
+    assert!(v["code"].is_string());
+    pakete_hochladen(&u, &alice, 1, true).await;
+
+    // START is 12:00; after 3 days and 11 h (day 3, 23:00) everything undelivered is still there.
+    u.uhr.vorstellen(3 * 86_400 + 11 * 3600);
+    let b = server::ablauf::aufraeumen(&u.z).await.unwrap();
+    assert_eq!((b.nachrichten, b.dateien), (0, 0));
+    assert_eq!(b.codes, 1, "contact code (24 h) expired");
+    assert_eq!(anzahl_nachrichten(&u), 1);
+    assert_eq!(dateien_auf_platte(&u), 1);
+
+    // Day 4 begins: items deposited on day 0 are gone (at most 4 days on the server).
+    u.uhr.vorstellen(3600);
+    let b = server::ablauf::aufraeumen(&u.z).await.unwrap();
+    assert_eq!((b.nachrichten, b.dateien), (1, 1));
+    assert_eq!(anzahl_nachrichten(&u), 0);
+    assert_eq!(dateien_auf_platte(&u), 0);
+
+    // Key packages after 60 days, sessions after 30 (alice must log in again).
+    u.uhr.vorstellen(60 * 86_400);
+    let b = server::ablauf::aufraeumen(&u.z).await.unwrap();
+    assert_eq!(b.schluesselpakete, 2);
+    assert_eq!(b.sitzungen, 2);
+}
+
+// ---------------------------------------------------------------- privacy: client IP
+
+async fn herausforderung_von(u: &Umgebung, peer: &str, cf: &str) -> StatusCode {
+    let peer: std::net::SocketAddr = format!("{peer}:40000").parse().unwrap();
+    let a = Request::post("/api/herausforderung")
+        .header("cf-connecting-ip", cf)
+        .extension(axum::extract::ConnectInfo(peer))
+        .body(Body::empty())
+        .unwrap();
+    u.app.clone().oneshot(a).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn cf_connecting_ip_nur_von_cloudflared() {
+    let u = Umgebung::mit(|k| k.vertrauter_proxy = Some("10.0.0.1".parse().unwrap()));
+    let (max, _) = server::begrenzung::grenze::HERAUSFORDERUNG;
+    // Behind cloudflared: each real client has its own limit.
+    for i in 0..=max {
+        let s = herausforderung_von(&u, "10.0.0.1", &format!("203.0.113.{}", i % 2)).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    // Direct peer: a spoofed header does not escape the peer's limit.
+    for i in 0..max {
+        assert_eq!(
+            herausforderung_von(&u, "10.0.0.9", &format!("198.51.100.{i}")).await,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        herausforderung_von(&u, "10.0.0.9", "198.51.100.250").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // No IP ends up in the database files.
+    let mut bytes = Vec::new();
+    for endung in ["chat.db", "chat.db-wal"] {
+        if let Ok(b) = std::fs::read(u.z.konfig.daten.join(endung)) {
+            bytes.extend(b);
+        }
+    }
+    for ip in ["10.0.0.9", "198.51.100", "203.0.113"] {
+        assert!(!bytes.windows(ip.len()).any(|w| w == ip.as_bytes()), "{ip}");
+    }
+}
