@@ -5,6 +5,8 @@ import {
   identitaetTeilen,
   pausiert,
   schluesselGeaendert,
+  sicherheitsQrKodieren,
+  sicherheitsQrLesen,
   verifizieren,
   type JsonAblage,
   type Kontakt,
@@ -91,4 +93,12 @@ describe("Kontakte", () => {
     expect(t.mldsa.length).toBe(1952);
     expect(() => identitaetTeilen(id.slice(0, 100))).toThrow();
   });
+});
+
+it("Sicherheitsnummer-QR hin und zurück", () => {
+  const qr = new Uint8Array(65).fill(4);
+  qr[0] = 1;
+  expect(sicherheitsQrLesen(sicherheitsQrKodieren(qr))).toEqual(qr);
+  expect(sicherheitsQrLesen(sicherheitsQrKodieren(qr.slice(0, 64)))).toBeUndefined();
+  expect(sicherheitsQrLesen("sicherer-chat:kontakt:1:x")).toBeUndefined();
 });

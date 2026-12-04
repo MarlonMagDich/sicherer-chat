@@ -116,3 +116,11 @@ h3 { font-size: 1.1rem; font-weight: 700; letter-spacing: -.01em; margin: 0 0 .2
 .warnung strong { color: var(--gefahr); }
 .zeile { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .knopf.gefahr { background: var(--gefahr); color: var(--knopf-text); }
+
+/* Contact state badge (verifiziert / unverifiziert / schluessel_geaendert). */
+.marke {
+  display: inline-block; font-size: .8rem; font-weight: 600; line-height: 1.4;
+  padding: .1rem .55rem; border-radius: 999px; border: 1px solid var(--feld-rand); color: var(--leise);
+}
+.marke.verifiziert { color: var(--gut); border-color: var(--gut); }
+.marke.schluessel_geaendert { color: var(--gefahr); border-color: var(--gefahr); }

@@ -7,6 +7,7 @@
   import KontaktCode from "./KontaktCode.svelte";
   import KontaktName from "./KontaktName.svelte";
   import KontaktQr from "./KontaktQr.svelte";
+  import Sicherheitsnummer from "./Sicherheitsnummer.svelte";
 
   interface Props {
     konto: Konto;
@@ -16,7 +17,7 @@
   }
   let { konto, kontaktcode = "", codeVerbraucht }: Props = $props();
 
-  type Seite = "liste" | "qr" | "name" | "code" | "anfragen";
+  type Seite = "liste" | "qr" | "name" | "code" | "anfragen" | "kontakt";
   // svelte-ignore state_referenced_locally
   let seite: Seite = $state(kontaktcode ? "code" : "liste");
   // svelte-ignore state_referenced_locally
@@ -24,6 +25,7 @@
   onMount(() => codeVerbraucht?.());
   let kontakte: Kontakt[] = $state([]);
   let anfragen = $state(0);
+  let gewaehlt: Kontakt | undefined = $state();
 
   async function laden() {
     kontakte = await konto.kontakte.alle();
@@ -50,6 +52,18 @@
   <KontaktCode {konto} {zurueck} {vorgabe} />
 {:else if seite === "anfragen"}
   <Anfragen {konto} {zurueck} />
+{:else if seite === "kontakt" && gewaehlt}
+  <section class="kontakte" aria-labelledby="kontakt-titel">
+    <div class="zeile">
+      <button class="knopf zweit klein" type="button" onclick={zurueck}>Zurück</button>
+    </div>
+    <h1 id="kontakt-titel">{gewaehlt.name}</h1>
+    <div class="karte">
+      {#key gewaehlt.identitaet}
+        <Sicherheitsnummer {konto} kontakt={gewaehlt} geaendert={(k) => (gewaehlt = k)} />
+      {/key}
+    </div>
+  </section>
 {:else}
   <section class="kontakte" aria-labelledby="kontakte-titel">
     <h1 id="kontakte-titel">Kontakte</h1>
@@ -62,7 +76,7 @@
       {/if}
     </div>
     {#each kontakte as k (k.gruppe)}
-      <div class="karte"><h3>{k.name}</h3></div>
+      <button class="karte" type="button" onclick={() => ((gewaehlt = k), (seite = "kontakt"))}><h3>{k.name}</h3></button>
     {:else}
       <div class="karte"><p>Noch keine Kontakte.</p></div>
     {/each}

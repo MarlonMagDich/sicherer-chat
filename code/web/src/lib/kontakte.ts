@@ -175,3 +175,21 @@ export class Kontakte {
 export function identitaetBytes(k: Kontakt): Uint8Array {
   return ausB64(k.identitaet);
 }
+
+const SICHERHEITS_PRAEFIX = "sicherer-chat:sicherheitsnummer:";
+
+/** QR text of a safety number (the kern's 65-byte QR payload). */
+export function sicherheitsQrKodieren(qr: Uint8Array): string {
+  return SICHERHEITS_PRAEFIX + b64(qr);
+}
+
+/** Payload bytes of a scanned safety-number QR; undefined for any other QR. */
+export function sicherheitsQrLesen(text: string): Uint8Array | undefined {
+  if (!text.startsWith(SICHERHEITS_PRAEFIX)) return undefined;
+  try {
+    const qr = ausB64(text.slice(SICHERHEITS_PRAEFIX.length));
+    return qr.length === 65 && qr[0] === 1 ? qr : undefined;
+  } catch {
+    return undefined;
+  }
+}

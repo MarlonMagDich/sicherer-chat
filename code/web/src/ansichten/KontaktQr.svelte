@@ -6,6 +6,7 @@
   import type { Konto } from "../lib/konto";
   import type { Kontakt } from "../lib/kontakte";
   import QrCode from "../teile/QrCode.svelte";
+  import QrScanner from "../teile/QrScanner.svelte";
 
   interface Props {
     konto: Konto;
@@ -13,7 +14,6 @@
   }
   let { konto, zurueck }: Props = $props();
 
-  const kamera = $derived(konto.p.kamera);
   const fehlerText = (f: unknown) => (f instanceof Error && f.name !== "Error" ? f.message : "Das hat nicht geklappt.");
 
   // ---- own QR
@@ -51,81 +51,34 @@
   });
 
   // ---- scan
-  let video: HTMLVideoElement | undefined = $state();
-  let scanLaeuft = $state(false);
   let scanStatus = $state("");
   let scanFehler = $state("");
   let hinzugefuegt: Kontakt | undefined = $state();
-  let stoppen: (() => void) | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function scanBeenden() {
-    clearTimeout(timer);
-    stoppen?.();
-    stoppen = undefined;
-    scanLaeuft = false;
-  }
-
-  async function gelesen(text: string | null): Promise<boolean> {
-    if (!text) return false;
+  async function gelesen(text: string): Promise<boolean> {
     const q = qrLesen(text);
     if (!q) {
       scanFehler = "Das ist kein Kontakt-QR-Code von Sicherer Chat.";
       return false;
     }
-    scanBeenden();
     scanFehler = "";
+    hinzugefuegt = undefined;
     scanStatus = `${q.name} wird hinzugefügt …`;
     try {
       hinzugefuegt = await konto.beziehungen.aufbauen(q.name, "qr", {
         geheimnis: q.geheimnis,
         fingerabdruck: q.fingerabdruck,
       });
-      scanStatus = "";
+      konto.ereignisse.dispatchEvent(new Event("kontakte"));
     } catch (f) {
-      scanStatus = "";
       scanFehler = fehlerText(f);
+    } finally {
+      scanStatus = "";
     }
     return true;
   }
 
-  async function kameraStarten() {
-    scanFehler = "";
-    hinzugefuegt = undefined;
-    if (!video) return;
-    try {
-      stoppen = await kamera.oeffnen(video);
-    } catch {
-      scanFehler = "Die Kamera ließ sich nicht öffnen. Du kannst stattdessen ein Foto des QR-Codes wählen.";
-      return;
-    }
-    scanLaeuft = true;
-    const runde = async () => {
-      if (!scanLaeuft || !video) return;
-      const text = await kamera.qrLesen(video).catch(() => null);
-      if (await gelesen(text)) return;
-      timer = setTimeout(runde, 250);
-    };
-    void runde();
-  }
-
-  async function bildGewaehlt(e: Event) {
-    const eingabe = e.currentTarget as HTMLInputElement;
-    const datei = eingabe.files?.[0];
-    eingabe.value = "";
-    if (!datei) return;
-    scanFehler = "";
-    hinzugefuegt = undefined;
-    const text = await kamera.qrAusBild(datei).catch(() => null);
-    if (!text) {
-      scanFehler = "Auf dem Bild wurde kein QR-Code erkannt.";
-      return;
-    }
-    await gelesen(text);
-  }
-
   onDestroy(() => {
-    scanBeenden();
     konto.ereignisse.removeEventListener("kontakte", beiKontakten);
   });
 
@@ -160,21 +113,8 @@
   <div class="karte">
     <h3>QR-Code scannen</h3>
     <p>Scanne den Code auf dem Gerät deines Kontakts.</p>
-    <!-- svelte-ignore a11y_media_has_caption -->
-    <video bind:this={video} class="vorschau" class:aktiv={scanLaeuft} aria-label="Kamerabild"></video>
-    <div class="zeile">
-      {#if scanLaeuft}
-        <button class="knopf zweit" type="button" onclick={scanBeenden}>Kamera stoppen</button>
-      {:else if kamera.verfuegbar()}
-        <button class="knopf" type="button" onclick={kameraStarten}>Kamera starten</button>
-      {/if}
-      <label class="knopf zweit datei">
-        Foto wählen
-        <input type="file" accept="image/*" onchange={bildGewaehlt} data-test="qr-bild" />
-      </label>
-    </div>
+    <QrScanner kamera={konto.p.kamera} {gelesen} bind:fehler={scanFehler} />
     {#if scanStatus}<p class="info" role="status">{scanStatus}</p>{/if}
-    {#if scanFehler}<p class="fehlertext" role="alert">{scanFehler}</p>{/if}
     {#if hinzugefuegt}
       <p class="info gut" role="status">{hinzugefuegt.name} ist jetzt ein verifizierter Kontakt.</p>
     {/if}
@@ -186,9 +126,4 @@
   .kontakt-qr h1 { margin: .25rem 0 0; }
   .leise { color: var(--leise); margin: 0; }
   .qr-feld { margin: 1rem 0; }
-  .vorschau { display: none; width: 100%; max-width: 22rem; border-radius: var(--radius); margin: .75rem 0; background: #000; }
-  .vorschau.aktiv { display: block; }
-  .zeile { margin-top: .5rem; }
-  .datei { position: relative; overflow: hidden; display: inline-flex; align-items: center; cursor: pointer; }
-  .datei input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 </style>
