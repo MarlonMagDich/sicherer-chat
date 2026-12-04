@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Chat from "./ansichten/Chat.svelte";
   import Chatliste from "./ansichten/Chatliste.svelte";
   import Einstellungen from "./ansichten/Einstellungen.svelte";
   import Entsperren from "./ansichten/Entsperren.svelte";
@@ -106,7 +107,11 @@
   </main>
 {:else if $ansicht === "uebersicht"}
   <main class="inhalt">
-    <Chatliste {konto} oeffnen={(g) => (offenerChat = g)} zuKontakten={() => { kontakteNeu++; app.zeigen("kontakte"); }} />
+    {#if offenerChat}
+      {#key offenerChat}<Chat {konto} gruppe={offenerChat} zurueck={() => (offenerChat = "")} />{/key}
+    {:else}
+      <Chatliste {konto} oeffnen={(g) => (offenerChat = g)} zuKontakten={() => { kontakteNeu++; app.zeigen("kontakte"); }} />
+    {/if}
   </main>
 {:else if $ansicht === "kontakte"}
   <main class="inhalt">

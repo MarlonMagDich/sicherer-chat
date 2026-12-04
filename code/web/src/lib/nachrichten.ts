@@ -169,6 +169,22 @@ export class Nachrichten {
     this.ereignisse.dispatchEvent(new CustomEvent("chat", { detail: c.gruppe }));
   }
 
+  /** Marks all received messages of a chat as viewed now (chat open and visible). */
+  ansehen(gruppe: string): Promise<void> {
+    return this.reihe(async () => {
+      const c = await this.chat(gruppe);
+      const jetzt = this.jetzt();
+      let neu = false;
+      for (const n of c.nachrichten) {
+        if (n.angesehen === undefined) {
+          n.angesehen = jetzt;
+          neu = true;
+        }
+      }
+      if (neu) await this.sichern(c);
+    });
+  }
+
   /** Chat list: every contact with last message, unread count; newest activity first. */
   async uebersicht(): Promise<Chatzeile[]> {
     const zeilen: Chatzeile[] = [];
