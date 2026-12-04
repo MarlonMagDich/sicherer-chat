@@ -56,12 +56,12 @@
     </div>
   {:else}
     <ul class="liste" aria-label="Chatliste">
-      {#each zeilen as z (z.kontakt.gruppe)}
+      {#each zeilen as z (z.gruppe)}
         <li>
-          <button class="eintrag" type="button" onclick={() => oeffnen(z.kontakt.gruppe)}>
+          <button class="eintrag" type="button" onclick={() => oeffnen(z.gruppe)}>
             <span class="text">
               <span class="kopfzeile">
-                <span class="name">{z.kontakt.name}</span>
+                <span class="name">{z.titel}</span>
                 {#if z.letzte}<span class="zeit">{zeitText(z.letzte.empfangen)}</span>{/if}
               </span>
               <span class="fusszeile">

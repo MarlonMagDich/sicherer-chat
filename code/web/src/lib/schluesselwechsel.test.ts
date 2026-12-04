@@ -14,6 +14,7 @@ function mitglied(identitaet: Uint8Array, geraet: number, schluessel: number): M
   return {
     index: geraet,
     benutzername: "bert",
+    admin: false,
     geraetId: bytes(geraet),
     geraetSchluessel: bytes(schluessel),
     identitaet,

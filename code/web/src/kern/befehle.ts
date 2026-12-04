@@ -52,6 +52,13 @@ export function befehleErstellen() {
     letzteZuflucht: (): Uint8Array => k().letzteZuflucht(),
     gruppen: (): Uint8Array[] => k().gruppen() as Uint8Array[],
     gruppeErstellen: (): Uint8Array => k().gruppeErstellen(),
+    gruppeErstellenMitName: (name: string): Uint8Array => k().gruppeErstellenMitName(name),
+    gruppenname: (gruppe: Uint8Array): string | undefined => k().gruppenname(gruppe) ?? undefined,
+    infoSetzen: (gruppe: Uint8Array, name: string, adminLeaves: number[]): Ausgang =>
+      k().infoSetzen(gruppe, name, Uint32Array.from(adminLeaves)) as Ausgang,
+    verlassen: (gruppe: Uint8Array): Uint8Array[] => k().verlassen(gruppe) as Uint8Array[],
+    vorschlaegeFestschreiben: (gruppe: Uint8Array): Ausgang | null =>
+      (k().vorschlaegeFestschreiben(gruppe) as Ausgang | null) ?? null,
     beitreten: (welcome: Uint8Array): Uint8Array => k().beitreten(welcome),
     hinzufuegen: (gruppe: Uint8Array, pakete: Uint8Array[]): Ausgang => k().hinzufuegen(gruppe, pakete) as Ausgang,
     entfernen: (gruppe: Uint8Array, leaves: number[]): Ausgang =>

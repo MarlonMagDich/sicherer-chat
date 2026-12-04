@@ -10,8 +10,9 @@
 //   the authenticated name and identity, and shows it under „Anfragen“: Annehmen keeps it,
 //   Ablehnen deletes the group locally and tells the sender nothing.
 //
-// Frame inside the envelope: `u8 version=1 ‖ u8 weg (1 qr, 2 code, 3 name, 4 own device) ‖
-// u8 n ‖ secret[n] ‖ Welcome`.
+// Frame inside the envelope: `u8 version=1 ‖ u8 weg (1 qr, 2 code, 3 name, 4 own device, 5 group: ‖
+// secret = 32-byte group mailbox id) ‖ u8 n ‖ secret[n] ‖ Welcome`.
+import { welcomeAnnehmen, type Gruppen } from "./gruppenliste";
 import type { Mitglied } from "../kern";
 import { ApiFehler, type Api, type FremdesGeraet } from "./api";
 import { ausB64, b64, sha256, zufall } from "./bytes";
@@ -41,10 +42,12 @@ export interface Umgebung {
   name: string;
   /** Device inbox token. */
   postfachToken: () => Uint8Array;
+  /** Group store (group Welcomes are ignored without it). */
+  gruppen?: Gruppen;
 }
 
-const WEG_NR: Record<Weg | "eigen", number> = { qr: 1, code: 2, name: 3, eigen: 4 };
-const NR_WEG = ["", "qr", "code", "name", "eigen"] as const;
+const WEG_NR: Record<Weg | "eigen" | "gruppe", number> = { qr: 1, code: 2, name: 3, eigen: 4, gruppe: 5 };
+const NR_WEG = ["", "qr", "code", "name", "eigen", "gruppe"] as const;
 
 /** Validity of an own QR secret. */
 export const QR_GUELTIG_MS = 15 * 60_000;
@@ -52,7 +55,7 @@ export const QR_GUELTIG_MS = 15 * 60_000;
 export const CODE_GUELTIG_MS = 24 * 3600_000;
 
 export interface Rahmen {
-  weg: Weg | "eigen";
+  weg: Weg | "eigen" | "gruppe";
   geheimnis: Uint8Array;
   welcome: Uint8Array;
 }
@@ -315,6 +318,11 @@ export class Beziehungen {
     const r = rahmenLesen(offen.nutzlast);
     // Welcomes from own other devices: handled with device linking (BA-09).
     if (r.weg === "eigen") return undefined;
+    if (r.weg === "gruppe") {
+      const { gruppen } = this.u;
+      if (offen.art === 1 && gruppen) await welcomeAnnehmen({ ...this.u, gruppen }, r.welcome, r.geheimnis);
+      return undefined;
+    }
     const gruppe = await k.rufen("beitreten", r.welcome);
     const id = b64(gruppe);
     const verwerfen = async () => {

@@ -4,6 +4,7 @@
 pub mod anbieter;
 pub mod fehler;
 pub mod gruppe;
+pub mod gruppeninfo;
 pub mod identitaet;
 pub mod nachricht;
 pub mod passwort;

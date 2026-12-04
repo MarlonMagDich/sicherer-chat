@@ -26,6 +26,8 @@ export interface OffenerCommit {
   daten: string;
   epoche: number;
   neuerToken: string;
+  /** Welcome envelopes for added devices; sent only after the ack (BA-08). */
+  umschlaege?: { postfach: string; daten: string }[];
 }
 
 export function updateFaellig(z: Updatezaehler, jetzt: number): boolean {

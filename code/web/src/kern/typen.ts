@@ -21,6 +21,8 @@ export interface Mitglied {
   /** Device Ed25519 key (leaf signature key) from the co-signed credential. */
   geraetSchluessel: Uint8Array;
   identitaet: Uint8Array;
+  /** Admin of a real group (always false in 1:1 chats and key-package info). */
+  admin: boolean;
 }
 
 export interface PostfachDaten {

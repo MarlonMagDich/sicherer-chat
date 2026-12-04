@@ -3,10 +3,11 @@
 // group mailbox with the current token, no sender identity.
 import { ApiFehler, wartezeit } from "./api";
 import { ausB64, b64, zufall } from "./bytes";
-import { pausiert, type Kontakt } from "./kontakte";
+
 import { regelGueltig, type Regel } from "./selbstloeschen";
 import { updateErfolgt, updateFaellig } from "./epochen";
 import { Empfang } from "./empfangen";
+import type { Ausgang } from "../kern/typen";
 import {
   inhaltKodieren,
   MAX_EIGENE_SEQS,
@@ -16,6 +17,7 @@ import {
   type Chat,
   type Inhalt,
   type Nachricht,
+  type Teilnahme,
 } from "./inhalt";
 
 export class Senden extends Empfang {
@@ -88,6 +90,7 @@ export class Senden extends Empfang {
 
   protected async ausgangJetzt(gruppe: string): Promise<void> {
     const c = await this.chat(gruppe);
+    await this.welcomesSenden(c);
     if (c.beendet || (!c.nachrichten.some((n) => n.zustand === "wird_gesendet") && !c.steuerAusgang?.length)) {
       return;
     }
@@ -98,16 +101,16 @@ export class Senden extends Empfang {
     }
     await this.abholenJetzt(gruppe);
     while (c.steuerAusgang?.length) {
-      const k = await this.kontakt(gruppe);
-      if (pausiert(k)) return;
+      const k = await this.teilnahme(gruppe);
+      if (k.pausiert) return;
       await this.einwerfenInhalt(c, k, c.steuerAusgang[0]!);
       c.steuerAusgang = c.steuerAusgang.slice(1);
       await this.sichern(c);
     }
     for (const n of c.nachrichten) {
       if (n.zustand !== "wird_gesendet") continue;
-      const k = await this.kontakt(gruppe);
-      if (pausiert(k)) return;
+      const k = await this.teilnahme(gruppe);
+      if (k.pausiert) return;
       await this.einwerfen(c, k, n);
     }
     // Update policy (7 days / 100 own messages); failures are retried on the next occasion.
@@ -117,7 +120,7 @@ export class Senden extends Empfang {
   }
 
   /** Encrypts and deposits one queued message; re-encrypts after catching up on commits. */
-  private async einwerfen(c: Chat, k: Kontakt, n: Nachricht): Promise<void> {
+  private async einwerfen(c: Chat, k: Teilnahme, n: Nachricht): Promise<void> {
     const a = await this.einwerfenInhalt(c, k, { v: 1, art: "text", id: n.id, zeit: n.zeit, text: n.text });
     n.zustand = "gesendet";
     n.seq = a;
@@ -125,7 +128,7 @@ export class Senden extends Empfang {
   }
 
   /** Encrypt → deposit; returns the seq. `epoche_veraltet`: process commits, encrypt again. */
-  protected async einwerfenInhalt(c: Chat, k: Kontakt, inhalt: Inhalt): Promise<number> {
+  protected async einwerfenInhalt(c: Chat, k: Teilnahme, inhalt: Inhalt): Promise<number> {
     const { k: kern } = this.u;
     const g = ausB64(c.gruppe);
     const relais = await this.u.relais();
@@ -147,7 +150,7 @@ export class Senden extends Empfang {
         }
         if (e instanceof ApiFehler && e.code === "epoche_veraltet" && versuch < 3) {
           await this.abholenJetzt(c.gruppe);
-          k = await this.kontakt(c.gruppe);
+          k = await this.teilnahme(c.gruppe);
           continue;
         }
         throw e;
@@ -163,22 +166,37 @@ export class Senden extends Empfang {
   protected async pflegenJetzt(gruppe: string): Promise<"bestaetigt" | "verloren" | "offen" | "nicht_faellig"> {
     const c = await this.chat(gruppe);
     if (c.beendet) return "nicht_faellig";
-    const k0 = await this.kontakt(gruppe);
-    if (pausiert(k0)) return "nicht_faellig";
+    const k0 = await this.teilnahme(gruppe);
+    if (k0.pausiert) return "nicht_faellig";
     // Catch up first: commits of others, or our own pending commit coming back.
     await this.abholenJetzt(gruppe);
     if (c.beendet) return "nicht_faellig";
     if (!c.offenerCommit && !updateFaellig(c.update ?? updateErfolgt(0), this.jetzt())) return "nicht_faellig";
+    return this.commitJetzt(c, async () => ({ ausgang: await this.u.k.rufen("aktualisieren", ausB64(gruppe)) }));
+  }
+
+  /**
+   * Deposits the pending own commit, or first creates one with `erzeugen` (none pending). The
+   * caller has caught up with the mailbox. Welcome envelopes travel in the pending commit and
+   * are sent only after the ack (`commitBestaetigt`).
+   */
+  protected async commitJetzt(
+    c: Chat,
+    erzeugen?: () => Promise<{ ausgang: Ausgang; umschlaege?: { postfach: string; daten: string }[] }>,
+  ): Promise<"bestaetigt" | "verloren" | "offen" | "nicht_faellig"> {
     const { k: kern } = this.u;
+    const gruppe = c.gruppe;
     const g = ausB64(gruppe);
     if (!c.offenerCommit) {
-      const a = await kern.rufen("aktualisieren", g);
+      if (!erzeugen) return "nicht_faellig";
+      const { ausgang: a, umschlaege } = await erzeugen();
       c.offenerCommit = { daten: b64(a.commit), epoche: a.epoche, neuerToken: b64(a.neuerToken) };
+      if (umschlaege?.length) c.offenerCommit.umschlaege = umschlaege;
       await this.u.speichern();
       await this.sichern(c);
     }
     const o = c.offenerCommit;
-    const k = await this.kontakt(gruppe);
+    const k = await this.teilnahme(gruppe);
     const relais = await this.u.relais();
     const erwartet = (await kern.rufen("mitglieder", g)).length;
     try {

@@ -11,6 +11,7 @@ import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
 import { auffuellen } from "./schluessel";
 import { bestaetigen, Kontakte, type Kontakt } from "./kontakte";
 import { Nachrichten } from "./nachrichten";
+import { Gruppen } from "./gruppenliste";
 import { STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { schluesselPruefen } from "./schluesselwechsel";
 import { Tresor } from "./speicher";
@@ -44,6 +45,8 @@ export class Konto {
   /** Fires `kontakte` when contacts or requests changed (incoming Welcome). */
   readonly ereignisse = new EventTarget();
   readonly kontakte: Kontakte;
+  /** Real groups (R-06). */
+  readonly gruppen: Gruppen;
   /** Messaging (created with the contacts; needs an unlocked account). */
   readonly nachrichten: Nachrichten;
   private verbindung: Verbindung | undefined;
@@ -58,15 +61,19 @@ export class Konto {
     readonly uhr: () => number = () => Date.now(),
   ) {
     this.kontakte = new Kontakte(this.tresor);
+    this.gruppen = new Gruppen(this.tresor);
     // New contact (any add path): fetch its chat once, which also subscribes to its pushes.
     this.ereignisse.addEventListener("kontakte", () => void this.neueChatsAbonnieren().catch(() => undefined));
     this.nachrichten = new Nachrichten({
       k: this.k,
       relais: () => this.relais(),
       kontakte: this.kontakte,
+      gruppen: this.gruppen,
       ablage: this.tresor,
       speichern: () => this.speichern(),
       jetzt: () => this.uhr(),
+      api: this.api,
+      eigenerName: () => this.daten?.name ?? "",
       standardRegel: () => this.daten?.einstellungen.selbstloeschen ?? STANDARD_REGEL,
     });
   }
@@ -84,6 +91,7 @@ export class Konto {
       speichern: () => this.speichern(),
       name: d.name,
       postfachToken: () => this.postfachToken(),
+      gruppen: this.gruppen,
     });
   }
 
@@ -110,29 +118,30 @@ export class Konto {
     }
     if (v.typ === "neu" && v.ziel === "gruppe" && typeof v.postfach === "string") {
       const postfach = v.postfach;
-      void this.kontakte
-        .alle()
-        .then((alle) => alle.find((k) => k.postfach.id === postfach))
-        .then((k) => k && this.nachrichten.abholen(k.gruppe))
-        .catch(() => undefined);
+      void (async () => {
+        const k = (await this.kontakte.alle()).find((x) => x.postfach.id === postfach);
+        const g = k ? undefined : (await this.gruppen.alle()).find((x) => x.postfach.id === postfach);
+        const gruppe = k?.gruppe ?? g?.gruppe;
+        if (gruppe) await this.nachrichten.abholen(gruppe);
+      })().catch(() => undefined);
     }
   }
 
-  /** Fetches chats not yet fetched on this connection (new contacts). */
+  /** Fetches chats not yet fetched on this connection (new contacts and groups). */
   async neueChatsAbonnieren(): Promise<void> {
     if (!this.offen || !this.verbindung?.verbunden) return;
-    for (const k of await this.kontakte.alle()) {
-      if (!this.nachrichten.abonniert.has(k.gruppe)) await this.nachrichten.abholen(k.gruppe).catch(() => undefined);
+    for (const g of await this.nachrichten.alleChats()) {
+      if (!this.nachrichten.abonniert.has(g)) await this.nachrichten.abholen(g).catch(() => undefined);
     }
   }
 
   /** Fetches every chat and sends queued messages (after each (re)connect). */
   async chatsAbholen(): Promise<void> {
     if (!this.offen) return;
-    for (const k of await this.kontakte.alle()) {
-      await this.nachrichten.abholen(k.gruppe).catch(() => undefined);
-      await this.nachrichten.ausgang(k.gruppe).catch(() => undefined);
-      await this.nachrichten.pflegen(k.gruppe).catch(() => undefined);
+    for (const g of await this.nachrichten.alleChats()) {
+      await this.nachrichten.abholen(g).catch(() => undefined);
+      await this.nachrichten.ausgang(g).catch(() => undefined);
+      await this.nachrichten.pflegen(g).catch(() => undefined);
     }
   }
 
@@ -264,6 +273,7 @@ export class Konto {
     this.verbindung?.schliessen();
     this.verbindung = undefined;
     this.kontakte.vergessen();
+    this.gruppen.vergessen();
     this.nachrichten.vergessen();
     this.k.beenden();
     this.tresor.sperren();

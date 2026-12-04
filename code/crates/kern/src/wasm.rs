@@ -54,6 +54,7 @@ fn mitglied(m: sitzung::Mitglied) -> JsValue {
         ("geraetId", b(&m.geraet_id)),
         ("geraetSchluessel", b(&m.geraet_schluessel)),
         ("identitaet", b(&m.identitaet)),
+        ("admin", m.admin.into()),
     ])
 }
 
@@ -152,6 +153,48 @@ impl Kern {
     #[wasm_bindgen(js_name = gruppeErstellen)]
     pub fn gruppe_erstellen(&mut self) -> Result<Uint8Array, JsError> {
         Ok(Uint8Array::from(&self.s.gruppe_erstellen().map_err(f)?[..]))
+    }
+
+    /// Real group (R-06): name + this account as admin in the group context.
+    #[wasm_bindgen(js_name = gruppeErstellenMitName)]
+    pub fn gruppe_erstellen_mit_name(&mut self, name: &str) -> Result<Uint8Array, JsError> {
+        Ok(Uint8Array::from(
+            &self.s.gruppe_erstellen_mit_name(name).map_err(f)?[..],
+        ))
+    }
+
+    /// Group name, or `undefined` for a 1:1 chat.
+    pub fn gruppenname(&mut self, gruppe: &[u8]) -> Result<Option<String>, JsError> {
+        self.s.gruppenname(gruppe).map_err(f)
+    }
+
+    /// Rename / set admins (accounts of the given leaves). `{ commit, welcome, epoche, neuerToken }`.
+    #[wasm_bindgen(js_name = infoSetzen)]
+    pub fn info_setzen(
+        &mut self,
+        gruppe: &[u8],
+        name: &str,
+        admins: &[u32],
+    ) -> Result<JsValue, JsError> {
+        Ok(ausgang(
+            self.s.info_setzen(gruppe, name, admins).map_err(f)?,
+        ))
+    }
+
+    /// Remove proposals for all leaves of this account (to deposit, non-commit).
+    pub fn verlassen(&mut self, gruppe: &[u8]) -> Result<Array, JsError> {
+        Ok(liste(&self.s.verlassen(gruppe).map_err(f)?))
+    }
+
+    /// Commit of the stored proposals, or `null`.
+    #[wasm_bindgen(js_name = vorschlaegeFestschreiben)]
+    pub fn vorschlaege_festschreiben(&mut self, gruppe: &[u8]) -> Result<JsValue, JsError> {
+        Ok(self
+            .s
+            .vorschlaege_festschreiben(gruppe)
+            .map_err(f)?
+            .map(ausgang)
+            .unwrap_or(JsValue::NULL))
     }
 
     pub fn beitreten(&mut self, welcome: &[u8]) -> Result<Uint8Array, JsError> {

@@ -7,13 +7,13 @@
 // id, rule).
 import { pausiert } from "./kontakte";
 import { abgelaufen, FEGEN_MS, STANDARD_REGEL, type Regel } from "./selbstloeschen";
-import { Senden } from "./senden";
+import { Gruppenverwaltung } from "./gruppen";
 import { CHAT, type Chat, type Chatzeile } from "./inhalt";
 
 export * from "./inhalt";
 export type { NachrichtenUmgebung } from "./empfangen";
 
-export class Nachrichten extends Senden {
+export class Nachrichten extends Gruppenverwaltung {
   private feger: ReturnType<typeof setInterval> | undefined;
 
   /** Forgets decrypted chats and stops retries (lock). */
@@ -44,8 +44,8 @@ export class Nachrichten extends Senden {
       if (this.gesperrt) return 0;
       const jetzt = this.jetzt();
       let anzahl = 0;
-      for (const k of await this.u.kontakte.alle()) {
-        const c = await this.chat(k.gruppe);
+      for (const gruppe of await this.alleChats()) {
+        const c = await this.chat(gruppe);
         const r = this.regel(c);
         const bleiben = c.nachrichten.filter((n) => !abgelaufen(n, r, jetzt));
         if (bleiben.length === c.nachrichten.length) continue;
@@ -73,21 +73,33 @@ export class Nachrichten extends Senden {
     });
   }
 
-  /** Chat list: every contact with last message, unread count; newest activity first. */
+  /** Group ids of every chat: contacts (1:1) and groups. */
+  async alleChats(): Promise<string[]> {
+    return [
+      ...(await this.u.kontakte.alle()).map((k) => k.gruppe),
+      ...(await this.u.gruppen.alle()).map((g) => g.gruppe),
+    ];
+  }
+
+  /** Chat list: contacts and groups with last message, unread count; newest activity first. */
   async uebersicht(): Promise<Chatzeile[]> {
     const zeilen: Chatzeile[] = [];
+    const zeile = (c: Chat, angelegt: number) => ({
+      gruppe: c.gruppe,
+      letzte: c.nachrichten.at(-1),
+      ungelesen: c.nachrichten.filter((n) => !n.eigen && n.angesehen === undefined).length,
+      aktivitaet: Math.max(c.aktivitaet, angelegt),
+      beendet: c.beendet === true,
+    });
     for (const k of await this.u.kontakte.alle()) {
       const c = await this.chat(k.gruppe);
-      zeilen.push({
-        kontakt: k,
-        letzte: c.nachrichten.at(-1),
-        ungelesen: c.nachrichten.filter((n) => !n.eigen && n.angesehen === undefined).length,
-        aktivitaet: Math.max(c.aktivitaet, k.angelegt),
-        pausiert: pausiert(k),
-        beendet: c.beendet === true,
-      });
+      zeilen.push({ ...zeile(c, k.angelegt), titel: k.name, kontakt: k, pausiert: pausiert(k) });
     }
-    return zeilen.sort((a, b) => b.aktivitaet - a.aktivitaet || a.kontakt.name.localeCompare(b.kontakt.name, "de"));
+    for (const g of await this.u.gruppen.alle()) {
+      const c = await this.chat(g.gruppe);
+      zeilen.push({ ...zeile(c, g.angelegt), titel: g.name, gruppeneintrag: g, pausiert: false });
+    }
+    return zeilen.sort((a, b) => b.aktivitaet - a.aktivitaet || a.titel.localeCompare(b.titel, "de"));
   }
 
   /** Removes the local chat (contact deleted). */

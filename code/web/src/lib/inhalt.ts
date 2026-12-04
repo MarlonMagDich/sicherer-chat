@@ -1,5 +1,6 @@
 // Chat data model and the plaintext format inside MLS application messages (see protokoll.md).
-import type { Kontakt } from "./kontakte";
+import type { Gruppenpostfach, Kontakt } from "./kontakte";
+import type { Gruppeneintrag } from "./gruppenliste";
 import { regelGueltig, type Regel } from "./selbstloeschen";
 import type { OffenerCommit, Updatezaehler } from "./epochen";
 
@@ -21,6 +22,8 @@ export interface Nachricht {
   zustand?: Zustellung;
   /** Server sequence number of the own deposit. */
   seq?: number;
+  /** Group chats: sender's username (from the co-signed device credential). */
+  absender?: string;
 }
 
 export interface Chat {
@@ -43,11 +46,18 @@ export interface Chat {
   regel?: Chatregel;
   /** Own control messages not yet deposited. */
   steuerAusgang?: Inhalt[];
+  /** Group: proposals (e.g. a leave) stored in the kern, waiting for a commit. */
+  vorschlaege?: boolean;
+  /** Welcome envelopes of acked own commits not yet delivered. */
+  welcomeAusgang?: { postfach: string; daten: string }[];
 }
 
-/** One row of the chat list. */
+/** One row of the chat list: a contact (1:1) or a group. */
 export interface Chatzeile {
-  kontakt: Kontakt;
+  gruppe: string;
+  titel: string;
+  kontakt?: Kontakt;
+  gruppeneintrag?: Gruppeneintrag;
   letzte?: Nachricht;
   ungelesen: number;
   aktivitaet: number;
@@ -113,6 +123,15 @@ export function regelUebernehmen(c: Chat, neu: Chatregel): boolean {
 }
 
 /** Group mailbox access fields for relay requests. */
-export function ziel(k: Kontakt): { ziel: "gruppe"; postfach: string; token: string } {
-  return { ziel: "gruppe", postfach: k.postfach.id, token: k.postfach.token };
+export function ziel(t: { postfach: Gruppenpostfach }): { ziel: "gruppe"; postfach: string; token: string } {
+  return { ziel: "gruppe", postfach: t.postfach.id, token: t.postfach.token };
+}
+
+/** Chat partner of a group id: a contact (1:1) or a real group. */
+export interface Teilnahme {
+  postfach: Gruppenpostfach;
+  /** Sending blocked (contact key change, group left). */
+  pausiert: boolean;
+  kontakt?: Kontakt;
+  gruppe?: Gruppeneintrag;
 }

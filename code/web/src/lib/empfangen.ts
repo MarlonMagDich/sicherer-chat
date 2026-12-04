@@ -3,27 +3,42 @@
 // must be one of the contact's known devices (same account identity and leaf key) or one of this
 // account's own devices; anything else is dropped → store → `quittieren`. The kern state is saved
 // before an ack, so an acked item is never lost.
-import { ApiFehler } from "./api";
+import { ApiFehler, type FremdesGeraet } from "./api";
 import { ausB64, b64, zufall } from "./bytes";
 import { gleich } from "./beziehung";
 import type { Relais } from "./beziehung";
 import type { KernZugriff } from "./konto";
-import type { JsonAblage, Kontakt, Kontakte } from "./kontakte";
+import { pausiert, type JsonAblage, type Kontakte } from "./kontakte";
 import { schluesselPruefen } from "./schluesselwechsel";
 import type { Regel } from "./selbstloeschen";
 import { updateErfolgt } from "./epochen";
-import { CHAT, inhaltLesen, regelUebernehmen, ziel, type Chat, type Inhalt, type Nachricht } from "./inhalt";
+import { mitgliederGruppieren, type Gruppen } from "./gruppenliste";
+import {
+  CHAT,
+  inhaltLesen,
+  regelUebernehmen,
+  ziel,
+  type Chat,
+  type Inhalt,
+  type Nachricht,
+  type Teilnahme,
+} from "./inhalt";
 
 export interface NachrichtenUmgebung {
   k: KernZugriff;
   relais: () => Promise<Relais>;
   kontakte: Kontakte;
+  gruppen: Gruppen;
   ablage: JsonAblage & { entfernen(name: string): Promise<void> };
   /** Saves the crypto state. */
   speichern: () => Promise<void>;
   jetzt?: () => number;
   /** Self-destruct default from the settings. */
   standardRegel?: () => Regel;
+  /** Key directory (groups: key packages of new members). */
+  api?: { geraeteAbrufen(name: string): Promise<FremdesGeraet[]> };
+  /** Own username (groups: own other devices). */
+  eigenerName?: () => string;
 }
 
 export class Empfang {
@@ -70,10 +85,13 @@ export class Empfang {
     this.ereignisse.dispatchEvent(new CustomEvent("chat", { detail: c.gruppe }));
   }
 
-  protected async kontakt(gruppe: string): Promise<Kontakt> {
+  /** Contact or group behind a group id (mailbox, paused state). */
+  protected async teilnahme(gruppe: string): Promise<Teilnahme> {
     const k = await this.u.kontakte.zuGruppe(gruppe);
-    if (!k) throw new Error("Kontakt nicht gefunden");
-    return k;
+    if (k) return { postfach: k.postfach, pausiert: pausiert(k), kontakt: k };
+    const g = await this.u.gruppen.zuGruppe(gruppe);
+    if (g) return { postfach: g.postfach, pausiert: g.verlassen !== undefined, gruppe: g };
+    throw new Error("Chat nicht gefunden");
   }
 
   /** Fetches and processes everything new in a chat's group mailbox. */
@@ -86,7 +104,7 @@ export class Empfang {
     if (c.beendet) return;
     const relais = await this.u.relais();
     for (;;) {
-      const k = await this.kontakt(gruppe);
+      const k = await this.teilnahme(gruppe);
       let a: { eintraege: { seq: number; daten: string; commit?: boolean }[]; mehr: boolean; zugestellt_bis?: number };
       try {
         a = (await relais.anfrage("abholen", { ...ziel(k), leser: c.leser })) as typeof a;
@@ -123,7 +141,7 @@ export class Empfang {
         // Kern state and chat first, then the ack: an acked item is never lost.
         await this.u.speichern();
         await this.sichern(c);
-        await relais.anfrage("quittieren", { ...ziel(await this.kontakt(gruppe)), leser: c.leser, bis: letzte.seq });
+        await relais.anfrage("quittieren", { ...ziel(await this.teilnahme(gruppe)), leser: c.leser, bis: letzte.seq });
       } else if (geaendert) {
         await this.sichern(c);
       }
@@ -141,34 +159,42 @@ export class Empfang {
     } catch {
       return false;
     }
-    if (r.art === "vorschlag") return false;
+    if (r.art === "vorschlag") {
+      // Group leave: committed by another member after the fetch (gruppen.ts).
+      c.vorschlaege = true;
+      return false;
+    }
     if (r.art === "commit") {
-      // A foreign commit discards an own pending one (kern).
+      // A foreign commit discards an own pending one (kern) and stored proposals.
       c.offenerCommit = undefined;
+      c.vorschlaege = false;
       await this.nachCommit(c, r.entfernt);
       return true;
     }
-    const k = await this.kontakt(c.gruppe);
+    const t = await this.teilnahme(c.gruppe);
     const mitglieder = await kern.rufen("mitglieder", g);
     const m = mitglieder.find((x) => x.index === r.absender);
     if (!m) return false;
     const eigen = gleich(m.identitaet, await kern.rufen("identitaet"));
-    if (!eigen) {
+    const k = t.kontakt;
+    if (!eigen && k) {
       const geraet = k.geraete.find((x) => x.id === b64(m.geraetId));
       if (b64(m.identitaet) !== k.identitaet || !geraet || geraet.schluessel !== b64(m.geraetSchluessel)) {
         return false;
       }
     }
+    // Groups: every current member may send (the kern checked leaf and co-signature).
     const inhalt = inhaltLesen(r.daten);
     if (!inhalt) return false;
-    return this.inhaltAnwenden(c, inhalt, eigen);
+    return this.inhaltAnwenden(c, inhalt, eigen, t.gruppe && !eigen ? m.benutzername : undefined);
   }
 
-  protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean): boolean {
+  protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: string): boolean {
     if (i.art === "regel") return regelUebernehmen(c, { regel: i.regel, zeit: i.zeit, id: i.id });
     if (c.nachrichten.some((n) => n.id === i.id)) return false;
     const jetzt = this.jetzt();
     const n: Nachricht = { id: i.id, eigen, text: i.text, zeit: i.zeit, empfangen: jetzt };
+    if (absender !== undefined) n.absender = absender;
     if (eigen) {
       n.zustand = "gesendet";
       n.angesehen = jetzt;
@@ -182,19 +208,49 @@ export class Empfang {
   /** Merge after the server's ack; the mailbox token moves to the new epoch. */
   protected async commitBestaetigt(c: Chat): Promise<void> {
     await this.u.k.rufen("bestaetigt", ausB64(c.gruppe));
+    const umschlaege = c.offenerCommit?.umschlaege ?? [];
     c.offenerCommit = undefined;
     c.update = updateErfolgt(this.jetzt());
+    if (umschlaege.length) c.welcomeAusgang = [...(c.welcomeAusgang ?? []), ...umschlaege];
     await this.nachCommit(c, false);
     await this.u.speichern();
+    await this.sichern(c);
+    await this.welcomesSenden(c).catch(() => undefined);
   }
 
-  /** After a merged commit: new epoch token, key-change check, removal. */
+  /** Delivers Welcome envelopes of acked commits to the device inboxes (retried on failure). */
+  protected async welcomesSenden(c: Chat): Promise<void> {
+    if (!c.welcomeAusgang?.length) return;
+    const relais = await this.u.relais();
+    while (c.welcomeAusgang?.length) {
+      const u = c.welcomeAusgang[0]!;
+      await relais.anfrage("einwerfen", { ziel: "geraet", postfach: u.postfach, daten: u.daten });
+      c.welcomeAusgang = c.welcomeAusgang.slice(1);
+      await this.sichern(c);
+    }
+  }
+
+  /** After a merged commit: new epoch token, key-change check / group refresh, removal. */
   protected async nachCommit(c: Chat, entfernt: boolean): Promise<void> {
     if (entfernt) {
       c.beendet = true;
       return;
     }
-    const p = await this.u.k.rufen("postfach", ausB64(c.gruppe));
+    const g = ausB64(c.gruppe);
+    const p = await this.u.k.rufen("postfach", g);
+    if (await this.u.gruppen.zuGruppe(c.gruppe)) {
+      const selbst = await this.u.k.rufen("identitaet");
+      const mitglieder = mitgliederGruppieren(await this.u.k.rufen("mitglieder", g), selbst);
+      const name = (await this.u.k.rufen("gruppenname", g)) ?? "";
+      await this.u.gruppen.aendern(c.gruppe, (e) => ({
+        ...e,
+        name: name || e.name,
+        mitglieder,
+        admin: mitglieder.some((m) => m.eigen && m.admin),
+        postfach: { id: e.postfach.id, token: b64(p.token), epoche: p.epoche },
+      }));
+      return;
+    }
     const k = await this.u.kontakte.aendern(c.gruppe, (k) => ({
       ...k,
       postfach: { id: k.postfach.id, token: b64(p.token), epoche: p.epoche },

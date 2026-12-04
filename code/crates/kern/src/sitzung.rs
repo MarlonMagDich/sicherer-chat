@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 use crate::anbieter::{Anbieter, SUITE_ID, VERSION};
 use crate::fehler::{Ergebnis, Fehler};
 use crate::gruppe::{Ausgang, Gruppe};
+use crate::gruppeninfo::{self, Gruppeninfo};
 use crate::identitaet::{Geraet, Konto, KontoIdentitaet};
 use crate::nachricht::{self, Empfangen};
 use crate::postfach;
@@ -51,6 +52,8 @@ pub struct Mitglied {
     /// Device Ed25519 key (MLS leaf signature key) from the co-signed credential.
     pub geraet_schluessel: Vec<u8>,
     pub identitaet: Vec<u8>,
+    /// Admin of a real group (always false in 1:1 chats and key-package info).
+    pub admin: bool,
 }
 
 /// All crypto state of one device.
@@ -182,6 +185,7 @@ impl Sitzung {
             geraet_id: n.inhalt.geraet_id,
             geraet_schluessel: n.inhalt.geraet_ed25519.as_slice().to_vec(),
             identitaet: n.inhalt.konto.tls_serialize_detached()?,
+            admin: false,
         })
     }
 
@@ -253,19 +257,96 @@ impl Sitzung {
     }
 
     pub fn mitglieder(&mut self, id: &[u8]) -> Ergebnis<Vec<Mitglied>> {
-        self.gruppe(id)?
-            .mitglieder()?
+        let a = &self.anbieter;
+        let gr = self.gruppen.get(id).ok_or(Fehler::Regel("unknown group"))?;
+        let info = gr.info()?;
+        gr.mitglieder()?
             .into_iter()
             .map(|(index, n)| {
+                let admin = match &info {
+                    Some(i) => i.ist_admin(&gruppeninfo::konto_hash(a, &n.inhalt.konto)?),
+                    None => false,
+                };
                 Ok(Mitglied {
                     index,
                     benutzername: String::from_utf8_lossy(n.inhalt.benutzername()).into(),
                     geraet_id: n.inhalt.geraet_id,
                     geraet_schluessel: n.inhalt.geraet_ed25519.as_slice().to_vec(),
                     identitaet: n.inhalt.konto.tls_serialize_detached()?,
+                    admin,
                 })
             })
             .collect()
+    }
+
+    /// Creates a real group named `name` with this account as the only admin.
+    pub fn gruppe_erstellen_mit_name(&mut self, name: &str) -> Ergebnis<Vec<u8>> {
+        let a = &self.anbieter;
+        let info = Gruppeninfo {
+            name: name.into(),
+            admins: vec![gruppeninfo::konto_hash(
+                a,
+                &self.geraet.nachweis().inhalt.konto,
+            )?],
+        };
+        let g = Gruppe::erstellen_mit_info(a, &self.geraet, &info)?;
+        let id = g.id().to_vec();
+        self.gruppen.insert(id.clone(), g);
+        Ok(id)
+    }
+
+    /// Name of a real group; `None` for a 1:1 chat.
+    pub fn gruppenname(&mut self, id: &[u8]) -> Ergebnis<Option<String>> {
+        Ok(self.gruppe(id)?.info()?.map(|i| i.name))
+    }
+
+    /// Sets name and admin accounts (given as leaf indices of their devices). Pending.
+    pub fn info_setzen(
+        &mut self,
+        id: &[u8],
+        name: &str,
+        admin_leaves: &[u32],
+    ) -> Ergebnis<Ausgang> {
+        let (a, g) = (&self.anbieter, &self.geraet);
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        let mut admins = Vec::new();
+        for (i, n) in gr.mitglieder()? {
+            if admin_leaves.contains(&i) {
+                let h = gruppeninfo::konto_hash(a, &n.inhalt.konto)?;
+                if !admins.contains(&h) {
+                    admins.push(h);
+                }
+            }
+        }
+        gr.info_setzen(
+            a,
+            g,
+            &Gruppeninfo {
+                name: name.into(),
+                admins,
+            },
+        )
+    }
+
+    pub fn verlassen(&mut self, id: &[u8]) -> Ergebnis<Vec<Vec<u8>>> {
+        let (a, g) = (&self.anbieter, &self.geraet);
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        gr.verlassen(a, g)
+    }
+
+    pub fn vorschlaege_festschreiben(&mut self, id: &[u8]) -> Ergebnis<Option<Ausgang>> {
+        let (a, g) = (&self.anbieter, &self.geraet);
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        gr.vorschlaege_festschreiben(a, g)
     }
 
     pub fn postfach(&mut self, id: &[u8]) -> Ergebnis<PostfachDaten> {

@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::anbieter::{Anbieter, SUITE, VERSION};
 use crate::fehler::{Ergebnis, Fehler, krypto};
+use crate::gruppeninfo::{self, Gruppeninfo};
 use crate::identitaet::{Geraet, Geraetenachweis, pruefen as nachweis_pruefen};
 use crate::postfach;
 use crate::schluesselpakete::{faehigkeiten, pruefen as paket_pruefen};
@@ -79,8 +80,21 @@ pub struct Gruppe {
 impl Gruppe {
     /// Creates a group with a random 32-byte id and this device as the only member.
     pub fn erstellen(a: &Anbieter, g: &Geraet) -> Ergebnis<Self> {
+        Self::bauen(a, g, None)
+    }
+
+    /// Creates a real group (R-06) with name and admin list in the group context.
+    pub fn erstellen_mit_info(a: &Anbieter, g: &Geraet, info: &Gruppeninfo) -> Ergebnis<Self> {
+        Self::bauen(a, g, Some(info))
+    }
+
+    fn bauen(a: &Anbieter, g: &Geraet, info: Option<&Gruppeninfo>) -> Ergebnis<Self> {
         let id: [u8; 32] = a.rand().random_array().map_err(krypto("rand"))?;
-        let mls = MlsGroup::builder()
+        let mut b = MlsGroup::builder();
+        if let Some(i) = info {
+            b = b.with_group_context_extensions(i.erweiterungen()?);
+        }
+        let mls = b
             .with_group_id(GroupId::from_slice(&id))
             .ciphersuite(SUITE)
             .with_wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
@@ -156,12 +170,102 @@ impl Gruppe {
         &mut self.mls
     }
 
+    /// Name and admins of a real group; `None` for a 1:1 chat.
+    pub fn info(&self) -> Ergebnis<Option<Gruppeninfo>> {
+        Gruppeninfo::aus(self.mls.extensions())
+    }
+
+    /// Whether this device's account is an admin (always false in a 1:1 chat).
+    pub fn bin_admin(&self, a: &Anbieter) -> Ergebnis<bool> {
+        let Some(i) = self.info()? else {
+            return Ok(false);
+        };
+        let k = gruppeninfo::konto_an(&self.mls, self.mls.own_leaf_index())?;
+        Ok(i.ist_admin(&gruppeninfo::konto_hash(a, &k)?))
+    }
+
+    /// Rename / change admins (admins only). Pending.
+    pub fn info_setzen(
+        &mut self,
+        a: &Anbieter,
+        g: &Geraet,
+        info: &Gruppeninfo,
+    ) -> Ergebnis<Ausgang> {
+        if self.info()?.is_none() {
+            return Err(Fehler::Regel("not a group"));
+        }
+        let e = info.erweiterungen()?;
+        let (commit, welcome, _) = self
+            .mls_mut()
+            .update_group_context_extensions(a, e, g)
+            .map_err(krypto("group context extensions"))?;
+        self.ausgang(a, commit, welcome)
+    }
+
+    /// Leave: Remove proposals for every leaf of this account (own leaf last); another
+    /// member commits them ([`Gruppe::vorschlaege_festschreiben`]).
+    pub fn verlassen(&mut self, a: &Anbieter, g: &Geraet) -> Ergebnis<Vec<Vec<u8>>> {
+        let eigen = self.mls.own_leaf_index();
+        let konto = gruppeninfo::konto_an(&self.mls, eigen)?;
+        let mut andere = Vec::new();
+        for m in self.mls.members() {
+            if m.index != eigen && gruppeninfo::konto_an(&self.mls, m.index)? == konto {
+                andere.push(m.index);
+            }
+        }
+        let mut aus = Vec::new();
+        for i in andere {
+            let (m, _) = self
+                .mls_mut()
+                .propose_remove_member(a, g, i)
+                .map_err(krypto("propose remove"))?;
+            aus.push(draht(&m)?);
+        }
+        let m = self.mls_mut().leave_group(a, g).map_err(krypto("leave"))?;
+        aus.push(draht(&m)?);
+        Ok(aus)
+    }
+
+    /// Commits the stored proposals (e.g. a member's leave); `None` if there are none or they
+    /// would remove this device. Pending.
+    pub fn vorschlaege_festschreiben(
+        &mut self,
+        a: &Anbieter,
+        g: &Geraet,
+    ) -> Ergebnis<Option<Ausgang>> {
+        let eigen = self.mls.own_leaf_index();
+        let mut leer = true;
+        for q in self.mls.pending_proposals() {
+            leer = false;
+            if let Proposal::Remove(r) = q.proposal()
+                && r.removed() == eigen
+            {
+                return Ok(None);
+            }
+        }
+        if leer {
+            return Ok(None);
+        }
+        let (commit, welcome, _) = self
+            .mls_mut()
+            .commit_to_pending_proposals(a, g)
+            .map_err(krypto("commit proposals"))?;
+        self.ausgang(a, commit, welcome).map(Some)
+    }
+
+    /// Wraps an own pending commit after checking the group policy (cleared on violation).
     fn ausgang(
-        &self,
+        &mut self,
         a: &Anbieter,
         commit: MlsMessageOut,
         welcome: Option<MlsMessageOut>,
     ) -> Ergebnis<Ausgang> {
+        if let Some(c) = self.mls.pending_commit()
+            && let Err(e) = gruppeninfo::commit_pruefen(a, &self.mls, self.mls.own_leaf_index(), c)
+        {
+            self.verworfen(a)?;
+            return Err(e);
+        }
         Ok(Ausgang {
             neuer_token: postfach::token_naechste_epoche(self, a)?,
             commit: draht(&commit)?,
@@ -281,6 +385,7 @@ impl Gruppe {
                 if let Proposal::Update(u) = q.proposal() {
                     self.gleiches_konto(absender, u.leaf_node())?;
                 }
+                gruppeninfo::vorschlag_pruefen(&self.mls, absender, q.proposal())?;
                 self.mls
                     .store_pending_proposal(a.storage(), *q)
                     .map_err(krypto("store proposal"))?;
@@ -298,6 +403,7 @@ impl Gruppe {
                         self.gleiches_konto(*i, q.update_proposal().leaf_node())?;
                     }
                 }
+                gruppeninfo::commit_pruefen(a, &self.mls, absender, &c)?;
                 let entfernt = c.self_removed();
                 self.mls
                     .merge_staged_commit(a, *c)

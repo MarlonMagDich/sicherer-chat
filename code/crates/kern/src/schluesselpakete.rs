@@ -26,7 +26,10 @@ pub fn faehigkeiten() -> Capabilities {
     Capabilities::new(
         None,
         Some(&[SUITE]),
-        Some(&[ExtensionType::LastResort]),
+        Some(&[
+            ExtensionType::LastResort,
+            ExtensionType::Unknown(crate::gruppeninfo::GRUPPENINFO),
+        ]),
         None,
         Some(&[CredentialType::Basic]),
     )
