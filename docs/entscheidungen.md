@@ -11,3 +11,8 @@
 | D-07 | Hosting: own container in the Werkstatt behind the reverse proxy, domain chat.marlonmagdich.de | 2026-12-04 |
 | D-08 | No external audit for now; do not market as audited/„100 % sicher“ | 2026-12-04 |
 | D-09 | Crypto: hybrid X25519 + ML-KEM-768 (KEM), Ed25519 + ML-DSA (signatures), versioned protocol for crypto agility; no RSA | 2026-12-04 |
+| D-10 | Protocol core libsignal (AGPL-3.0, PQXDH + Triple Ratchet/SPQR) compiled to wasm; whole code public on GitHub under AGPL-3.0; own hybrid layer (ML-DSA co-signature, X-Wing outer envelope) from libcrux. Fallback to own composition only if the BA-02 wasm spike fails (admin: „libsignal + public repo (Recommended)“) | 2026-12-04 |
+| D-11 | chat.marlonmagdich.de via Cloudflare tunnel from an own LXC; Cloudflare accepted as metadata observer (admin: „Cloudflare tunnel (Recommended)“) | 2026-12-04 |
+| D-12 | Go-live only when complete: development and acceptance locally, deploy section last (BA-11) (admin: „Only when complete“) | 2026-12-04 |
+| D-13 | Old Secure Chat (marlonmagdich.de/secure-chat, mmd-studio) is replaced later; independent, no migration of data or code (admin: „Replace it later“) | 2026-12-04 |
+| D-14 | Stack: Rust server (axum, SQLite) and Rust/wasm crypto core in one Cargo workspace; client Vite + TypeScript + Svelte 5; Rust via rustup on the Werkstatt host | 2026-12-04 |
