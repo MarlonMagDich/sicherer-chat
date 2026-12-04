@@ -8,7 +8,9 @@ pub mod gruppe;
 pub mod identitaet;
 pub mod nachricht;
 pub mod polster;
+pub mod postfach;
 pub mod schluesselpakete;
+pub mod umschlag;
 
 pub use anbieter::{Anbieter, SUITE, VERSION};
 pub use fehler::{Ergebnis, Fehler};

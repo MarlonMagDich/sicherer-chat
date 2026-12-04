@@ -122,25 +122,33 @@ impl Konto {
 
     /// Signs a device payload with both account keys.
     fn bestaetigen(&self, inhalt: GeraetInhalt) -> Ergebnis<Geraetenachweis> {
-        let k = krypto_neu()?;
-        let daten = inhalt.zu_signieren()?;
-        let sig_ed25519 = k
-            .sign(SignatureScheme::ED25519, &daten, &self.ed_privat)
-            .map_err(krypto("ed25519 sign"))?;
-        let mut paar = mldsa::generate_key_pair(*self.mldsa_saat);
-        let sig_mldsa = mldsa::sign(
-            &paar.signing_key,
-            &daten,
-            KONTEXT_GERAET,
-            k.random_array().map_err(krypto("rand"))?,
-        );
-        zeroize::Zeroize::zeroize(paar.signing_key.as_ref_mut());
-        let sig_mldsa = sig_mldsa.map_err(krypto("ml-dsa sign"))?;
+        let (sig_ed25519, sig_mldsa) =
+            self.signieren(KONTEXT_GERAET, &inhalt.tls_serialize_detached()?)?;
         Ok(Geraetenachweis {
             inhalt,
             sig_ed25519: sig_ed25519.into(),
-            sig_mldsa: sig_mldsa.as_slice().to_vec().into(),
+            sig_mldsa: sig_mldsa.into(),
         })
+    }
+
+    /// Hybrid account signature over `kontext || daten`: (Ed25519, ML-DSA-65 with
+    /// `kontext` as ML-DSA context string). Verify with [`hybrid_pruefen`].
+    pub fn signieren(&self, kontext: &[u8], daten: &[u8]) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
+        let k = krypto_neu()?;
+        let daten = [kontext, daten].concat();
+        let ed = k
+            .sign(SignatureScheme::ED25519, &daten, &self.ed_privat)
+            .map_err(krypto("ed25519 sign"))?;
+        let mut paar = mldsa::generate_key_pair(*self.mldsa_saat);
+        let ml = mldsa::sign(
+            &paar.signing_key,
+            &daten,
+            kontext,
+            k.random_array().map_err(krypto("rand"))?,
+        );
+        zeroize::Zeroize::zeroize(paar.signing_key.as_ref_mut());
+        let ml = ml.map_err(krypto("ml-dsa sign"))?;
+        Ok((ed, ml.as_slice().to_vec()))
     }
 
     /// Serialised account incl. secrets, for the encrypted local store.
@@ -183,12 +191,6 @@ pub struct GeraetInhalt {
 }
 
 impl GeraetInhalt {
-    fn zu_signieren(&self) -> Ergebnis<Vec<u8>> {
-        let mut d = KONTEXT_GERAET.to_vec();
-        d.extend(self.tls_serialize_detached()?);
-        Ok(d)
-    }
-
     pub fn benutzername(&self) -> &[u8] {
         self.benutzername.as_slice()
     }
@@ -235,30 +237,53 @@ pub fn pruefen(
     }
     let name = core::str::from_utf8(i.benutzername()).map_err(|_| Fehler::Format("utf-8"))?;
     name_pruefen(name)?;
-    let daten = i.zu_signieren()?;
-    krypto_neu()?
-        .verify_signature(
-            SignatureScheme::ED25519,
-            &daten,
-            i.konto.ed25519.as_slice(),
-            n.sig_ed25519.as_slice(),
-        )
-        .map_err(|_| Fehler::Signatur("account ed25519"))?;
-    let vk: [u8; MLDSA_SCHLUESSEL] = i.konto.mldsa65.as_slice().try_into().expect("length");
-    let sig: [u8; MLDSA_SIGNATUR] = n.sig_mldsa.as_slice().try_into().expect("length");
-    mldsa::verify(
-        &mldsa::MLDSA65VerificationKey::new(vk),
-        &daten,
+    hybrid_pruefen(
+        &i.konto,
         KONTEXT_GERAET,
-        &mldsa::MLDSA65Signature::new(sig),
-    )
-    .map_err(|_| Fehler::Signatur("account ml-dsa-65"))?;
+        &i.tls_serialize_detached()?,
+        n.sig_ed25519.as_slice(),
+        n.sig_mldsa.as_slice(),
+    )?;
     if let Some(s) = leaf_schluessel
         && s != i.geraet_ed25519.as_slice()
     {
         return Err(Fehler::Regel("leaf key differs from device key"));
     }
     Ok(n)
+}
+
+/// Verifies a hybrid account signature from [`Konto::signieren`]: both must be valid.
+pub fn hybrid_pruefen(
+    konto: &KontoIdentitaet,
+    kontext: &[u8],
+    daten: &[u8],
+    sig_ed25519: &[u8],
+    sig_mldsa: &[u8],
+) -> Ergebnis<()> {
+    let vk: [u8; MLDSA_SCHLUESSEL] = konto
+        .mldsa65
+        .as_slice()
+        .try_into()
+        .map_err(|_| Fehler::Format("ml-dsa key length"))?;
+    let sig: [u8; MLDSA_SIGNATUR] = sig_mldsa
+        .try_into()
+        .map_err(|_| Fehler::Format("ml-dsa signature length"))?;
+    let daten = [kontext, daten].concat();
+    krypto_neu()?
+        .verify_signature(
+            SignatureScheme::ED25519,
+            &daten,
+            konto.ed25519.as_slice(),
+            sig_ed25519,
+        )
+        .map_err(|_| Fehler::Signatur("account ed25519"))?;
+    mldsa::verify(
+        &mldsa::MLDSA65VerificationKey::new(vk),
+        &daten,
+        kontext,
+        &mldsa::MLDSA65Signature::new(sig),
+    )
+    .map_err(|_| Fehler::Signatur("account ml-dsa-65"))
 }
 
 /// A device of an account: Ed25519 leaf key and its co-signed credential.
