@@ -191,3 +191,184 @@ describe("Epochen: Update-Commits", () => {
     await hinUndHer("Nach offenem Commit");
   });
 });
+
+describe("Reihenfolge, alte Epochen, fremde Blätter, Links", () => {
+  let gerd: Client;
+  let hilde: Client;
+  let ida: Client;
+  let gruppe = "";
+  const g = () => Uint8Array.from(Buffer.from(gruppe, "base64url"));
+  const inhalt = (text: string, zeit: number) =>
+    new TextEncoder().encode(JSON.stringify({ v: 1, art: "text", id: `id-${text}`, zeit, text }));
+  async function einwerfen(von: Client, daten: Uint8Array, epoche: number, extra: Record<string, unknown> = {}) {
+    const k = (await von.kontakte.zuGruppe(gruppe))!;
+    const r = await von.relais();
+    return r.anfrage("einwerfen", {
+      ziel: "gruppe",
+      postfach: k.postfach.id,
+      token: k.postfach.token,
+      epoche,
+      commit: false,
+      erwartet: von.kb.mitglieder(g()).length,
+      daten: Buffer.from(daten).toString("base64url"),
+      ...extra,
+    });
+  }
+
+  beforeAll(async () => {
+    gerd = await s.client("gerd");
+    hilde = await s.client("hilde");
+    ida = await s.client("ida");
+    gruppe = await verbinden(gerd, hilde);
+  }, 30_000);
+
+  it("Zustellung außer der Reihe: beide Nachrichten kommen an, Anzeige nach Sendezeit", async () => {
+    const e = gerd.kb.epoche(g());
+    const m1 = gerd.kb.senden(g(), inhalt("eins", 1000));
+    const m2 = gerd.kb.senden(g(), inhalt("zwei", 2000));
+    await einwerfen(gerd, m2, e);
+    await einwerfen(gerd, m1, e);
+    await hilde.nachrichten.abholen(gruppe);
+    expect(await texte(hilde, gruppe)).toEqual(["eins", "zwei"]);
+  });
+
+  it("Nachricht aus der vorigen Epoche nach einem Commit wird noch entschlüsselt", async () => {
+    const e = gerd.kb.epoche(g());
+    const alt = gerd.kb.senden(g(), inhalt("alt", 3000));
+    const c = await hilde.nachrichten.chat(gruppe);
+    c.update = { zeit: 0, nachrichten: 0 };
+    expect(await hilde.nachrichten.pflegen(gruppe)).toBe("bestaetigt");
+    expect(hilde.kb.epoche(g())).toBe(e + 1);
+    await einwerfen(gerd, alt, e); // server accepts older epochs for application messages
+    await hilde.nachrichten.abholen(gruppe);
+    expect((await texte(hilde, gruppe)).at(-1)).toBe("alt");
+    await gerd.nachrichten.abholen(gruppe);
+    expect(gerd.kb.epoche(g())).toBe(e + 1);
+  });
+
+  it("Nachricht eines unbekannten Blatts wird verworfen, Chat pausiert", async () => {
+    // Hilde's device adds a leaf of another account through the server (broken/malicious client).
+    const k = (await hilde.kontakte.zuGruppe(gruppe))!;
+    const a = hilde.kb.hinzufuegen(g(), [ida.kb.schluesselpakete(1)[0]!]);
+    const r = await hilde.relais();
+    await r.anfrage("einwerfen", {
+      ziel: "gruppe",
+      postfach: k.postfach.id,
+      token: k.postfach.token,
+      epoche: a.epoche,
+      commit: true,
+      erwartet: 2,
+      neuer_token: Buffer.from(a.neuerToken).toString("base64url"),
+      daten: Buffer.from(a.commit).toString("base64url"),
+    });
+    hilde.kb.bestaetigt(g());
+    ida.kb.beitreten(a.welcome!);
+    const p = ida.kb.postfach(g());
+    const fremd = ida.kb.senden(g(), inhalt("fremd", 4000));
+    const ri = await ida.relais();
+    await ri.anfrage("einwerfen", {
+      ziel: "gruppe",
+      postfach: k.postfach.id,
+      token: Buffer.from(p.token).toString("base64url"),
+      epoche: p.epoche,
+      commit: false,
+      erwartet: 3,
+      daten: Buffer.from(fremd).toString("base64url"),
+    });
+    await gerd.nachrichten.abholen(gruppe);
+    expect(await texte(gerd, gruppe)).not.toContain("fremd");
+    expect((await gerd.kontakte.zuGruppe(gruppe))?.zustand).toBe("schluessel_geaendert");
+    // Paused: sending stays queued.
+    await gerd.nachrichten.senden(gruppe, "wartet");
+    expect((await gerd.nachrichten.chat(gruppe)).nachrichten.at(-1)?.zustand).toBe("wird_gesendet");
+  });
+
+  it("Links: kein Netzwerkzugriff auf das Linkziel beim Senden und Empfangen", async () => {
+    // Hilde → Gerd (Gerd's side is paused, but Hilde's device is a known leaf).
+    const [anna, ben, gr] = [hilde, gerd, gruppe];
+    const echt = globalThis.fetch;
+    const ziele: string[] = [];
+    globalThis.fetch = ((u: RequestInfo | URL, i?: RequestInit) => {
+      ziele.push(String(u instanceof Request ? u.url : u));
+      return echt(u, i);
+    }) as typeof fetch;
+    try {
+      await anna.nachrichten.senden(gr, "Siehe https://example.org/vorschau und www.example.com");
+      await ben.nachrichten.abholen(gr);
+    } finally {
+      globalThis.fetch = echt;
+    }
+    expect((await texte(ben, gr)).at(-1)).toContain("https://example.org/vorschau");
+    expect(ziele.filter((z) => z.includes("example."))).toEqual([]);
+  });
+});
+
+describe("Selbstlöschen und Chat-Regel mit gestellter Uhr", () => {
+  let zeit = Date.UTC(2026, 11, 10, 9);
+  const uhr = () => zeit;
+  const STD = 3600_000;
+  let lea: Client;
+  let mia: Client;
+  let gruppe = "";
+
+  beforeAll(async () => {
+    lea = await s.client("lea", uhr);
+    mia = await s.client("mia", uhr);
+    gruppe = await verbinden(lea, mia);
+  }, 30_000);
+
+  it("gelesen: 1 Tag nach Ansehen; ungelesen: 4 Tage; eigene Kopie ab Senden – auf beiden Seiten", async () => {
+    await lea.nachrichten.senden(gruppe, "gelesen");
+    await lea.nachrichten.senden(gruppe, "ungelesen bleibt länger");
+    await mia.nachrichten.abholen(gruppe);
+    // Mia views only the first one (the chat view marks all; here directly in the record).
+    const c = await mia.nachrichten.chat(gruppe);
+    zeit += 2 * STD;
+    c.nachrichten[0]!.angesehen = zeit;
+    zeit += 23 * STD; // 25 h after sending: Lea's own copies are gone, Mia's viewed one not yet
+    expect(await lea.nachrichten.fegen()).toBe(2);
+    expect(await texte(lea, gruppe)).toEqual([]);
+    expect(await mia.nachrichten.fegen()).toBe(0);
+    zeit += 1 * STD;
+    expect(await mia.nachrichten.fegen()).toBe(1);
+    expect(await texte(mia, gruppe)).toEqual(["ungelesen bleibt länger"]);
+    zeit += 70 * STD; // 96 h after arrival
+    expect(await mia.nachrichten.fegen()).toBe(1);
+    expect(await texte(mia, gruppe)).toEqual([]);
+    // No trace in the stored record either.
+    const roh = await mia.tresor.lesenJson<{ nachrichten: unknown[] }>(`chat:${gruppe}`);
+    expect(JSON.stringify(roh)).not.toContain("ungelesen bleibt");
+    expect((await mia.nachrichten.uebersicht())[0]?.letzte).toBeUndefined();
+  });
+
+  it("Chat-Regel: verschlüsselt synchronisiert, beide Seiten löschen gleich; letzter Schreiber gewinnt", async () => {
+    const regel = { nachAnsehen: 1 * STD, ungesehen: 24 * STD };
+    await lea.nachrichten.regelSetzen(gruppe, regel);
+    await mia.nachrichten.abholen(gruppe);
+    expect(mia.nachrichten.regel(await mia.nachrichten.chat(gruppe))).toEqual(regel);
+    expect(lea.nachrichten.regel(await lea.nachrichten.chat(gruppe))).toEqual(regel);
+
+    await mia.nachrichten.senden(gruppe, "kurzlebig");
+    await lea.nachrichten.abholen(gruppe);
+    await lea.nachrichten.ansehen(gruppe);
+    zeit += 1 * STD;
+    expect(await mia.nachrichten.fegen()).toBe(1);
+    expect(await lea.nachrichten.fegen()).toBe(1);
+
+    // Both change it at once: the later one wins everywhere.
+    const frueh = { nachAnsehen: 6 * STD, ungesehen: 48 * STD };
+    const spaet = { nachAnsehen: 72 * STD, ungesehen: 168 * STD };
+    await lea.nachrichten.regelSetzen(gruppe, frueh);
+    zeit += 1000;
+    await mia.nachrichten.regelSetzen(gruppe, spaet);
+    await lea.nachrichten.abholen(gruppe);
+    await mia.nachrichten.abholen(gruppe);
+    expect(lea.nachrichten.regel(await lea.nachrichten.chat(gruppe))).toEqual(spaet);
+    expect(mia.nachrichten.regel(await mia.nachrichten.chat(gruppe))).toEqual(spaet);
+
+    // Back to the defaults (each side's settings, D-02).
+    await mia.nachrichten.regelSetzen(gruppe, null);
+    await lea.nachrichten.abholen(gruppe);
+    expect(lea.nachrichten.regel(await lea.nachrichten.chat(gruppe))).toEqual({ nachAnsehen: 24 * STD, ungesehen: 96 * STD });
+  });
+});

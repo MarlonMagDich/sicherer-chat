@@ -239,7 +239,9 @@ export class Nachrichten {
     if (regel && !regelGueltig(regel)) throw new Error("Ungültige Regel");
     await this.reihe(async () => {
       const c = await this.chat(gruppe);
-      const i: Inhalt = { v: 1, art: "regel", id: b64(zufall(16)), zeit: this.jetzt(), regel };
+      // Later than the rule in force, even with a lagging or equal clock: the newest choice wins.
+      const zeit = Math.max(this.jetzt(), (c.regel?.zeit ?? 0) + 1);
+      const i: Inhalt = { v: 1, art: "regel", id: b64(zufall(16)), zeit, regel };
       regelUebernehmen(c, { regel, zeit: i.zeit, id: i.id });
       c.steuerAusgang = [...(c.steuerAusgang ?? []), i];
       await this.sichern(c);
