@@ -16,7 +16,7 @@ fork_subagents: true
 
 qualitaet:
   profil: standard            # aus | standard | streng
-  befehle: []                 # e.g. ["npm run lint", "npm test"] – run in the code/ folder
+  befehle: ["bash tests/pruefen.sh"]   # run in the code/ folder
   max_reparaturen: 3
 
 ablauf:

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# All checks of Sicherer Chat (run from code/). Quiet: one line per step, output only on failure.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+
+protokoll="$(mktemp -d)"
+trap 'rm -rf "$protokoll"' EXIT
+fehler=0
+
+schritt() {
+  local name="$1"; shift
+  local datei="$protokoll/${name//[^a-z0-9]/_}.log"
+  if "$@" >"$datei" 2>&1; then
+    echo "ok     $name"
+  else
+    echo "FEHLER $name"
+    tail -n 60 "$datei"
+    fehler=1
+  fi
+}
+
+knotenpaket="$protokoll/pkg-node"
+schritt "cargo fmt" cargo fmt --all --check
+schritt "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
+schritt "cargo clippy wasm32" cargo clippy -p kern --target wasm32-unknown-unknown --locked -- -D warnings
+schritt "cargo test" cargo test --workspace --locked -q
+schritt "wasm-pack web" wasm-pack build crates/kern --release --target web \
+  --out-dir ../../web/src/kern/pkg --no-pack
+schritt "wasm-pack nodejs" wasm-pack build crates/kern --release --target nodejs \
+  --out-dir "$knotenpaket" --no-pack
+schritt "gate wasm (node)" node crates/kern/tests/gate_node.mjs "$knotenpaket"
+schritt "npm ci" npm --prefix web ci --no-audit --no-fund
+schritt "npm test" npm --prefix web test --silent
+schritt "npm run check" npm --prefix web run check --silent
+schritt "npm run build" npm --prefix web run build --silent
+schritt "dist ohne Inline-Script" bash -c '! grep -Eq "<script(>| [^>]*>[^<])" web/dist/index.html'
+
+exit "$fehler"
