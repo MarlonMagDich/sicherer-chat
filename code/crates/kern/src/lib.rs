@@ -1,6 +1,11 @@
-//! Protocol core of Sicherer Chat. BA-02: OpenMLS gate only (suite 0x004E + ML-DSA-65).
+//! Protocol core of Sicherer Chat: OpenMLS (suite 0x004E) plus hybrid identities,
+//! padding, sender-less envelopes and safety numbers. Own code only composes (D-15, D-19).
 
+pub mod fehler;
 pub mod gate;
+pub mod identitaet;
+
+pub use fehler::{Ergebnis, Fehler};
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
