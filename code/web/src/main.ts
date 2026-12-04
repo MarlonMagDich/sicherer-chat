@@ -1,4 +1,5 @@
 import { mount } from "svelte";
+import "./stil/tokens.css";
 import App from "./App.svelte";
 
 const ziel = document.getElementById("app");

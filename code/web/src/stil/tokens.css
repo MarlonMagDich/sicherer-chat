@@ -1,0 +1,95 @@
+/* mmd.studio look (reference: vokabeltrainer code/public/css/style_3.css). Dark by default,
+   light via prefers-color-scheme. Text pairs meet WCAG AA (≥ 4.5:1) on --bg and --fl.
+   Bundled by Vite with a content hash in the file name (cache busting). */
+:root {
+  --bg: #0c0c0e;
+  --fl: #161619;
+  --text: #f5f5f6;
+  --leise: #9a9aa3;
+  --grau: #777780;
+  --rand: #2b2b30;
+  --rand-hover: #55555e;
+  --akzent: #f5f5f6;
+  --knopf: #f5f5f6;
+  --knopf-text: #0c0c0e;
+  --feld-rand: #6e6e78;
+  --kopf-bg: rgb(12 12 14 / .78);
+  --gut: #5fd68a;
+  --gefahr: #ff8a80;
+  --radius: 10px;
+  --radius-karte: 18px;
+  --schatten: 0 1px 0 rgb(255 255 255 / .03) inset;
+  --breite: 46rem;
+  --breite-weit: 72rem;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  color-scheme: dark light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f6f7;
+    --fl: #ffffff;
+    --text: #0c0c0e;
+    --leise: #5c5c66;
+    --grau: #8a8a93;
+    --rand: #dcdce0;
+    --rand-hover: #a0a0a8;
+    --akzent: #0c0c0e;
+    --knopf: #0c0c0e;
+    --knopf-text: #ffffff;
+    --feld-rand: #85858f;
+    --kopf-bg: rgb(246 246 247 / .8);
+    --gut: #1a6e2f;
+    --gefahr: #b3261e;
+    --schatten: 0 1px 2px rgb(12 12 14 / .04);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-wrap: break-word;
+  background: var(--bg);
+  color: var(--text);
+}
+#app { min-height: inherit; display: flex; flex-direction: column; }
+a { color: var(--text); text-underline-offset: .18em; }
+:focus-visible { outline: 2px solid var(--akzent); outline-offset: 3px; }
+[tabindex="-1"]:focus { outline: none; }
+h1 { font-size: 1.75rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; margin: 1rem 0 .5rem; }
+h2 {
+  font-size: .78rem; font-weight: 650; text-transform: uppercase; letter-spacing: .12em;
+  color: var(--leise); margin: 2.25rem 0 .8rem;
+}
+h3 { font-size: 1.1rem; font-weight: 700; letter-spacing: -.01em; margin: 0 0 .25rem; }
+
+.knopf {
+  font: inherit; font-weight: 600;
+  border: 0; border-radius: var(--radius);
+  padding: .55rem 1.1rem; min-height: 44px;
+  background: var(--knopf); color: var(--knopf-text);
+  cursor: pointer;
+  transition: opacity .15s, border-color .15s;
+}
+.knopf:hover { opacity: .88; }
+.knopf:disabled { opacity: .55; cursor: not-allowed; }
+.knopf.zweit { background: transparent; color: var(--text); border: 1px solid var(--feld-rand); }
+.knopf.zweit:hover { opacity: 1; border-color: var(--text); }
+
+.karte {
+  background: var(--fl);
+  border: 1px solid var(--rand);
+  border-radius: var(--radius-karte);
+  padding: 1.1rem 1.2rem;
+  box-shadow: var(--schatten);
+}
+.karte p { margin: .25rem 0 0; color: var(--leise); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
