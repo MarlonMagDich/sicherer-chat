@@ -22,12 +22,12 @@
   let meldung = $state("");
   const gesperrt = $derived(kontakt.zustand === "schluessel_geaendert");
 
-  onMount(async () => {
-    try {
-      nummer = await konto.k.rufen("sicherheitsnummer", ausB64(kontakt.identitaet));
-    } catch {
-      fehler = "Die Sicherheitsnummer konnte nicht berechnet werden.";
-    }
+  let berechnung: Promise<void> = Promise.resolve();
+  onMount(() => {
+    berechnung = konto.k.rufen("sicherheitsnummer", ausB64(kontakt.identitaet)).then(
+      (n) => void (nummer = n),
+      () => void (fehler = "Die Sicherheitsnummer konnte nicht berechnet werden."),
+    );
   });
 
   async function markieren() {
@@ -47,7 +47,10 @@
       scanFehler = "Das ist kein Sicherheitsnummer-QR-Code von Sicherer Chat.";
       return false;
     }
-    if (!nummer || qr.length !== nummer.qr.length || qr.some((b, i) => b !== nummer?.qr[i])) {
+    // A scan can arrive before the own number is computed.
+    await berechnung;
+    if (!nummer) return true;
+    if (qr.length !== nummer.qr.length || qr.some((b, i) => b !== nummer?.qr[i])) {
       scanFehler = "Die Sicherheitsnummern stimmen nicht überein. Prüft, ob ihr den richtigen Kontakt vor euch habt.";
       return true;
     }

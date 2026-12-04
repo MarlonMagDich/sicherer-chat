@@ -166,8 +166,15 @@ async fn abrufen(
             "schluesselpaket": b64(&paket),
         }));
     }
+    // The own account without further devices is a normal case (contact setup asks for the own
+    // other devices), not an error; it reveals nothing the caller does not know.
+    let eigen: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM konten WHERE id = ?1 AND name = ?2)",
+        params![s.konto, name],
+        |r| r.get(0),
+    )?;
     tx.commit()?;
-    if antwort.is_empty() {
+    if antwort.is_empty() && !eigen {
         return Err(Fehler::NichtGefunden);
     }
     Ok(Json(json!({ "geraete": antwort })))

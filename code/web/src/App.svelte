@@ -7,7 +7,7 @@
   import { Api } from "./lib/api";
   import { Konto } from "./lib/konto";
   import { Tresor } from "./lib/speicher";
-  import { ENTSPERRT, zustandErstellen } from "./lib/zustand";
+  import { einladungAusHash, ENTSPERRT, zustandErstellen } from "./lib/zustand";
   import { plattform } from "./plattform";
 
   const p = plattform();
@@ -15,9 +15,28 @@
   const app = zustandErstellen(konto);
   const { ansicht, name, einladung, kontaktcode } = app;
   const offen = $derived(ENTSPERRT.includes($ansicht));
+  /** Nav „Kontakte“ always leads back to the list (re-mounts the hub). */
+  let kontakteNeu = $state(0);
 
   void app.starten(location.hash).then(() => {
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  });
+
+  // A contact link opened while the app is already loaded (same document, only the hash
+  // changes): open the redeem form now, or after unlock.
+  $effect(() => {
+    const beiHash = () => {
+      const code = einladungAusHash(location.hash, "kontakt");
+      if (!code) return;
+      history.replaceState(null, "", location.pathname + location.search);
+      kontaktcode.set(code);
+      if (konto.offen) {
+        kontakteNeu++;
+        app.zeigen("kontakte");
+      }
+    };
+    addEventListener("hashchange", beiHash);
+    return () => removeEventListener("hashchange", beiHash);
   });
 
   type Zustand = "bereit" | "laeuft" | "ok" | "fehler";
@@ -63,7 +82,7 @@
         <button class="nav" type="button" aria-current={$ansicht === "uebersicht" ? "page" : undefined}
           onclick={() => app.zeigen("uebersicht")}>Chats</button>
         <button class="nav" type="button" aria-current={$ansicht === "kontakte" ? "page" : undefined}
-          onclick={() => app.zeigen("kontakte")}>Kontakte</button>
+          onclick={() => { kontakteNeu++; app.zeigen("kontakte"); }}>Kontakte</button>
         <button class="nav" type="button" aria-current={$ansicht === "einstellungen" ? "page" : undefined}
           onclick={() => app.zeigen("einstellungen")}>Einstellungen</button>
         <button class="knopf zweit klein" type="button" onclick={app.sperren}>Sperren</button>
@@ -92,7 +111,9 @@
   </main>
 {:else if $ansicht === "kontakte"}
   <main class="inhalt">
-    <Kontakte {konto} kontaktcode={$kontaktcode} codeVerbraucht={() => kontaktcode.set("")} />
+    {#key kontakteNeu}
+      <Kontakte {konto} kontaktcode={$kontaktcode} codeVerbraucht={() => kontaktcode.set("")} />
+    {/key}
   </main>
 {:else if $ansicht === "einstellungen"}
   <main class="inhalt">
@@ -154,7 +175,7 @@
     padding-top: .7rem; padding-bottom: .55rem;
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
   }
-  .navigation { display: flex; align-items: center; gap: .25rem; }
+  .navigation { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; max-width: 100%; }
   .nav {
     font: inherit; font-weight: 600; color: var(--leise); background: none; border: 0;
     padding: .4rem .6rem; min-height: 44px; border-radius: var(--radius); cursor: pointer;
@@ -162,6 +183,11 @@
   .nav:hover, .nav[aria-current="page"] { color: var(--text); }
   .nav[aria-current="page"] { text-decoration: underline; text-underline-offset: .35em; }
   .klein { min-height: 40px; padding: .35rem .8rem; }
+  .navigation .klein { margin-left: .5rem; }
+  @media (max-width: 26rem) {
+    .navigation { gap: 0; }
+    .nav { padding-left: .45rem; padding-right: .45rem; }
+  }
   .inhalt { flex: 1; padding-top: 1.25rem; padding-bottom: 2.5rem; }
   .logo { font-size: 1.2rem; line-height: 1.2; letter-spacing: -.02em; }
   .logo-mmd, .logo-punkt { font-weight: 850; }

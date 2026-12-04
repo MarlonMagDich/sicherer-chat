@@ -102,7 +102,7 @@
       </div>
       <div class="zeile">
         <button class="knopf zweit" type="button" onclick={qrErzeugen}>Neuen Code anzeigen</button>
-        <span class="info">gültig bis {new Date(gueltigBis).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr</span>
+        <span class="info">Gültig bis {new Date(gueltigBis).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.</span>
       </div>
     {/if}
     {#if neuVerifiziert}
