@@ -12,6 +12,10 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 
+# Optimised dependencies in dev/test builds (ML-DSA and the 50-member tests are slow otherwise).
+[profile.dev.package."*"]
+opt-level = 2
+
 # tls_codec debug_asserts on truncated input instead of returning an error; untrusted input
 # must not panic in tests either (release builds return `DecodingError`).
 [profile.dev.package.tls_codec]
