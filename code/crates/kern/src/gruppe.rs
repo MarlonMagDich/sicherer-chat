@@ -13,8 +13,8 @@ use zeroize::Zeroizing;
 
 use crate::anbieter::{Anbieter, SUITE, VERSION};
 use crate::fehler::{Ergebnis, Fehler, krypto};
-use crate::postfach;
 use crate::identitaet::{Geraet, Geraetenachweis, pruefen as nachweis_pruefen};
+use crate::postfach;
 use crate::schluesselpakete::{faehigkeiten, pruefen as paket_pruefen};
 
 /// Past epochs whose keys are kept for late application messages.
