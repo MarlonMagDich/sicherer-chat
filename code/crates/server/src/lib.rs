@@ -3,8 +3,11 @@
 //! opaque padded ciphertext (BA-04).
 
 pub mod ablauf;
+pub mod begrenzung;
 pub mod db;
+pub mod einladungen;
 pub mod fehler;
+pub mod konto;
 pub mod statisch;
 
 use std::collections::HashMap;
@@ -12,10 +15,12 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use axum::extract::{FromRequest, Request};
 use axum::{Json, Router, routing::get};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rusqlite::Connection;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -128,6 +133,8 @@ pub struct Innen {
     pub uhr: Arc<dyn Uhr>,
     /// Open login/registration challenges: challenge → expiry (unix seconds). Memory only.
     pub herausforderungen: Mutex<HashMap<[u8; 32], u64>>,
+    /// Rate-limit counters (memory only).
+    pub begrenzer: begrenzung::Begrenzer,
 }
 
 #[derive(Clone)]
@@ -147,6 +154,7 @@ impl Zustand {
             db: Mutex::new(conn),
             uhr,
             herausforderungen: Mutex::default(),
+            begrenzer: begrenzung::Begrenzer::default(),
         }))
     }
 
@@ -205,6 +213,20 @@ pub fn aus_b64_fest<const N: usize>(text: &str) -> Result<[u8; N], Fehler> {
         .map_err(|_| Fehler::Ungueltig("laenge"))
 }
 
+/// JSON body extractor whose rejection is the uniform `{"fehler":"ungueltig"}`.
+pub struct Eingabe<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Eingabe<T> {
+    type Rejection = Fehler;
+
+    async fn from_request(anfrage: Request, zustand: &S) -> Result<Self, Fehler> {
+        Json::<T>::from_request(anfrage, zustand)
+            .await
+            .map(|Json(t)| Self(t))
+            .map_err(|_| Fehler::Ungueltig("json"))
+    }
+}
+
 async fn gesundheit() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
@@ -213,6 +235,7 @@ async fn gesundheit() -> Json<Value> {
 pub fn app(zustand: Zustand, web: &Path) -> Router {
     let api = Router::new()
         .route("/api/gesundheit", get(gesundheit))
+        .merge(konto::routen())
         .with_state(zustand);
     statisch::mit_kopfzeilen(api.merge(statisch::router(web)))
 }

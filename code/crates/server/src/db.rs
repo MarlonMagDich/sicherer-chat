@@ -218,7 +218,9 @@ mod tests {
         assert!(spalten.len() > 40);
         for (tabelle, spalte, typ) in &spalten {
             let s = spalte.to_lowercase();
-            for verboten in ["ip", "adresse", "zeit", "time", "absender", "sender", "klartext"] {
+            for verboten in [
+                "ip", "adresse", "zeit", "time", "absender", "sender", "klartext",
+            ] {
                 assert!(!s.contains(verboten), "{tabelle}.{spalte}");
             }
             if s.contains("tag") {

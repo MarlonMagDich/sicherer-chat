@@ -1,0 +1,142 @@
+//! Registration invites and contact invite codes.
+//!
+//! Code format: 15 bytes = expiry hour (u32, big endian, hours since the unix epoch) + 11
+//! random bytes, written as 24 Crockford base32 characters in groups of four. The database keeps
+//! only SHA-256 of the 15 bytes and the expiry *day*; the exact expiry hour travels inside the
+//! code (bound by the hash), so validity is precise without exact timestamps in the database.
+
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::{Fehler, db, hash, zufall};
+
+const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+const LAENGE: usize = 15;
+
+/// Registration invites are valid 7 days.
+pub const EINLADUNG_STUNDEN: u64 = 7 * 24;
+/// Contact invite codes are valid 24 hours (R-03).
+pub const KONTAKTCODE_STUNDEN: u64 = 24;
+
+/// A fresh code: its text form and the database values (hash, expiry day).
+pub struct NeuerCode {
+    pub text: String,
+    pub hash: [u8; 32],
+    pub ablauf_tag: i64,
+}
+
+/// Creates a code that expires `stunden` hours after `jetzt`.
+pub fn erzeugen(jetzt: u64, stunden: u64) -> NeuerCode {
+    let ablauf = jetzt / 3600 + stunden;
+    let mut roh = [0u8; LAENGE];
+    roh[..4].copy_from_slice(&(ablauf as u32).to_be_bytes());
+    roh[4..].copy_from_slice(&zufall::<11>());
+    NeuerCode {
+        text: kodieren(&roh),
+        hash: hash(&roh),
+        ablauf_tag: db::tag(ablauf * 3600),
+    }
+}
+
+/// Parses a code; returns its hash if well-formed and not yet expired (by its embedded hour).
+pub fn pruefen(text: &str, jetzt: u64) -> Option<[u8; 32]> {
+    let roh = dekodieren(text)?;
+    let ablauf = u32::from_be_bytes(roh[..4].try_into().ok()?) as u64;
+    (jetzt / 3600 < ablauf).then(|| hash(&roh))
+}
+
+fn kodieren(roh: &[u8; LAENGE]) -> String {
+    let mut bits = 0u32;
+    let mut anzahl = 0;
+    let mut zeichen = Vec::with_capacity(24);
+    for &b in roh {
+        bits = (bits << 8) | b as u32;
+        anzahl += 8;
+        while anzahl >= 5 {
+            anzahl -= 5;
+            zeichen.push(ALPHABET[((bits >> anzahl) & 31) as usize]);
+        }
+    }
+    zeichen
+        .chunks(4)
+        .map(|g| std::str::from_utf8(g).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+fn dekodieren(text: &str) -> Option<[u8; LAENGE]> {
+    let mut bits = 0u32;
+    let mut anzahl = 0;
+    let mut roh = Vec::with_capacity(LAENGE);
+    for c in text.chars().filter(|c| !matches!(c, '-' | ' ')) {
+        let c = match c.to_ascii_lowercase() {
+            'o' => '0',
+            'i' | 'l' => '1',
+            c => c,
+        };
+        let wert = ALPHABET.iter().position(|&a| a as char == c)? as u32;
+        bits = (bits << 5) | wert;
+        anzahl += 5;
+        if anzahl >= 8 {
+            anzahl -= 8;
+            roh.push((bits >> anzahl) as u8);
+        }
+    }
+    roh.try_into().ok()
+}
+
+/// Consumes a registration invite inside the caller's transaction.
+pub fn einladung_einloesen(conn: &Connection, text: &str, jetzt: u64) -> Result<(), Fehler> {
+    let abgelehnt = Fehler::Abgelehnt("einladung_ungueltig");
+    let h = pruefen(text, jetzt).ok_or(Fehler::Abgelehnt("einladung_ungueltig"))?;
+    let geloescht = conn.execute(
+        "DELETE FROM einladungen WHERE hash = ?1 AND ablauf_tag >= ?2",
+        params![h, db::tag(jetzt)],
+    )?;
+    if geloescht == 1 {
+        Ok(())
+    } else {
+        Err(abgelehnt)
+    }
+}
+
+/// Stores a registration invite (`konto` None = operator) and returns its text.
+pub fn einladung_anlegen(
+    conn: &Connection,
+    konto: Option<i64>,
+    jetzt: u64,
+) -> Result<String, Fehler> {
+    let c = erzeugen(jetzt, EINLADUNG_STUNDEN);
+    conn.execute(
+        "INSERT INTO einladungen (hash, konto, ablauf_tag) VALUES (?1, ?2, ?3)",
+        params![c.hash, konto, c.ablauf_tag],
+    )?;
+    Ok(c.text)
+}
+
+/// Account id behind a username (exact match).
+pub fn konto_zu_name(conn: &Connection, name: &str) -> Result<Option<i64>, Fehler> {
+    Ok(conn
+        .query_row("SELECT id FROM konten WHERE name = ?1", [name], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_rundlauf_und_ablauf() {
+        let jetzt = 1_800_000_000;
+        let c = erzeugen(jetzt, 24);
+        assert_eq!(c.text.len(), 24 + 5);
+        assert_eq!(pruefen(&c.text, jetzt), Some(c.hash));
+        let gross = c.text.to_uppercase().replace('-', " ");
+        assert_eq!(pruefen(&gross, jetzt), Some(c.hash));
+        assert_eq!(pruefen(&c.text, jetzt + 23 * 3600), Some(c.hash));
+        assert_eq!(pruefen(&c.text, jetzt + 24 * 3600 + 3600), None);
+        assert_eq!(pruefen("kurz", jetzt), None);
+        assert!(c.ablauf_tag >= db::tag(jetzt + 24 * 3600));
+    }
+}

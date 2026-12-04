@@ -79,7 +79,10 @@ mod tests {
         let d = web();
         let antwort = holen(d.path(), "/api/gesundheit").await;
         assert_eq!(antwort.status(), StatusCode::OK);
-        assert_eq!(antwort.headers()["content-security-policy"], server::statisch::CSP);
+        assert_eq!(
+            antwort.headers()["content-security-policy"],
+            server::statisch::CSP
+        );
         let body = antwort.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], br#"{"ok":true}"#);
     }
