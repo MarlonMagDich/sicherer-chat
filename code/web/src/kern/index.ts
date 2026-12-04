@@ -40,6 +40,17 @@ export function rufen<B extends Befehl>(
   });
 }
 
+/**
+ * Terminates the worker: all wasm memory (keys, MLS state) is gone. The next call starts a
+ * fresh worker. Used when the app locks.
+ */
+export function beenden(): void {
+  worker?.terminate();
+  worker = undefined;
+  for (const o of offen.values()) o.nein(new Error("Kern beendet"));
+  offen.clear();
+}
+
 /** Crypto self-test for the start page. */
 export function kernSelbsttest(): Promise<string> {
   return rufen("selbsttest");

@@ -1,0 +1,139 @@
+// Account of this device: crypto session in the worker, encrypted store, server API.
+//
+// Records in the store: `kern` (state export of the crypto core) and `konto` (Kontodaten).
+// Locking terminates the crypto worker (all wasm memory gone), drops the data key, the server
+// session and the device signer; nothing decrypted stays reachable.
+import * as kern from "../kern";
+import type { Plattform } from "../plattform";
+import { Api } from "./api";
+import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
+import { Tresor } from "./speicher";
+
+/** Non-secret-at-rest account data (stored encrypted all the same). */
+export interface Kontodaten {
+  v: 1;
+  name: string;
+  /** Device inbox token (base64url); the server only knows its SHA-256. */
+  postfachToken: string;
+  einstellungen: Einstellungen;
+}
+
+export interface Einstellungen {
+  /** Auto-lock after this many minutes without interaction; 0 = never. */
+  sperrMinuten: number;
+}
+
+export const STANDARD_EINSTELLUNGEN: Einstellungen = { sperrMinuten: 15 };
+
+/** Access to the crypto worker (replaceable in tests). */
+export interface KernZugriff {
+  rufen: typeof kern.rufen;
+  beenden: () => void;
+}
+
+export class Konto {
+  daten: Kontodaten | undefined;
+
+  constructor(
+    readonly p: Plattform,
+    readonly tresor: Tresor = new Tresor(p),
+    readonly api: Api = new Api(),
+    readonly k: KernZugriff = { rufen: kern.rufen, beenden: kern.beenden },
+  ) {}
+
+  get offen(): boolean {
+    return this.tresor.offen && this.daten !== undefined;
+  }
+
+  eingerichtet(): Promise<boolean> {
+    return this.tresor.eingerichtet();
+  }
+
+  /** Writes the crypto state into the store (after every state change). */
+  async speichern(): Promise<void> {
+    const zustand = await this.k.rufen("exportieren");
+    try {
+      await this.tresor.schreiben("kern", zustand);
+    } finally {
+      wischen(zustand);
+    }
+    if (this.daten) await this.tresor.schreibenJson("konto", this.daten);
+  }
+
+  private async geraetAnmelden(): Promise<void> {
+    const { ed25519 } = await this.k.rufen("serverschluessel");
+    this.api.geraetSetzen(ed25519, (h) => this.k.rufen("anmeldungSignieren", h));
+  }
+
+  /**
+   * Creates the account: fresh identity in the worker, server registration, then the local
+   * store. Nothing is stored locally if the server refuses.
+   */
+  async registrieren(name: string, einladung: string, passphrase: string): Promise<void> {
+    await this.k.rufen("neu", name);
+    const token = zufall(32);
+    const postfach = await sha256(token);
+    const credential = await this.k.rufen("postfachausweis");
+    const schluessel = await this.k.rufen("serverschluessel");
+    try {
+      await this.api.registrieren(name, einladung.trim(), { schluessel, credential, postfach }, (h) =>
+        this.k.rufen("registrierungSignieren", h, postfach, credential),
+      );
+    } catch (e) {
+      this.k.beenden();
+      throw e;
+    }
+    await this.tresor.einrichten(passphrase);
+    this.daten = { v: 1, name, postfachToken: b64(token), einstellungen: { ...STANDARD_EINSTELLUNGEN } };
+    wischen(token);
+    await this.speichern();
+    await this.geraetAnmelden();
+  }
+
+  /** Opens store and crypto session; false for a wrong passphrase. */
+  async entsperren(passphrase: string): Promise<boolean> {
+    if (!(await this.tresor.entsperren(passphrase))) return false;
+    const zustand = await this.tresor.lesen("kern");
+    const daten = await this.tresor.lesenJson<Kontodaten>("konto");
+    if (!zustand || !daten) {
+      this.tresor.sperren();
+      throw new Error("Die gespeicherten Daten sind unvollständig.");
+    }
+    await this.k.rufen("laden", zustand);
+    wischen(zustand);
+    this.daten = { ...daten, einstellungen: { ...STANDARD_EINSTELLUNGEN, ...daten.einstellungen } };
+    await this.geraetAnmelden();
+    return true;
+  }
+
+  /** Locks: worker terminated, data key, session and account data dropped. */
+  sperren(): void {
+    this.k.beenden();
+    this.tresor.sperren();
+    this.api.vergessen();
+    this.daten = undefined;
+  }
+
+  async einstellungenSetzen(e: Partial<Einstellungen>): Promise<void> {
+    if (!this.daten) throw new Error("Konto gesperrt");
+    this.daten = { ...this.daten, einstellungen: { ...this.daten.einstellungen, ...e } };
+    await this.tresor.schreibenJson("konto", this.daten);
+  }
+
+  passphraseAendern(alt: string, neu: string): Promise<boolean> {
+    return this.tresor.passphraseAendern(alt, neu);
+  }
+
+  /** Deletes the account on the server, then everything local. */
+  async loeschen(): Promise<void> {
+    await this.api.kontoLoeschen();
+    this.sperren();
+    await this.tresor.loeschen();
+  }
+
+  /** Device inbox token (for the relay, BA-07). */
+  postfachToken(): Uint8Array {
+    if (!this.daten) throw new Error("Konto gesperrt");
+    return ausB64(this.daten.postfachToken);
+  }
+}

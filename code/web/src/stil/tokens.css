@@ -94,3 +94,24 @@ h3 { font-size: 1.1rem; font-weight: 700; letter-spacing: -.01em; margin: 0 0 .2
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+/* Forms (BA-05). */
+.formular { display: grid; gap: 1rem; }
+.feld { display: grid; gap: .3rem; }
+.feld label { font-weight: 600; }
+.feld input {
+  font: inherit; color: var(--text); background: var(--fl);
+  border: 1px solid var(--feld-rand); border-radius: var(--radius);
+  padding: .6rem .75rem; min-height: 44px; width: 100%;
+}
+.feld input:focus-visible { outline: 2px solid var(--akzent); outline-offset: 1px; }
+.feld input[aria-invalid="true"] { border-color: var(--gefahr); }
+.feld .info { color: var(--leise); font-size: .9rem; margin: 0; }
+.info.gut { color: var(--gut); }
+.info.schlecht, .fehlertext { color: var(--gefahr); }
+.fehlertext { margin: 0; }
+.warnung {
+  border: 1px solid var(--gefahr); border-radius: var(--radius);
+  padding: .75rem .9rem; margin: 0;
+}
+.warnung strong { color: var(--gefahr); }
+.zeile { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }

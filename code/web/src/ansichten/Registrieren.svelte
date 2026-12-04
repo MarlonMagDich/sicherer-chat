@@ -1,0 +1,159 @@
+<script lang="ts">
+  import { ApiFehler } from "../lib/api";
+  import type { Konto } from "../lib/konto";
+  import { MINDESTLAENGE, nameGueltig, staerke } from "../lib/passphrase";
+
+  interface Props {
+    konto: Konto;
+    einladungVorgabe?: string;
+    fertig: () => void;
+    zurueck: () => void;
+  }
+  let { konto, einladungVorgabe = "", fertig, zurueck }: Props = $props();
+
+  // svelte-ignore state_referenced_locally
+  let einladung = $state(einladungVorgabe);
+  let name = $state("");
+  let passphrase = $state("");
+  let wiederholung = $state("");
+  let verstanden = $state(false);
+  let laeuft = $state(false);
+  let fehler = $state("");
+
+  type Verfuegbar = "" | "pruefe" | "frei" | "vergeben" | "fehler";
+  let verfuegbar = $state<Verfuegbar>("");
+  let verfuegbarText = $state("");
+
+  const st = $derived(staerke(passphrase));
+  const nameOk = $derived(nameGueltig(name));
+  const gleich = $derived(passphrase === wiederholung);
+  const bereit = $derived(
+    nameOk && verfuegbar !== "vergeben" && st.stufe >= 1 && gleich && verstanden && !laeuft,
+  );
+
+  // Availability check (debounced). The server answers only with a valid invite.
+  let pruefNr = 0;
+  $effect(() => {
+    const n = name;
+    const e = einladung.trim();
+    verfuegbar = "";
+    if (!nameGueltig(n)) return;
+    const nr = ++pruefNr;
+    const t = setTimeout(async () => {
+      verfuegbar = "pruefe";
+      try {
+        const frei = await konto.api.nameFrei(n, e);
+        if (nr !== pruefNr) return;
+        verfuegbar = frei ? "frei" : "vergeben";
+      } catch (f) {
+        if (nr !== pruefNr) return;
+        verfuegbar = "fehler";
+        verfuegbarText = f instanceof ApiFehler ? f.message : "Prüfung nicht möglich.";
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  });
+
+  function nameEingabe(e: Event) {
+    name = (e.currentTarget as HTMLInputElement).value.trim().toLowerCase();
+  }
+
+  async function absenden(e: SubmitEvent) {
+    e.preventDefault();
+    if (!bereit) return;
+    laeuft = true;
+    fehler = "";
+    try {
+      await konto.registrieren(name, einladung, passphrase);
+      passphrase = wiederholung = "";
+      fertig();
+    } catch (f) {
+      fehler = f instanceof ApiFehler ? f.message : "Das Konto konnte nicht erstellt werden. Bitte erneut versuchen.";
+      if (f instanceof ApiFehler && f.code === "name_vergeben") verfuegbar = "vergeben";
+    } finally {
+      laeuft = false;
+    }
+  }
+</script>
+
+<section class="registrieren" aria-labelledby="reg-titel">
+  <h1 id="reg-titel">Konto erstellen</h1>
+  <p class="einleitung">Kein Telefon, keine E-Mail: nur ein Benutzername und eine Passphrase, die dieses Gerät schützt.</p>
+
+  <form class="formular" onsubmit={absenden} novalidate>
+    <div class="feld">
+      <label for="einladung">Einladungscode</label>
+      <input id="einladung" bind:value={einladung} autocomplete="off" autocapitalize="off" spellcheck="false"
+        placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx" />
+      <p class="info">Den Code bekommst du von jemandem, der den Chat schon nutzt.</p>
+    </div>
+
+    <div class="feld">
+      <label for="name">Benutzername</label>
+      <input id="name" value={name} oninput={nameEingabe} autocomplete="username" autocapitalize="off"
+        spellcheck="false" maxlength="32" aria-invalid={name !== "" && (!nameOk || verfuegbar === "vergeben")}
+        aria-describedby="name-info" />
+      <p id="name-info" class="info" class:gut={verfuegbar === "frei"}
+        class:schlecht={(name !== "" && !nameOk) || verfuegbar === "vergeben" || verfuegbar === "fehler"} aria-live="polite">
+        {#if name !== "" && !nameOk}
+          3–32 Zeichen: Kleinbuchstaben, Ziffern, Punkt und Unterstrich.
+        {:else if verfuegbar === "pruefe"}
+          Wird geprüft …
+        {:else if verfuegbar === "frei"}
+          Verfügbar.
+        {:else if verfuegbar === "vergeben"}
+          Schon vergeben.
+        {:else if verfuegbar === "fehler"}
+          {verfuegbarText}
+        {:else}
+          Unter diesem Namen finden dich deine Kontakte.
+        {/if}
+      </p>
+    </div>
+
+    <div class="feld">
+      <label for="pass">Passphrase</label>
+      <input id="pass" type="password" bind:value={passphrase} autocomplete="new-password"
+        aria-describedby="pass-info" />
+      <p id="pass-info" class="info" class:gut={st.stufe === 3} class:schlecht={passphrase !== "" && st.stufe <= 1}
+        aria-live="polite">
+        {passphrase === "" ? `Mindestens ${MINDESTLAENGE} Zeichen, am besten mehrere zufällige Wörter.` : st.text}
+      </p>
+    </div>
+
+    <div class="feld">
+      <label for="pass2">Passphrase wiederholen</label>
+      <input id="pass2" type="password" bind:value={wiederholung} autocomplete="new-password"
+        aria-invalid={wiederholung !== "" && !gleich} aria-describedby="pass2-info" />
+      <p id="pass2-info" class="info" class:schlecht={wiederholung !== "" && !gleich} aria-live="polite">
+        {wiederholung !== "" && !gleich ? "Die Passphrasen stimmen nicht überein." : ""}
+      </p>
+    </div>
+
+    <div class="warnung" role="note">
+      <p><strong>Passphrase vergessen = Konto und Verlauf weg.</strong></p>
+      <p>Die Passphrase verlässt nie dieses Gerät. Niemand kann sie zurücksetzen – auch wir nicht.</p>
+      <label class="haken">
+        <input type="checkbox" bind:checked={verstanden} />
+        Verstanden, ich bewahre die Passphrase sicher auf.
+      </label>
+    </div>
+
+    {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}
+
+    <div class="zeile">
+      <button class="knopf" type="submit" disabled={!bereit}>
+        {laeuft ? "Konto wird erstellt …" : "Konto erstellen"}
+      </button>
+      <button class="knopf zweit" type="button" onclick={zurueck} disabled={laeuft}>Zurück</button>
+    </div>
+  </form>
+</section>
+
+<style>
+  .registrieren { max-width: 32rem; }
+  .einleitung { color: var(--leise); margin: 0 0 1.25rem; }
+  .warnung p { margin: 0 0 .5rem; }
+  .haken { display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; }
+  .haken input { width: 1.25rem; height: 1.25rem; margin: .15rem 0 0; flex: none; }
+</style>
