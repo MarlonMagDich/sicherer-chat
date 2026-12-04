@@ -347,6 +347,7 @@ export class Gruppenverwaltung extends Senden {
     await this.reihe(async () => {
       await this.u.k.rufen("gruppeLoeschen", ausB64(gruppe)).catch(() => undefined);
       await this.u.gruppen.entfernen(gruppe);
+      await this.dateienEntfernen((await this.chat(gruppe)).nachrichten);
       this.chats.delete(gruppe);
       await this.u.ablage.entfernen(CHAT(gruppe));
       await this.u.speichern();

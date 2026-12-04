@@ -52,9 +52,12 @@ export class Nachrichten extends Gruppenverwaltung {
         const r = this.regel(c);
         const bleiben = c.nachrichten.filter((n) => !abgelaufen(n, r, jetzt));
         if (bleiben.length === c.nachrichten.length) continue;
-        anzahl += c.nachrichten.length - bleiben.length;
+        const weg = c.nachrichten.filter((n) => !bleiben.includes(n));
+        anzahl += weg.length;
         c.nachrichten = bleiben;
         await this.sichern(c);
+        // The decrypted local copies of their files go with them.
+        await this.dateienEntfernen(weg);
       }
       return anzahl;
     });
@@ -158,8 +161,9 @@ export class Nachrichten extends Gruppenverwaltung {
     });
   }
 
-  /** Removes the local chat (contact deleted). */
+  /** Removes the local chat (contact deleted), with the cached files. */
   async chatLoeschen(gruppe: string): Promise<void> {
+    await this.dateienEntfernen((await this.chat(gruppe)).nachrichten);
     this.chats.delete(gruppe);
     await this.u.ablage.entfernen(CHAT(gruppe));
   }
