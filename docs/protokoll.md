@@ -1,0 +1,65 @@
+# Protocol v1 – Sicherer Chat
+
+Status: BA-03 (crypto core). Source: `code/crates/kern/src/`. Decisions: D-15, D-19, D-20.
+All own structures are TLS-encoded (RFC 8446 presentation language via `tls_codec`; `VLBytes` = QUIC-style variable-length prefix). Own code only composes OpenMLS/libcrux calls; there is no own primitive.
+
+## Version byte
+`VERSION = 1` (`anbieter.rs`). It appears in:
+- MLS authenticated data of every message we send (`aad = [1]`); any other AAD → `Fehler::Version` / rejected.
+- the device credential payload, the inbox-key certificate, the envelope, the safety-number hash input and QR payload, the state exports.
+A new version is introduced by a new value, never by reinterpreting v1.
+
+## Wire format v1
+
+| Object | Encoding | Size (measured, wasm) | Where |
+|---|---|---|---|
+| Account identity `KontoIdentitaet` | `VLBytes ed25519(32) ‖ VLBytes mldsa65(1952)` | 1987 B | `identitaet.rs` |
+| Device credential payload `GeraetInhalt` | `u8 version=1 ‖ VLBytes username(≤64, UTF-8) ‖ [16] device id ‖ VLBytes device Ed25519 key ‖ KontoIdentitaet` | – | `identitaet.rs` |
+| Device credential `Geraetenachweis` (MLS `BasicCredential.identity`) | `GeraetInhalt ‖ VLBytes Ed25519 sig(64) ‖ VLBytes ML-DSA-65 sig(3309)`; both by the account over `"sicherer-chat/geraet/v1" ‖ tls(GeraetInhalt)` (ML-DSA context string = same label) | ≈ 5.4 KB | `identitaet.rs` |
+| Key package | MLS `KeyPackage` (RFC 9420), suite 0x004E, lifetime 30 d (+1 h back-dating), capabilities: only 0x004E, `Basic` credentials, `LastResort` extension | 8059 B | `schluesselpakete.rs` |
+| Inbox-key certificate `Postfachausweis` | `u8 version ‖ [16] device id ‖ VLBytes X-Wing public key(1216) ‖ KontoIdentitaet ‖ VLBytes Ed25519 sig ‖ VLBytes ML-DSA-65 sig` over `"sicherer-chat/postfachschluessel/v1" ‖ tls(content)` | 6599 B | `umschlag.rs` |
+| Envelope `Umschlag` | `u8 version=1 ‖ VLBytes kem_output ‖ VLBytes ciphertext`; HPKE base mode, suite 0x004E HPKE config (X-Wing, HKDF-SHA384, AES-256-GCM), `info = "sicherer-chat/umschlag/v1"`, `aad = [1]`; plaintext `u8 art (1 Welcome, 2 contact request) ‖ padded frame` | Welcome: 66 680 B (64 KiB bucket) | `umschlag.rs` |
+| Application message | MLS `PrivateMessage`; content = padded frame; `aad = [1]` | 1187 B (≤ 1020 B text), 4259 B (≤ 4 KiB) | `nachricht.rs` |
+| Padded frame | `u32 BE length ‖ payload ‖ 0x00…`; total = 1, 4, 16, 64 KiB, then multiples of 256 KiB; max payload 16 MiB; non-zero padding or wrong size → rejected | – | `polster.rs` |
+| Commit / proposal | MLS `PrivateMessage` (pure-ciphertext wire-format policy), `aad = [1]` | Add (1 device) 16 301 B, Update 9427 B | `gruppe.rs` |
+| Welcome | MLS `Welcome` with ratchet-tree extension, only inside an envelope | 16 387 B (2 members) | `gruppe.rs` |
+| Mailbox id / delivery token | `MLS-Exporter("sicherer-chat postfach v1" / "sicherer-chat zustellung v1", group id, 32)` per epoch | 32 B each | `postfach.rs` |
+| Token hash (server side) | `SHA-256("sicherer-chat/token/v1" ‖ token)` | 32 B | `postfach.rs` |
+| Safety number | per account `f = SHA-512` iterated 5200× (`h ← SHA-512(h ‖ tls(identity))`, start `"sicherer-chat/sicherheitsnummer/v1" ‖ 0x01 ‖ tls(identity)`); 6 × 5 digits from `f[0..30]` (`u40 mod 100000`); the two 30-digit halves sorted → 60 digits (12 blocks); QR = `0x01 ‖ min(fa,fb)[0..32] ‖ max(fa,fb)[0..32]` (65 B) | – | `sicherheitsnummer.rs` |
+| State export | provider: `u8 version ‖ u16 storage version ‖ sorted (key, value) list`; session: account, device, inbox key, provider, group ids | ≈ 165 KB (1 group, few key packages) | `anbieter.rs`, `sitzung.rs` |
+
+Test vectors: `crates/kern/tests/sicherheitsnummer.rs` (reproduced independently with Python `hashlib`), Argon2id RFC 9106 §5.3 in `tests/sitzung.rs`.
+
+## MLS parameters
+
+| Parameter | Value |
+|---|---|
+| Ciphersuite | 0x004E `MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519` (X-Wing KEM; `openmls =0.10.0-rc.1`, `openmls_libcrux_crypto =0.5.0-rc.1`) |
+| Leaf signature | Ed25519 device key; PQ authenticity via the ML-DSA-65 account co-signature on the credential (D-19) |
+| Group id | 32 random bytes |
+| Wire format | pure ciphertext (application, proposals and commits as PrivateMessage) |
+| Ratchet tree | carried in the Welcome (extension) |
+| Out-of-order tolerance | 128 generations per sender, max. forward jump 2000 |
+| Past epochs kept | 5 (`max_past_epochs`) for late application messages |
+| Key packages | 100 one-time + 1 last resort per device, 30 days |
+| Commit ordering | own commit stays pending until the server's ack (`bestaetigt`); `epoche_veraltet` → `verworfen`, process the winner, retry. A foreign commit discards an own pending commit automatically. The Welcome of a commit is sent only after its ack. |
+| Credential checks | every credential entering the group (Welcome tree, Add key package, Update proposal, update path) must carry valid Ed25519 + ML-DSA-65 account signatures and match the leaf key; an Update may not change account or device id |
+| Update policy | each device sends an Update commit after 7 days or 100 own messages (client scheduler, BA-06+); tested: an Update locks out a copied state (PCS) |
+| ReInit | `Gruppe::reinit_vorschlagen(suite)` produces a ReInit proposal (hook for a hybrid-signature suite later); commit and successor group follow when needed |
+| Argon2id (local store, BA-05) | `argon2id(password, salt ≥ 16 B, m ≥ 19 MiB, t ≥ 2, p = 1)` → 32 B; recommended 64 MiB / t = 3 (≈ 0.4 s in wasm/node) |
+
+## What the server and Cloudflare see
+
+| Observer | Sees | Does not see |
+|---|---|---|
+| Key directory | username, device ids, device credentials (public keys, account identity), key packages, inbox-key certificates | private keys, contacts, groups |
+| Delivery service | group mailbox id (changes each epoch), token hash, deposited PrivateMessages: MLS header (group id, epoch, content type: application/proposal/commit), padded size bucket, time (rounded to the day when stored) | sender (sender data is encrypted, deposits carry no sender identity), plaintext, membership list, who is a member beyond who fetches |
+| Envelope inbox | recipient inbox (device), envelope size bucket, time | sender, whether it is a Welcome or contact request, content |
+| Cloudflare (tunnel, D-11) | client IP, timing, request sizes, the first-load web code | anything inside TLS payloads beyond the above (all of it is ciphertext) |
+
+Note: the MLS group id is visible in PrivateMessage headers; it is random and not linked to accounts, but stable for the group's lifetime (mailbox ids rotate per epoch).
+
+## Open for later sections
+- Switch to stable OpenMLS 0.10.x before BA-13 (D-20); check 0x004E = `XWingKemDraft6` against draft-ietf-hpke-pq.
+- Chunking of attachments above 64 KiB (frames are padded to 256 KiB multiples today, sent as one message).
+- Hybrid signature suite via ReInit once OpenMLS offers one (D-19).
