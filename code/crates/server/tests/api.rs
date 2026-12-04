@@ -436,7 +436,12 @@ async fn keine_aufzaehlung_im_verzeichnis() {
     }
     // The own name without further devices: an empty list (contact setup), not an error.
     let (s, v) = u
-        .json(Method::GET, "/api/schluesselpakete/alice", Some(&alice), None)
+        .json(
+            Method::GET,
+            "/api/schluesselpakete/alice",
+            Some(&alice),
+            None,
+        )
         .await;
     assert_eq!((s, v), (StatusCode::OK, json!({ "geraete": [] })));
     // No listing endpoint, and no lookup without a session.
