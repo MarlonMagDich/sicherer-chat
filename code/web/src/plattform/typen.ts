@@ -1,0 +1,67 @@
+// Platform interfaces (D-16, R-20). Everything that differs between the web build and the
+// Capacitor apps (BA-14/15) sits behind these; the rest of the code base never touches
+// IndexedDB, key wrapping, push or the camera directly.
+
+/** Key-value byte store in named areas. Values are opaque (encrypted by `lib/speicher.ts`). */
+export interface Speicher {
+  lesen(bereich: Bereich, schluessel: string): Promise<Uint8Array | undefined>;
+  schreiben(bereich: Bereich, schluessel: string, wert: Uint8Array): Promise<void>;
+  entfernen(bereich: Bereich, schluessel: string): Promise<void>;
+  /** All keys of an area. */
+  schluessel(bereich: Bereich): Promise<string[]>;
+  /** Deletes everything this app stored on the device. */
+  leeren(): Promise<void>;
+}
+
+/** `daten`: encrypted records; `ablage`: wrapped data key and its parameters. */
+export type Bereich = "daten" | "ablage";
+
+/** Parameters of the passphrase key derivation stored next to the wrapped key. */
+export interface Ableitung {
+  salz: Uint8Array;
+  speicherKib: number;
+  durchlaeufe: number;
+}
+
+/**
+ * Holds the data key, wrapped with a key-encryption key (KEK) derived from the passphrase.
+ * The unwrapped data key is a non-extractable AES-GCM `CryptoKey`; raw key bytes never leave
+ * the implementation. All KEK inputs are zeroised by the implementation after use.
+ */
+export interface Schluesselablage {
+  /** Whether a wrapped data key exists on this device. */
+  vorhanden(): Promise<boolean>;
+  /** Derivation parameters of the stored wrapped key. */
+  ableitung(): Promise<Ableitung | undefined>;
+  /** Creates a fresh data key, stores it wrapped under `kek`; returns the usable key. */
+  einrichten(kek: Uint8Array, ableitung: Ableitung): Promise<CryptoKey>;
+  /** Unwraps the data key; `undefined` for a wrong KEK. */
+  entsperren(kek: Uint8Array): Promise<CryptoKey | undefined>;
+  /** Re-wraps the data key from `alt` to `neu` (passphrase change); false for a wrong `alt`. */
+  umschluesseln(alt: Uint8Array, neu: Uint8Array, ableitung: Ableitung): Promise<boolean>;
+  /** Removes the wrapped key (account deletion). */
+  loeschen(): Promise<void>;
+}
+
+/** Push subscription; payload-free by design (D-22). */
+export interface Push {
+  verfuegbar(): boolean;
+  /** Subscribes and returns the opaque subscription for the server, or null. */
+  abonnieren(): Promise<string | null>;
+  abbestellen(): Promise<void>;
+}
+
+/** QR scanning. */
+export interface Kamera {
+  verfuegbar(): boolean;
+  /** Reads one QR code from a video element; null if none was recognised. */
+  qrLesen(quelle: HTMLVideoElement): Promise<string | null>;
+}
+
+export interface Plattform {
+  art: "web" | "nativ";
+  speicher: Speicher;
+  schluesselablage: Schluesselablage;
+  push: Push;
+  kamera: Kamera;
+}
