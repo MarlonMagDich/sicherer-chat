@@ -21,8 +21,8 @@ qualitaet:
   max_reparaturen: 3
 
 ablauf:
-  auto_weiter: false
-  parallel_worktrees: false
+  auto_weiter: true
+  parallel_worktrees: true
   max_parallel: 2
   # modell_wahl: auto        # BA-20; fest | auto; missing = Werkstatt default (off = fest)
 
