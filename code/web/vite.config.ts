@@ -9,8 +9,10 @@ export default defineConfig({
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     rollupOptions: {
+      // The service worker needs a stable URL (/sw.js, served with no-cache); all else is hashed.
+      input: { index: "index.html", sw: "src/sw.ts" },
       output: {
-        entryFileNames: "assets/[name].[hash].js",
+        entryFileNames: (c) => (c.name === "sw" ? "sw.js" : "assets/[name].[hash].js"),
         chunkFileNames: "assets/[name].[hash].js",
         assetFileNames: "assets/[name].[hash][extname]",
       },
