@@ -345,3 +345,153 @@ async fn sitzung_laeuft_ab() {
         .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
+
+// ---------------------------------------------------------------- key directory
+
+async fn pakete_hochladen(u: &Umgebung, sitzung: &str, anzahl: usize, reserve: bool) -> Value {
+    let pakete: Vec<String> = (0..anzahl)
+        .map(|i| b64(format!("paket-{i}").as_bytes()))
+        .collect();
+    let mut body = json!({ "pakete": pakete });
+    if reserve {
+        body["reserve"] = json!(b64(b"reserve"));
+    }
+    let (s, v) = u
+        .json(
+            Method::POST,
+            "/api/schluesselpakete",
+            Some(sitzung),
+            Some(body),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+#[tokio::test]
+async fn schluesselpakete_werden_verbraucht_reserve_nie() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (bob, _) = u.konto("bob").await;
+    let v = pakete_hochladen(&u, &bob, 2, true).await;
+    assert_eq!(v["schluesselpakete"], 2);
+    assert_eq!(v["wenige_schluesselpakete"], true);
+
+    let mut erhalten = Vec::new();
+    for _ in 0..4 {
+        let (s, v) = u
+            .json(Method::GET, "/api/schluesselpakete/bob", Some(&alice), None)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let g = &v["geraete"].as_array().unwrap()[0];
+        assert!(g["credential"].is_string() && g["postfach"].is_string());
+        erhalten.push(g["schluesselpaket"].as_str().unwrap().to_string());
+    }
+    assert_eq!(
+        erhalten,
+        [
+            b64(b"paket-0"),
+            b64(b"paket-1"),
+            b64(b"reserve"),
+            b64(b"reserve")
+        ]
+    );
+    let (_, v) = u
+        .json(Method::GET, "/api/schluesselpakete", Some(&bob), None)
+        .await;
+    assert_eq!(
+        (v["schluesselpakete"].as_i64(), v["reserve"].as_bool()),
+        (Some(0), Some(true))
+    );
+
+    let v = pakete_hochladen(&u, &bob, 20, true).await;
+    assert_eq!(v["wenige_schluesselpakete"], false);
+}
+
+#[tokio::test]
+async fn keine_aufzaehlung_im_verzeichnis() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (_bob, _) = u.konto("bob").await; // registered, but without key packages
+    let mut antworten = Vec::new();
+    for pfad in ["bob", "niemand", "Ungueltig!", "bo"] {
+        let (s, v) = u
+            .json(
+                Method::GET,
+                &format!("/api/schluesselpakete/{pfad}"),
+                Some(&alice),
+                None,
+            )
+            .await;
+        antworten.push((s, v));
+    }
+    for (s, v) in &antworten {
+        assert_eq!(
+            (*s, v),
+            (
+                StatusCode::NOT_FOUND,
+                &json!({ "fehler": "nicht_gefunden" })
+            )
+        );
+    }
+    // No listing endpoint, and no lookup without a session.
+    let (s, _) = u
+        .json(Method::GET, "/api/schluesselpakete/", Some(&alice), None)
+        .await;
+    assert_ne!(s, StatusCode::OK);
+    let (s, _) = u
+        .json(Method::GET, "/api/schluesselpakete/bob", None, None)
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn verzeichnis_ratenbegrenzung_pro_sitzung() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (carol, _) = u.konto("carol").await;
+    let (max, _) = server::begrenzung::grenze::SCHLUESSELPAKETE;
+    for _ in 0..max {
+        let (s, _) = u
+            .json(
+                Method::GET,
+                "/api/schluesselpakete/niemand",
+                Some(&alice),
+                None,
+            )
+            .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+    let (s, v) = u
+        .json(
+            Method::GET,
+            "/api/schluesselpakete/niemand",
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("zu_viele_anfragen"))
+    );
+    // Another session is unaffected; after the window the limit resets.
+    let (s, _) = u
+        .json(
+            Method::GET,
+            "/api/schluesselpakete/niemand",
+            Some(&carol),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    u.uhr.vorstellen(3600);
+    let (s, _) = u
+        .json(
+            Method::GET,
+            "/api/schluesselpakete/niemand",
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
