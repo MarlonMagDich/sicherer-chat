@@ -27,6 +27,8 @@ export interface Nachricht {
   absender?: string;
   /** Attached image or file (`text` is then the optional caption). */
   datei?: Dateiinfo;
+  /** Received file: download acknowledged to the server. */
+  quittiert?: boolean;
 }
 
 export interface Chat {

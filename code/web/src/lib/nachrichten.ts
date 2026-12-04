@@ -8,7 +8,10 @@
 import { pausiert } from "./kontakte";
 import { abgelaufen, FEGEN_MS, STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { Gruppenverwaltung } from "./gruppen";
-import { CHAT, type Chat, type Chatzeile } from "./inhalt";
+import { CHAT, DATEI, type Chat, type Chatzeile, type Nachricht } from "./inhalt";
+import { ApiFehler } from "./api";
+import { ausB64 } from "./bytes";
+import { DateiFehler, entschluesseln } from "./dateien";
 
 export * from "./inhalt";
 export type { NachrichtenUmgebung } from "./empfangen";
@@ -100,6 +103,59 @@ export class Nachrichten extends Gruppenverwaltung {
       zeilen.push({ ...zeile(c, g.angelegt), titel: g.name, gruppeneintrag: g, pausiert: false });
     }
     return zeilen.sort((a, b) => b.aktivitaet - a.aktivitaet || a.titel.localeCompare(b.titel, "de"));
+  }
+
+  private ladend = new Map<string, Promise<Uint8Array>>();
+
+  /**
+   * Content of an attached file (R-07): the local copy, or download → hash check → decrypt →
+   * local copy (Tresor, encrypted at rest) → ack, so the server can drop the blob after the
+   * last recipient device. Never a server-side preview.
+   */
+  dateiLaden(gruppe: string, nachricht: string): Promise<Uint8Array> {
+    let p = this.ladend.get(nachricht);
+    if (!p) {
+      p = this.dateiLadenJetzt(gruppe, nachricht).finally(() => this.ladend.delete(nachricht));
+      this.ladend.set(nachricht, p);
+    }
+    return p;
+  }
+
+  private async dateiLadenJetzt(gruppe: string, id: string): Promise<Uint8Array> {
+    const c = await this.chat(gruppe);
+    const n = c.nachrichten.find((x) => x.id === id);
+    if (!n?.datei) throw new DateiFehler("Die Datei gibt es nicht mehr.");
+    const api = this.u.api;
+    const lokal = await this.u.ablage.lesen(DATEI(id));
+    if (lokal) {
+      if (!n.eigen && !n.quittiert && api) await this.quittieren(c, n).catch(() => undefined);
+      return lokal;
+    }
+    if (!api) throw new DateiFehler("Keine Verbindung zum Server.");
+    let blob: Uint8Array<ArrayBuffer>;
+    try {
+      blob = await api.dateiLaden(n.datei.ref, c.leser);
+    } catch (e) {
+      if (e instanceof ApiFehler && e.code === "nicht_gefunden") {
+        throw new DateiFehler("Die Datei ist nicht mehr auf dem Server (abgeholt oder älter als 4 Tage).");
+      }
+      throw e;
+    }
+    const inhalt = await entschluesseln(blob, ausB64(n.datei.schluessel), ausB64(n.datei.hash));
+    // The message may have been deleted meanwhile (self-destruct): keep nothing then.
+    if (!(await this.chat(gruppe)).nachrichten.some((x) => x.id === id)) return inhalt;
+    await this.u.ablage.schreiben(DATEI(id), inhalt);
+    if (!n.eigen) await this.quittieren(c, n).catch(() => undefined);
+    return inhalt;
+  }
+
+  private async quittieren(c: Chat, n: Nachricht): Promise<void> {
+    if (!n.datei) return;
+    await this.u.api?.dateiQuittieren(n.datei.ref, c.leser);
+    await this.reihe(async () => {
+      n.quittiert = true;
+      await this.sichern(c);
+    });
   }
 
   /** Removes the local chat (contact deleted). */

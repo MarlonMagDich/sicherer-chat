@@ -2,6 +2,7 @@
   // Chat list (R-05): chats by last activity, unread counter, paused state on key change.
   import type { Konto } from "../lib/konto";
   import type { Chatzeile } from "../lib/nachrichten";
+  import { istBild } from "../lib/dateien";
 
   interface Props {
     konto: Konto;
@@ -42,7 +43,9 @@
     if (z.beendet) return z.gruppeneintrag ? "Nicht mehr Mitglied" : "Chat beendet";
     if (!z.letzte) return "Noch keine Nachrichten";
     const von = z.letzte.eigen ? "Du: " : z.letzte.absender ? `${z.letzte.absender}: ` : "";
-    return von + z.letzte.text.replace(/\s+/g, " ");
+    const d = z.letzte.datei;
+    const text = d && !z.letzte.text ? (istBild(d.typ) ? "Bild" : `Datei: ${d.name}`) : z.letzte.text;
+    return von + text.replace(/\s+/g, " ");
   }
 </script>
 

@@ -5,6 +5,8 @@
   import type { Konto } from "../lib/konto";
   import type { Kontakt } from "../lib/kontakte";
   import { textTeile } from "../lib/links";
+  import { groessePruefen, istBild, vorschauErstellen } from "../lib/dateien";
+  import Anhang from "../teile/Anhang.svelte";
   import { mitgliedArt, type Gruppeneintrag } from "../lib/gruppenliste";
   import { MAX_TEXT, type Chat, type Nachricht, type Zustellung } from "../lib/nachrichten";
   import {
@@ -98,6 +100,32 @@
       document.removeEventListener("visibilitychange", neu);
     };
   });
+
+  let dateiFeld: HTMLInputElement | undefined = $state();
+  let dateiLaeuft = $state(false);
+  async function dateiGewaehlt() {
+    const f = dateiFeld?.files?.[0];
+    if (dateiFeld) dateiFeld.value = "";
+    if (!f || pausiert || chat?.beendet) return;
+    fehler = "";
+    try {
+      groessePruefen(f.size);
+      dateiLaeuft = true;
+      const vorschau = istBild(f.type) ? await vorschauErstellen(f) : undefined;
+      await konto.nachrichten.dateiSenden(gruppe, {
+        name: f.name,
+        typ: f.type,
+        inhalt: new Uint8Array(await f.arrayBuffer()),
+        vorschau,
+      });
+      await tick();
+      verlauf?.scrollTo({ top: verlauf.scrollHeight });
+    } catch (e) {
+      fehler = e instanceof Error ? e.message : "Die Datei konnte nicht gesendet werden.";
+    } finally {
+      dateiLaeuft = false;
+    }
+  }
 
   async function senden() {
     fehler = "";
@@ -235,7 +263,8 @@
         {#if eintrag && !n.eigen && n.absender}
           <span class="absender">{n.absender}{#if absenderMarke(n.absender)}<span class="marke unverifiziert">{absenderMarke(n.absender)}</span>{/if}</span>
         {/if}
-        <p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>
+        {#if n.datei}<Anhang {konto} {gruppe} {n} />{/if}
+        {#if n.text}<p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>{/if}
         <span class="meta">
           {[uhrzeit(n.zeit), n.eigen && n.zustand ? ZUSTELLUNG[n.zustand] : "", regel ? restText(loeschzeit(n, regel) - jetzt) : ""].filter(Boolean).join(" · ")}
         </span>
@@ -257,6 +286,9 @@
         bind:value={entwurf}
         onkeydown={taste}
       ></textarea>
+      <input class="unsichtbar" type="file" bind:this={dateiFeld} onchange={dateiGewaehlt} tabindex="-1" aria-hidden="true" />
+      <button class="knopf zweit anhang-knopf" type="button" onclick={() => dateiFeld?.click()} disabled={pausiert || dateiLaeuft}
+        aria-label="Bild oder Datei senden" title="Bild oder Datei senden">{dateiLaeuft ? "…" : "Anhang"}</button>
       <button class="knopf" type="submit" disabled={pausiert || !entwurf.trim()}>Senden</button>
     </form>
     {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}
