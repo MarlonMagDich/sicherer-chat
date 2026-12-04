@@ -175,6 +175,7 @@ export class Konto {
     }
     await this.tresor.einrichten(passphrase);
     this.daten = { v: 1, name, postfachToken: b64(token), einstellungen: { ...STANDARD_EINSTELLUNGEN } };
+    this.nachrichten.starten();
     wischen(token);
     await this.speichern();
     await this.geraetAnmelden();
@@ -199,6 +200,7 @@ export class Konto {
     await this.k.rufen("laden", zustand);
     wischen(zustand);
     this.daten = { ...daten, einstellungen: { ...STANDARD_EINSTELLUNGEN, ...daten.einstellungen } };
+    this.nachrichten.starten();
     await this.geraetAnmelden();
     void this.schluesselAuffuellen().catch(() => 0);
     return true;

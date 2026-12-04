@@ -10,7 +10,7 @@
 //
 // Local storage: one encrypted Tresor record `chat:<group id>` per chat (messages, queue, reader
 // id). The kern state is saved before an ack, so an acked item is never lost.
-import { ApiFehler } from "./api";
+import { ApiFehler, wartezeit } from "./api";
 import { ausB64, b64, zufall } from "./bytes";
 import { gleich } from "./beziehung";
 import type { Relais } from "./beziehung";
@@ -102,6 +102,8 @@ export class Nachrichten {
   readonly ereignisse = new EventTarget();
   private chats = new Map<string, Chat>();
   private kette: Promise<unknown> = Promise.resolve();
+  private wiederholung = new Map<string, { versuch: number; timer: ReturnType<typeof setTimeout> }>();
+  private gesperrt = false;
 
   constructor(private readonly u: NachrichtenUmgebung) {}
 
@@ -116,9 +118,17 @@ export class Nachrichten {
     return p;
   }
 
-  /** Forgets decrypted chats (lock). */
+  /** Forgets decrypted chats and stops retries (lock). */
   vergessen(): void {
+    this.gesperrt = true;
+    for (const w of this.wiederholung.values()) clearTimeout(w.timer);
+    this.wiederholung.clear();
     this.chats.clear();
+  }
+
+  /** After unlock. */
+  starten(): void {
+    this.gesperrt = false;
   }
 
   async chat(gruppe: string): Promise<Chat> {
@@ -180,9 +190,25 @@ export class Nachrichten {
     return n;
   }
 
-  /** Sends queued own messages of a chat in order. */
+  /**
+   * Sends queued own messages of a chat in order (offline queue). On failure the queue stays
+   * („wird gesendet“) and is retried with backoff, and on every reconnect (`Konto`).
+   */
   ausgang(gruppe: string): Promise<void> {
-    return this.reihe(() => this.ausgangJetzt(gruppe));
+    clearTimeout(this.wiederholung.get(gruppe)?.timer);
+    return this.reihe(() => this.ausgangJetzt(gruppe)).then(
+      () => {
+        this.wiederholung.delete(gruppe);
+      },
+      (e: unknown) => {
+        if (!this.gesperrt && !(e instanceof ApiFehler && e.code === "nicht_gefunden")) {
+          const versuch = (this.wiederholung.get(gruppe)?.versuch ?? 0) + 1;
+          const timer = setTimeout(() => void this.ausgang(gruppe).catch(() => undefined), wartezeit(versuch));
+          this.wiederholung.set(gruppe, { versuch, timer });
+        }
+        throw e;
+      },
+    );
   }
 
   protected async ausgangJetzt(gruppe: string): Promise<void> {
@@ -198,29 +224,42 @@ export class Nachrichten {
     }
   }
 
+  /** Encrypts and deposits one queued message; re-encrypts after catching up on commits. */
   private async einwerfen(c: Chat, k: Kontakt, n: Nachricht): Promise<void> {
+    const a = await this.einwerfenInhalt(c, k, { v: 1, art: "text", id: n.id, zeit: n.zeit, text: n.text });
+    n.zustand = "gesendet";
+    n.seq = a;
+    await this.sichern(c);
+  }
+
+  /** Encrypt → deposit; returns the seq. `epoche_veraltet`: process commits, encrypt again. */
+  protected async einwerfenInhalt(c: Chat, k: Kontakt, inhalt: Inhalt): Promise<number> {
     const { k: kern } = this.u;
     const g = ausB64(c.gruppe);
     const relais = await this.u.relais();
-    const inhalt = inhaltKodieren({ v: 1, art: "text", id: n.id, zeit: n.zeit, text: n.text });
-    const daten = await kern.rufen("senden", g, inhalt);
-    const epoche = await kern.rufen("epoche", g);
-    const erwartet = (await kern.rufen("mitglieder", g)).length;
-    await this.u.speichern();
-    let a: Record<string, unknown>;
-    try {
-      a = await relais.anfrage("einwerfen", { ...ziel(k), epoche, commit: false, erwartet, daten: b64(daten) });
-    } catch (e) {
-      if (e instanceof ApiFehler && e.code === "nicht_gefunden") {
-        c.beendet = true;
-        await this.sichern(c);
+    for (let versuch = 0; ; versuch++) {
+      const daten = await kern.rufen("senden", g, inhaltKodieren(inhalt));
+      const epoche = await kern.rufen("epoche", g);
+      const erwartet = (await kern.rufen("mitglieder", g)).length;
+      await this.u.speichern();
+      try {
+        const a = await relais.anfrage("einwerfen", { ...ziel(k), epoche, commit: false, erwartet, daten: b64(daten) });
+        const seq = Number(a.seq);
+        c.eigeneSeqs = [...c.eigeneSeqs, seq].slice(-MAX_EIGENE_SEQS);
+        return seq;
+      } catch (e) {
+        if (e instanceof ApiFehler && e.code === "nicht_gefunden") {
+          c.beendet = true;
+          await this.sichern(c);
+        }
+        if (e instanceof ApiFehler && e.code === "epoche_veraltet" && versuch < 3) {
+          await this.abholenJetzt(c.gruppe);
+          k = await this.kontakt(c.gruppe);
+          continue;
+        }
+        throw e;
       }
-      throw e;
     }
-    n.zustand = "gesendet";
-    n.seq = Number(a.seq);
-    c.eigeneSeqs = [...c.eigeneSeqs, n.seq].slice(-MAX_EIGENE_SEQS);
-    await this.sichern(c);
   }
 
   /** Fetches and processes everything new in a chat's group mailbox. */

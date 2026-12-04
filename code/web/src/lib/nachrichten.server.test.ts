@@ -1,5 +1,6 @@
 // Messaging between simulated clients against the local server (BA-07 T01–T08).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ApiFehler } from "./api";
 import { serverStarten, verbinden, type Client, type Testserver } from "./testserver";
 
 let s: Testserver;
@@ -41,5 +42,35 @@ describe("Nachrichten über den Server", () => {
     // Fetching again brings nothing twice.
     await ben.nachrichten.abholen(gruppe);
     expect(await texte(ben, gruppe)).toEqual(["Hallo Ben", "Hallo Anna\nzweite Zeile"]);
+  });
+
+  it("Offline: Warteschlange „wird gesendet“, später gesendet; verlorene Quittung → keine Dublette", async () => {
+    const echt = anna.relais.bind(anna);
+    anna.relais = () => Promise.reject(new ApiFehler("netzwerk", 0));
+    await anna.nachrichten.senden(gruppe, "offline geschrieben");
+    const c = await anna.nachrichten.chat(gruppe);
+    expect(c.nachrichten.at(-1)?.zustand).toBe("wird_gesendet");
+
+    // Deposit reaches the server, the answer is lost.
+    anna.relais = async () => {
+      const r = await echt();
+      return {
+        anfrage: async (typ: string, f?: Record<string, unknown>) => {
+          const a = await r.anfrage(typ, f);
+          if (typ === "einwerfen") throw new ApiFehler("netzwerk", 0);
+          return a;
+        },
+      };
+    };
+    await expect(anna.nachrichten.ausgang(gruppe)).rejects.toThrow();
+    expect(c.nachrichten.at(-1)?.zustand).toBe("wird_gesendet");
+    anna.relais = echt;
+    await anna.nachrichten.ausgang(gruppe);
+    expect(c.nachrichten.at(-1)?.zustand).toBe("gesendet");
+    await ben.nachrichten.abholen(gruppe);
+    expect((await texte(ben, gruppe)).filter((t) => t === "offline geschrieben")).toHaveLength(1);
+    // Anna fetches her own first copy back (unknown seq, cannot decrypt own message): dropped.
+    await anna.nachrichten.abholen(gruppe);
+    expect((await texte(anna, gruppe)).filter((t) => t === "offline geschrieben")).toHaveLength(1);
   });
 });
