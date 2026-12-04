@@ -15,6 +15,8 @@
 //! Requests (`typ`):
 //! - `anmelden {sitzung}`
 //! - `gruppe_anlegen {postfach, token, epoche}`
+//! - `gruppe_loeschen {postfach, token}`: deletes the group mailbox with all its items (contact
+//!   deleted); any member holding a token may do it, as it could also flood the mailbox.
 //! - `einwerfen {ziel, …, daten}`; group: `epoche, commit, erwartet, neuer_token?` → `seq`
 //!   (+ new `epoche` for commits) or `epoche_veraltet` with the current `epoche`
 //! - `abholen {ziel, …, leser?, ab?}` → `eintraege [{seq, epoche?, commit?, daten}], mehr`;
@@ -187,6 +189,12 @@ fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehl
             let token = aus_b64(feld(&b.token, "token")?)?;
             let epoche = b.epoche.ok_or(Fehler::Ungueltig("epoche"))?;
             ordnung::anlegen(&mut z.db(), &postfach, &token, epoche, heute)?;
+            Ok(json!({}))
+        }
+        "gruppe_loeschen" => {
+            let postfach: [u8; 32] = aus_b64_fest(feld(&b.postfach, "postfach")?)?;
+            let token = aus_b64(feld(&b.token, "token")?)?;
+            ordnung::loeschen(&mut z.db(), &postfach, &token)?;
             Ok(json!({}))
         }
         "einwerfen" => {

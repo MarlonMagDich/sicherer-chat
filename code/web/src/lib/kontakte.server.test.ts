@@ -173,6 +173,22 @@ describe("Kontakte gegen den lokalen Server", () => {
     );
   }, 60_000);
 
+  it("Kontakt löschen entfernt Gruppenpostfach, Gruppe und Eintrag", async () => {
+    const [alice, bert] = ["alice", "bert"].map((n) => clients.get(n)!);
+    const k = (await alice.kontakte.zuName("bert"))!;
+    const kb = (await bert.kontakte.zuName("alice"))!;
+    await alice.kontaktLoeschen(k.gruppe);
+    expect(await alice.kontakte.alle()).toEqual([]);
+    expect(alice.kb.gruppen().map(b64)).not.toContain(k.gruppe);
+    const r = await bert.relais();
+    await expect(
+      r.anfrage("abholen", { ziel: "gruppe", postfach: kb.postfach.id, token: kb.postfach.token }),
+    ).rejects.toThrow("Nicht gefunden.");
+    // Deleting again (or from the other side) is fine.
+    await bert.kontaktLoeschen(kb.gruppe);
+    expect(await bert.kontakte.alle()).toEqual([]);
+  }, 60_000);
+
   it("Schlüsselwechsel: fremdes Konto in der Kontaktgruppe pausiert den Chat", async () => {
     // emil and frida are contacts (invite code test); gustav is a third account.
     const [emil, frida, gustav] = ["emil", "frida", "gustav"].map((n) => clients.get(n)!);

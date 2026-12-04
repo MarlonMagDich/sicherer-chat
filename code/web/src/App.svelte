@@ -87,7 +87,7 @@
     <h1>Hallo {$name}</h1>
     <div class="karte">
       <h3>Noch keine Chats</h3>
-      <p>Kontakte hinzufügen und schreiben kommt mit dem nächsten Ausbauschritt. Unter „Einstellungen“ kannst du schon jetzt jemanden einladen.</p>
+      <p>Schreiben kommt mit dem nächsten Ausbauschritt. Unter „Kontakte“ kannst du schon jetzt Kontakte hinzufügen und verifizieren.</p>
     </div>
   </main>
 {:else if $ansicht === "kontakte"}

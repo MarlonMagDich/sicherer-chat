@@ -5,7 +5,7 @@
 // session and the device signer; nothing decrypted stays reachable.
 import * as kern from "../kern";
 import type { Plattform } from "../plattform";
-import { Api, type Verbindung } from "./api";
+import { Api, ApiFehler, type Verbindung } from "./api";
 import { Beziehungen, type Relais } from "./beziehung";
 import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
 import { auffuellen } from "./schluessel";
@@ -186,6 +186,25 @@ export class Konto {
   async schluesselBestaetigen(gruppe: string): Promise<Kontakt> {
     const k = await this.kontakte.aendern(gruppe, bestaetigen);
     return schluesselPruefen(this.k, this.kontakte, k);
+  }
+
+  /**
+   * Deletes a contact: removes the group mailbox on the server (the 2-member group cannot go on
+   * without it), deletes the group's MLS state locally and drops the contact.
+   */
+  async kontaktLoeschen(gruppe: string): Promise<void> {
+    const k = await this.kontakte.zuGruppe(gruppe);
+    if (!k) return;
+    const relais = await this.relais();
+    await relais
+      .anfrage("gruppe_loeschen", { postfach: k.postfach.id, token: k.postfach.token })
+      .catch((e: unknown) => {
+        if (!(e instanceof ApiFehler && e.code === "nicht_gefunden")) throw e;
+      });
+    await this.k.rufen("gruppeLoeschen", ausB64(gruppe)).catch(() => undefined);
+    await this.kontakte.entfernen(gruppe);
+    await this.speichern();
+    this.ereignisse.dispatchEvent(new Event("kontakte"));
   }
 
   /** Locks: worker terminated, data key, session and account data dropped. */

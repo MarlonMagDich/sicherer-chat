@@ -154,6 +154,25 @@ pub fn einwerfen(conn: &mut Connection, e: &Einwurf, heute: i64) -> Result<Angen
     })
 }
 
+/// Deletes a group mailbox with its tokens, deposits and read marks (contact deleted). Needs a
+/// valid delivery token, like any deposit; unknown mailbox or wrong token → `NichtGefunden`.
+pub fn loeschen(conn: &mut Connection, postfach: &[u8; 32], token: &[u8]) -> Result<(), Fehler> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    token_pruefen(&tx, postfach, token)?;
+    tx.execute(
+        "DELETE FROM nachrichten WHERE art = ?1 AND postfach = ?2",
+        params![db::art::GRUPPE, postfach],
+    )?;
+    tx.execute(
+        "DELETE FROM lesemarken WHERE art = ?1 AND postfach = ?2",
+        params![db::art::GRUPPE, postfach],
+    )?;
+    tx.execute("DELETE FROM gruppen_token WHERE postfach = ?1", [postfach])?;
+    tx.execute("DELETE FROM gruppen_postfaecher WHERE id = ?1", [postfach])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Current epoch of a group mailbox.
 pub fn epoche(conn: &Connection, postfach: &[u8]) -> Result<i64, Fehler> {
     conn.query_row(
@@ -179,6 +198,29 @@ mod tests {
             erwartet: 2,
             daten: b"x",
         }
+    }
+
+    #[test]
+    fn loeschen_nur_mit_token() {
+        let mut c = db::im_speicher().unwrap();
+        let p = [8u8; 32];
+        let t = [3u8; 32];
+        anlegen(&mut c, &p, &t, 1, 0).unwrap();
+        einwerfen(&mut c, &einwurf(&p, &t, 1, false), 0).unwrap();
+        assert_eq!(loeschen(&mut c, &p, &[4u8; 32]), Err(Fehler::NichtGefunden));
+        loeschen(&mut c, &p, &t).unwrap();
+        assert_eq!(epoche(&c, &p), Err(Fehler::NichtGefunden));
+        let rest: i64 = c
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM nachrichten) + (SELECT COUNT(*) FROM gruppen_token)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rest, 0);
+        assert_eq!(loeschen(&mut c, &p, &t), Err(Fehler::NichtGefunden));
+        // The id is free again (a new group would derive another one anyway).
+        anlegen(&mut c, &p, &t, 1, 0).unwrap();
     }
 
     #[test]

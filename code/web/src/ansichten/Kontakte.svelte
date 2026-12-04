@@ -51,7 +51,38 @@
     }
   }
 
+  let suche = $state("");
+  const gefiltert = $derived.by(() => {
+    const t = suche.trim().toLocaleLowerCase("de");
+    return t ? kontakte.filter((k) => k.name.toLocaleLowerCase("de").includes(t)) : kontakte;
+  });
+  const ZUSTAND = {
+    verifiziert: "Verifiziert",
+    unverifiziert: "Nicht verifiziert",
+    schluessel_geaendert: "Schlüssel geändert",
+  } as const;
+
+  let loeschenFragen = $state(false);
+  let loeschenLaeuft = $state(false);
+  let loeschenFehler = $state("");
+  async function loeschen() {
+    if (!gewaehlt) return;
+    loeschenLaeuft = true;
+    loeschenFehler = "";
+    try {
+      await konto.kontaktLoeschen(gewaehlt.gruppe);
+      gewaehlt = undefined;
+      zurueck();
+    } catch (f) {
+      loeschenFehler = f instanceof Error && f.name !== "Error" ? f.message : "Der Kontakt konnte nicht gelöscht werden.";
+    } finally {
+      loeschenLaeuft = false;
+    }
+  }
+
   function zurueck() {
+    loeschenFragen = false;
+    loeschenFehler = "";
     seite = "liste";
     void laden();
   }
@@ -90,28 +121,79 @@
         <Sicherheitsnummer {konto} kontakt={gewaehlt} geaendert={(k) => (gewaehlt = k)} />
       {/key}
     </div>
+    <div class="karte gefahrzone">
+      <h3>Kontakt löschen</h3>
+      <p>Der gemeinsame Chat wird auf dem Server und auf diesem Gerät entfernt. {gewaehlt.name} kann dir danach nicht mehr schreiben, bis ihr euch neu hinzufügt.</p>
+      {#if loeschenFragen}
+        <div class="zeile abstand">
+          <button class="knopf gefahr" type="button" onclick={loeschen} disabled={loeschenLaeuft}>
+            {loeschenLaeuft ? "Wird gelöscht …" : "Endgültig löschen"}
+          </button>
+          <button class="knopf zweit" type="button" onclick={() => (loeschenFragen = false)}>Abbrechen</button>
+        </div>
+      {:else}
+        <div class="zeile abstand">
+          <button class="knopf zweit" type="button" onclick={() => (loeschenFragen = true)}>Kontakt löschen</button>
+        </div>
+      {/if}
+      {#if loeschenFehler}<p class="fehlertext" role="alert">{loeschenFehler}</p>{/if}
+    </div>
   </section>
 {:else}
   <section class="kontakte" aria-labelledby="kontakte-titel">
     <h1 id="kontakte-titel">Kontakte</h1>
-    <div class="zeile">
-      <button class="knopf" type="button" onclick={() => (seite = "qr")}>Persönlich (QR)</button>
-      <button class="knopf zweit" type="button" onclick={() => (seite = "name")}>Per Benutzername</button>
-      <button class="knopf zweit" type="button" onclick={() => (seite = "code")}>Per Einladungscode</button>
-      {#if anfragen > 0}
-        <button class="knopf zweit" type="button" onclick={() => (seite = "anfragen")}>Anfragen ({anfragen})</button>
-      {/if}
+    {#if anfragen > 0}
+      <button class="karte hinweis" type="button" onclick={() => (seite = "anfragen")}>
+        <h3>{anfragen === 1 ? "1 neue Kontaktanfrage" : `${anfragen} neue Kontaktanfragen`}</h3>
+        <p>Ansehen und annehmen oder ablehnen</p>
+      </button>
+    {/if}
+    <div class="karte">
+      <h3>Kontakt hinzufügen</h3>
+      <div class="zeile abstand">
+        <button class="knopf" type="button" onclick={() => (seite = "qr")}>Persönlich (QR)</button>
+        <button class="knopf zweit" type="button" onclick={() => (seite = "name")}>Per Benutzername</button>
+        <button class="knopf zweit" type="button" onclick={() => (seite = "code")}>Per Einladungscode</button>
+      </div>
     </div>
-    {#each kontakte as k (k.gruppe)}
-      <button class="karte" type="button" onclick={() => ((gewaehlt = k), (seite = "kontakt"))}><h3>{k.name}</h3></button>
-    {:else}
-      <div class="karte"><p>Noch keine Kontakte.</p></div>
-    {/each}
+    {#if kontakte.length > 0}
+      <div class="feld suche">
+        <label for="kontakt-suche">Kontakte durchsuchen</label>
+        <input id="kontakt-suche" type="search" bind:value={suche} autocomplete="off" spellcheck="false"
+          placeholder="Name" />
+        <p class="info">Die Suche läuft nur auf diesem Gerät.</p>
+      </div>
+    {/if}
+    <ul class="liste" aria-label="Kontaktliste">
+      {#each gefiltert as k (k.gruppe)}
+        <li>
+          <button class="eintrag" type="button" onclick={() => ((gewaehlt = k), (seite = "kontakt"))}>
+            <span class="name">{k.name}</span>
+            <span class="marke {k.zustand}">{ZUSTAND[k.zustand]}</span>
+          </button>
+        </li>
+      {:else}
+        <li class="leer">{kontakte.length ? "Kein Kontakt passt zur Suche." : "Noch keine Kontakte."}</li>
+      {/each}
+    </ul>
   </section>
 {/if}
 
 <style>
   .kontakte { display: grid; gap: .75rem; max-width: 40rem; }
-  .warnbanner { border-color: var(--gefahr); }
+  .kontakte h1 { margin: 0 0 .25rem; }
+  .abstand { margin-top: .75rem; }
+  .warnbanner, .gefahrzone { border-color: var(--gefahr); }
+  .hinweis { text-align: left; font: inherit; color: inherit; cursor: pointer; border-color: var(--text); }
+  .suche { margin-top: .5rem; }
+  .liste { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+  .eintrag {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+    font: inherit; color: var(--text); text-align: left; cursor: pointer; min-height: 52px;
+    background: var(--fl); border: 1px solid var(--rand); border-radius: var(--radius); padding: .7rem 1rem;
+  }
+  .eintrag:hover { border-color: var(--rand-hover); }
+  .eintrag .name { font-weight: 600; overflow-wrap: anywhere; }
+  .leer { color: var(--leise); padding: .5rem 0; }
   .warnbanner h3 { color: var(--gefahr); }
 </style>
