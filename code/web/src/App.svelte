@@ -185,6 +185,7 @@
       gap: 4rem; align-items: start; padding-top: 4rem;
     }
     h1 { font-size: 2.75rem; margin-top: 0; }
+    .inhalt { padding-top: 3rem; }
     .merkmale h2 { margin-top: .5rem; }
   }
 </style>
