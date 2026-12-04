@@ -115,6 +115,7 @@ export class Konto {
     for (const k of await this.kontakte.alle()) {
       await this.nachrichten.abholen(k.gruppe).catch(() => undefined);
       await this.nachrichten.ausgang(k.gruppe).catch(() => undefined);
+      await this.nachrichten.pflegen(k.gruppe).catch(() => undefined);
     }
   }
 

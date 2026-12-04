@@ -17,6 +17,7 @@ import type { Relais } from "./beziehung";
 import type { KernZugriff } from "./konto";
 import { pausiert, type JsonAblage, type Kontakt, type Kontakte } from "./kontakte";
 import { schluesselPruefen } from "./schluesselwechsel";
+import { updateErfolgt, updateFaellig, type OffenerCommit, type Updatezaehler } from "./epochen";
 
 /** Delivery state of an own message (R-05: delivery = server ack only, no read receipts). */
 export type Zustellung = "wird_gesendet" | "gesendet" | "zugestellt";
@@ -50,6 +51,10 @@ export interface Chat {
   aktivitaet: number;
   /** The group mailbox is gone (contact deleted the chat). */
   beendet?: boolean;
+  /** Update policy counter (see epochen.ts). */
+  update?: Updatezaehler;
+  /** Own commit whose server answer was lost. */
+  offenerCommit?: OffenerCommit;
 }
 
 /** Plaintext inside the MLS application message (UTF-8 JSON, padded by the kern). */
@@ -141,6 +146,7 @@ export class Nachrichten {
         nachrichten: [],
         eigeneSeqs: [],
         aktivitaet: 0,
+        update: updateErfolgt(this.jetzt()),
       };
       this.chats.set(gruppe, c);
     }
@@ -214,13 +220,21 @@ export class Nachrichten {
   protected async ausgangJetzt(gruppe: string): Promise<void> {
     const c = await this.chat(gruppe);
     if (c.beendet || !c.nachrichten.some((n) => n.zustand === "wird_gesendet")) return;
-    // Process everything pending first, so we encrypt in the newest epoch.
+    // Process everything pending first, so we encrypt in the newest epoch; a commit with an
+    // unknown outcome must be settled before new messages can be encrypted.
+    if (c.offenerCommit && (await this.pflegenJetzt(gruppe)) === "offen") {
+      throw new ApiFehler("netzwerk", 0);
+    }
     await this.abholenJetzt(gruppe);
     for (const n of c.nachrichten) {
       if (n.zustand !== "wird_gesendet") continue;
       const k = await this.kontakt(gruppe);
       if (pausiert(k)) return;
       await this.einwerfen(c, k, n);
+    }
+    // Update policy (7 days / 100 own messages); failures are retried on the next occasion.
+    if (updateFaellig(c.update ?? updateErfolgt(0), this.jetzt())) {
+      await this.pflegenJetzt(gruppe).catch(() => undefined);
     }
   }
 
@@ -246,6 +260,7 @@ export class Nachrichten {
         const a = await relais.anfrage("einwerfen", { ...ziel(k), epoche, commit: false, erwartet, daten: b64(daten) });
         const seq = Number(a.seq);
         c.eigeneSeqs = [...c.eigeneSeqs, seq].slice(-MAX_EIGENE_SEQS);
+        c.update = { ...(c.update ?? updateErfolgt(this.jetzt())), nachrichten: (c.update?.nachrichten ?? 0) + 1 };
         return seq;
       } catch (e) {
         if (e instanceof ApiFehler && e.code === "nicht_gefunden") {
@@ -260,6 +275,74 @@ export class Nachrichten {
         throw e;
       }
     }
+  }
+
+  /** Sends an Update commit if the policy says so (or resolves a pending one). */
+  pflegen(gruppe: string): Promise<"bestaetigt" | "verloren" | "offen" | "nicht_faellig"> {
+    return this.reihe(() => this.pflegenJetzt(gruppe));
+  }
+
+  protected async pflegenJetzt(gruppe: string): Promise<"bestaetigt" | "verloren" | "offen" | "nicht_faellig"> {
+    const c = await this.chat(gruppe);
+    if (c.beendet) return "nicht_faellig";
+    const k0 = await this.kontakt(gruppe);
+    if (pausiert(k0)) return "nicht_faellig";
+    // Catch up first: commits of others, or our own pending commit coming back.
+    await this.abholenJetzt(gruppe);
+    if (c.beendet) return "nicht_faellig";
+    if (!c.offenerCommit && !updateFaellig(c.update ?? updateErfolgt(0), this.jetzt())) return "nicht_faellig";
+    const { k: kern } = this.u;
+    const g = ausB64(gruppe);
+    if (!c.offenerCommit) {
+      const a = await kern.rufen("aktualisieren", g);
+      c.offenerCommit = { daten: b64(a.commit), epoche: a.epoche, neuerToken: b64(a.neuerToken) };
+      await this.u.speichern();
+      await this.sichern(c);
+    }
+    const o = c.offenerCommit;
+    const k = await this.kontakt(gruppe);
+    const relais = await this.u.relais();
+    const erwartet = (await kern.rufen("mitglieder", g)).length;
+    try {
+      const a = await relais.anfrage("einwerfen", {
+        ...ziel(k),
+        epoche: o.epoche,
+        commit: true,
+        erwartet,
+        neuer_token: o.neuerToken,
+        daten: o.daten,
+      });
+      c.eigeneSeqs = [...c.eigeneSeqs, Number(a.seq)].slice(-MAX_EIGENE_SEQS);
+      await this.commitBestaetigt(c);
+      await this.sichern(c);
+      return "bestaetigt";
+    } catch (e) {
+      if (e instanceof ApiFehler && e.code === "epoche_veraltet") {
+        // Lost the race: drop ours, process the winner, try again later.
+        await kern.rufen("verworfen", g);
+        c.offenerCommit = undefined;
+        await this.u.speichern();
+        await this.sichern(c);
+        await this.abholenJetzt(gruppe);
+        return "verloren";
+      }
+      if (e instanceof ApiFehler && e.code === "nicht_gefunden") {
+        c.beendet = true;
+        await this.sichern(c);
+        return "nicht_faellig";
+      }
+      // Unknown outcome: keep it pending (resolved on the next fetch or deposited again).
+      return "offen";
+    }
+  }
+
+  /** Merge after the server's ack; the mailbox token moves to the new epoch. */
+  private async commitBestaetigt(c: Chat): Promise<void> {
+    await this.u.k.rufen("bestaetigt", ausB64(c.gruppe));
+    c.offenerCommit = undefined;
+    c.update = updateErfolgt(this.jetzt());
+    await this.nachCommit(c, false);
+    await this.u.speichern();
   }
 
   /** Fetches and processes everything new in a chat's group mailbox. */
@@ -287,6 +370,12 @@ export class Nachrichten {
       let geaendert = false;
       for (const e of a.eintraege) {
         if (c.eigeneSeqs.includes(e.seq)) continue;
+        if (c.offenerCommit && e.commit && e.daten === c.offenerCommit.daten) {
+          // Our own commit whose answer was lost: it won.
+          await this.commitBestaetigt(c);
+          geaendert = true;
+          continue;
+        }
         if (await this.verarbeiten(c, ausB64(e.daten))) geaendert = true;
       }
       if (typeof a.zugestellt_bis === "number") {
@@ -322,6 +411,8 @@ export class Nachrichten {
     }
     if (r.art === "vorschlag") return false;
     if (r.art === "commit") {
+      // A foreign commit discards an own pending one (kern).
+      c.offenerCommit = undefined;
       await this.nachCommit(c, r.entfernt);
       return true;
     }
