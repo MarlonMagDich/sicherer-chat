@@ -1,0 +1,314 @@
+//! Device session: everything one device holds (account, device, inbox key, MLS state,
+//! groups) behind a byte-oriented API. `wasm` only marshals this to JS; native tests use it
+//! directly. The whole state exports to one blob for the encrypted local store.
+
+use std::collections::BTreeMap;
+
+use tls_codec::{
+    DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
+};
+use zeroize::Zeroizing;
+
+use crate::anbieter::{Anbieter, SUITE_ID, VERSION};
+use crate::fehler::{Ergebnis, Fehler};
+use crate::gruppe::{Ausgang, Gruppe};
+use crate::identitaet::{Geraet, Konto, KontoIdentitaet};
+use crate::nachricht::{self, Empfangen};
+use crate::postfach;
+use crate::schluesselpakete;
+use crate::sicherheitsnummer::{self, Sicherheitsnummer};
+use crate::umschlag::{self, Art, Postfachausweis, Postfachschluessel};
+
+#[derive(TlsSerialize, TlsDeserializeBytes, TlsSize)]
+struct Abbild {
+    version: u8,
+    konto: VLBytes,
+    geraet: VLBytes,
+    postfach: VLBytes,
+    anbieter: VLBytes,
+    gruppen: Vec<VLBytes>,
+}
+
+/// Mailbox of a group as handed to the client (token for depositing, hash for the server).
+pub struct PostfachDaten {
+    pub epoche: u64,
+    pub id: [u8; 32],
+    pub token: Zeroizing<[u8; 32]>,
+    pub token_hash: [u8; 32],
+}
+
+/// Member of a group as shown in the UI.
+pub struct Mitglied {
+    pub index: u32,
+    pub benutzername: String,
+    pub geraet_id: [u8; 16],
+    pub identitaet: Vec<u8>,
+}
+
+/// All crypto state of one device.
+pub struct Sitzung {
+    anbieter: Anbieter,
+    konto: Konto,
+    geraet: Geraet,
+    postfach: Postfachschluessel,
+    gruppen: BTreeMap<Vec<u8>, Gruppe>,
+}
+
+impl Sitzung {
+    /// New account with its first device and inbox key.
+    pub fn neu(name: &str) -> Ergebnis<Self> {
+        let anbieter = Anbieter::neu()?;
+        let konto = Konto::neu(name)?;
+        let geraet = Geraet::neu(&konto)?;
+        let postfach = Postfachschluessel::neu(&anbieter)?;
+        Ok(Self {
+            anbieter,
+            konto,
+            geraet,
+            postfach,
+            gruppen: BTreeMap::new(),
+        })
+    }
+
+    pub fn exportieren(&self) -> Ergebnis<Zeroizing<Vec<u8>>> {
+        let a = Abbild {
+            version: VERSION,
+            konto: self.konto.exportieren()?.to_vec().into(),
+            geraet: self.geraet.exportieren()?.to_vec().into(),
+            postfach: self.postfach.exportieren()?.to_vec().into(),
+            anbieter: self.anbieter.exportieren()?.to_vec().into(),
+            gruppen: self.gruppen.keys().map(|k| k.clone().into()).collect(),
+        };
+        Ok(Zeroizing::new(a.tls_serialize_detached()?))
+    }
+
+    pub fn importieren(bytes: &[u8]) -> Ergebnis<Self> {
+        let a = Abbild::tls_deserialize_exact_bytes(bytes)?;
+        if a.version != VERSION {
+            return Err(Fehler::Version(a.version));
+        }
+        let anbieter = Anbieter::importieren(a.anbieter.as_slice())?;
+        let mut gruppen = BTreeMap::new();
+        for id in a.gruppen {
+            let g = Gruppe::laden(&anbieter, id.as_slice())?
+                .ok_or(Fehler::Regel("group missing in state"))?;
+            gruppen.insert(id.into(), g);
+        }
+        Ok(Self {
+            konto: Konto::importieren(a.konto.as_slice())?,
+            geraet: Geraet::importieren(a.geraet.as_slice())?,
+            postfach: Postfachschluessel::importieren(a.postfach.as_slice())?,
+            anbieter,
+            gruppen,
+        })
+    }
+
+    pub fn benutzername(&self) -> &str {
+        self.konto.name()
+    }
+
+    pub fn geraet_id(&self) -> [u8; 16] {
+        self.geraet.id()
+    }
+
+    /// TLS-encoded account identity (Ed25519 + ML-DSA-65 public keys).
+    pub fn identitaet(&self) -> Ergebnis<Vec<u8>> {
+        Ok(self.konto.identitaet().tls_serialize_detached()?)
+    }
+
+    /// TLS-encoded, account-signed inbox key for the key directory.
+    pub fn postfachausweis(&self) -> Ergebnis<Vec<u8>> {
+        let a = self.postfach.ausweis(&self.konto, self.geraet.id())?;
+        Ok(a.tls_serialize_detached()?)
+    }
+
+    pub fn schluesselpakete(&self, anzahl: usize) -> Ergebnis<Vec<Vec<u8>>> {
+        schluesselpakete::erzeugen(&self.anbieter, &self.geraet, anzahl)
+    }
+
+    pub fn letzte_zuflucht(&self) -> Ergebnis<Vec<u8>> {
+        schluesselpakete::letzte_zuflucht(&self.anbieter, &self.geraet)
+    }
+
+    fn gruppe(&mut self, id: &[u8]) -> Ergebnis<&mut Gruppe> {
+        self.gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))
+    }
+
+    pub fn gruppen(&self) -> Vec<Vec<u8>> {
+        self.gruppen.keys().cloned().collect()
+    }
+
+    pub fn gruppe_erstellen(&mut self) -> Ergebnis<Vec<u8>> {
+        let g = Gruppe::erstellen(&self.anbieter, &self.geraet)?;
+        let id = g.id().to_vec();
+        self.gruppen.insert(id.clone(), g);
+        Ok(id)
+    }
+
+    pub fn beitreten(&mut self, welcome: &[u8]) -> Ergebnis<Vec<u8>> {
+        let g = Gruppe::beitreten(&self.anbieter, welcome)?;
+        let id = g.id().to_vec();
+        self.gruppen.insert(id.clone(), g);
+        Ok(id)
+    }
+
+    pub fn hinzufuegen(&mut self, id: &[u8], pakete: &[&[u8]]) -> Ergebnis<Ausgang> {
+        let (a, g) = (&self.anbieter, &self.geraet);
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        gr.hinzufuegen(a, g, pakete)
+    }
+
+    pub fn entfernen(&mut self, id: &[u8], leaves: &[u32]) -> Ergebnis<Ausgang> {
+        let (a, g) = (&self.anbieter, &self.geraet);
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        gr.entfernen(a, g, leaves)
+    }
+
+    pub fn aktualisieren(&mut self, id: &[u8]) -> Ergebnis<Ausgang> {
+        let (a, g) = (&self.anbieter, &self.geraet);
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        gr.aktualisieren(a, g)
+    }
+
+    pub fn bestaetigt(&mut self, id: &[u8]) -> Ergebnis<()> {
+        let a = &self.anbieter;
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        gr.bestaetigt(a)
+    }
+
+    pub fn verworfen(&mut self, id: &[u8]) -> Ergebnis<()> {
+        let a = &self.anbieter;
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        gr.verworfen(a)
+    }
+
+    pub fn senden(&mut self, id: &[u8], daten: &[u8]) -> Ergebnis<Vec<u8>> {
+        let (a, g) = (&self.anbieter, &self.geraet);
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        nachricht::senden(gr, a, g, daten)
+    }
+
+    pub fn empfangen(&mut self, id: &[u8], bytes: &[u8]) -> Ergebnis<Empfangen> {
+        let a = &self.anbieter;
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        nachricht::empfangen(gr, a, bytes)
+    }
+
+    pub fn epoche(&mut self, id: &[u8]) -> Ergebnis<u64> {
+        Ok(self.gruppe(id)?.epoche())
+    }
+
+    pub fn mitglieder(&mut self, id: &[u8]) -> Ergebnis<Vec<Mitglied>> {
+        self.gruppe(id)?
+            .mitglieder()?
+            .into_iter()
+            .map(|(index, n)| {
+                Ok(Mitglied {
+                    index,
+                    benutzername: String::from_utf8_lossy(n.inhalt.benutzername()).into(),
+                    geraet_id: n.inhalt.geraet_id,
+                    identitaet: n.inhalt.konto.tls_serialize_detached()?,
+                })
+            })
+            .collect()
+    }
+
+    pub fn postfach(&mut self, id: &[u8]) -> Ergebnis<PostfachDaten> {
+        let a = &self.anbieter;
+        let gr = self.gruppen.get(id).ok_or(Fehler::Regel("unknown group"))?;
+        let p = postfach::ableiten(gr, a)?;
+        Ok(PostfachDaten {
+            token_hash: postfach::token_hash(a, &p.token)?,
+            epoche: p.epoche,
+            id: p.id,
+            token: p.token,
+        })
+    }
+
+    /// Seals `nutzlast` to a contact's device; the inbox key must be signed by `identitaet`.
+    pub fn verschliessen(
+        &self,
+        ausweis: &[u8],
+        identitaet: &[u8],
+        art: Art,
+        nutzlast: &[u8],
+    ) -> Ergebnis<Vec<u8>> {
+        let id = KontoIdentitaet::tls_deserialize_exact_bytes(identitaet)?;
+        let aw = Postfachausweis::tls_deserialize_exact_bytes(ausweis)?;
+        umschlag::verschliessen(&self.anbieter, aw.pruefen(&id)?, art, nutzlast)
+    }
+
+    pub fn oeffnen(&self, bytes: &[u8]) -> Ergebnis<(Art, Vec<u8>)> {
+        umschlag::oeffnen(&self.anbieter, &self.postfach, bytes)
+    }
+
+    /// Safety number with the account `fremd` (TLS identity).
+    pub fn sicherheitsnummer(&self, fremd: &[u8]) -> Ergebnis<Sicherheitsnummer> {
+        let f = KontoIdentitaet::tls_deserialize_exact_bytes(fremd)?;
+        sicherheitsnummer::berechnen(&self.konto.identitaet(), &f)
+    }
+}
+
+/// Self-test for the start page: two sessions, Welcome in an envelope, messages both ways,
+/// Update commit, equal mailboxes and safety numbers, state export/import.
+pub fn selbsttest() -> Ergebnis<String> {
+    let mut a = Sitzung::neu("alice")?;
+    let mut b = Sitzung::neu("bob")?;
+    let id = a.gruppe_erstellen()?;
+    let paket = b.schluesselpakete(1)?.remove(0);
+    let aus = a.hinzufuegen(&id, &[&paket])?;
+    a.bestaetigt(&id)?;
+    let welcome = aus.welcome.ok_or(Fehler::Regel("no welcome"))?;
+    let u = a.verschliessen(
+        &b.postfachausweis()?,
+        &b.identitaet()?,
+        Art::Welcome,
+        &welcome,
+    )?;
+    let (_, w) = b.oeffnen(&u)?;
+    b.beitreten(&w)?;
+    let m = a.senden(&id, "Hallo Bob".as_bytes())?;
+    let erwartet = |e: Empfangen, t: &[u8]| match e {
+        Empfangen::Nachricht { daten, .. } if daten == t => Ok(()),
+        _ => Err(Fehler::Regel("self-test message")),
+    };
+    erwartet(b.empfangen(&id, &m)?, b"Hallo Bob")?;
+    let up = b.aktualisieren(&id)?;
+    b.bestaetigt(&id)?;
+    a.empfangen(&id, &up.commit)?;
+    let mut b = Sitzung::importieren(&b.exportieren()?)?;
+    let m = b.senden(&id, "Hallo Alice".as_bytes())?;
+    erwartet(a.empfangen(&id, &m)?, b"Hallo Alice")?;
+    if a.postfach(&id)?.id != b.postfach(&id)?.id
+        || a.sicherheitsnummer(&b.identitaet()?)? != b.sicherheitsnummer(&a.identitaet()?)?
+    {
+        return Err(Fehler::Regel("self-test mailbox or safety number"));
+    }
+    Ok(format!(
+        "ok: suite 0x{SUITE_ID:04X}, epoch {}, 2 members, envelope, safety number",
+        a.epoche(&id)?
+    ))
+}

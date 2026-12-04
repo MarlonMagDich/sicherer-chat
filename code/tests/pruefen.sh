@@ -29,7 +29,7 @@ schritt "wasm-pack web" wasm-pack build crates/kern --release --target web \
   --out-dir ../../web/src/kern/pkg --no-pack
 schritt "wasm-pack nodejs" wasm-pack build crates/kern --release --target nodejs \
   --out-dir "$knotenpaket" --no-pack
-schritt "gate wasm (node)" node crates/kern/tests/gate_node.mjs "$knotenpaket"
+schritt "kern wasm (node)" node crates/kern/tests/kern_node.mjs "$knotenpaket"
 schritt "npm ci" npm --prefix web ci --no-audit --no-fund
 schritt "npm test" npm --prefix web test --silent
 schritt "npm run check" npm --prefix web run check --silent

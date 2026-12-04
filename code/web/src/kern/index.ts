@@ -1,15 +1,46 @@
-// Thin wrapper around the wasm-pack output (`npm run kern` → src/kern/pkg/, not versioned).
-// Vite emits kern_bg.wasm as a content-hashed asset; CSP needs 'wasm-unsafe-eval'.
-import init, { gateRundlauf } from "./pkg/kern.js";
+// Typed client of the crypto worker. The worker (and the 1.9 MB wasm) is created lazily on
+// the first call; every method returns a Promise of the worker's result.
+import type { Antwort, Befehl, Befehle } from "./befehle";
 
-let bereit: Promise<unknown> | undefined;
+export type * from "./typen";
 
-export function kernLaden(): Promise<unknown> {
-  bereit ??= init();
-  return bereit;
+type Offen = { ok: (v: unknown) => void; nein: (e: Error) => void };
+
+let worker: Worker | undefined;
+let naechste = 0;
+const offen = new Map<number, Offen>();
+
+function holen(): Worker {
+  if (!worker) {
+    worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (e: MessageEvent<Antwort>) => {
+      const o = offen.get(e.data.nr);
+      if (!o) return;
+      offen.delete(e.data.nr);
+      if ("fehler" in e.data) o.nein(new Error(e.data.fehler));
+      else o.ok(e.data.ergebnis);
+    };
+    worker.onerror = (e) => {
+      for (const o of offen.values()) o.nein(new Error(e.message || "Worker-Fehler"));
+      offen.clear();
+    };
+  }
+  return worker;
 }
 
-export async function kernSelbsttest(): Promise<string> {
-  await kernLaden();
-  return gateRundlauf();
+/** Calls `befehl` in the crypto worker. */
+export function rufen<B extends Befehl>(
+  befehl: B,
+  ...args: Parameters<Befehle[B]>
+): Promise<ReturnType<Befehle[B]>> {
+  const nr = naechste++;
+  return new Promise((ok, nein) => {
+    offen.set(nr, { ok: ok as (v: unknown) => void, nein });
+    holen().postMessage({ nr, befehl, args });
+  });
+}
+
+/** Crypto self-test for the start page. */
+export function kernSelbsttest(): Promise<string> {
+  return rufen("selbsttest");
 }

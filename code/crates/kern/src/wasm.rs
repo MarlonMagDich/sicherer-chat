@@ -1,0 +1,247 @@
+//! wasm-bindgen API (runs in a Web Worker, see `web/src/kern/worker.ts`). Bytes in and out
+//! as `Uint8Array`; results with several fields as plain objects (structured-cloneable).
+//! Secret inputs are zeroised after use; secret outputs (state export, token, Argon2id key)
+//! necessarily leave wasm memory and are the caller's responsibility.
+
+use js_sys::{Array, Object, Reflect, Uint8Array};
+use wasm_bindgen::prelude::*;
+use zeroize::Zeroize;
+
+use crate::fehler::Fehler;
+use crate::gruppe::{Ausgang, Eingang};
+use crate::nachricht::Empfangen;
+use crate::sitzung::{self, Sitzung};
+use crate::umschlag::Art;
+
+fn f(e: Fehler) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+fn b(daten: &[u8]) -> JsValue {
+    Uint8Array::from(daten).into()
+}
+
+fn obj(felder: &[(&str, JsValue)]) -> JsValue {
+    let o = Object::new();
+    for (k, v) in felder {
+        let _ = Reflect::set(&o, &JsValue::from_str(k), v);
+    }
+    o.into()
+}
+
+fn ausgang(a: Ausgang) -> JsValue {
+    obj(&[
+        ("commit", b(&a.commit)),
+        (
+            "welcome",
+            a.welcome.as_deref().map(b).unwrap_or(JsValue::NULL),
+        ),
+        ("epoche", JsValue::from_f64(a.epoche as f64)),
+    ])
+}
+
+fn liste(v: &[Vec<u8>]) -> Array {
+    v.iter().map(|x| b(x)).collect()
+}
+
+/// Session of this device.
+#[wasm_bindgen]
+pub struct Kern {
+    s: Sitzung,
+}
+
+#[wasm_bindgen]
+impl Kern {
+    /// New account `name` with its first device.
+    pub fn neu(name: &str) -> Result<Kern, JsError> {
+        Ok(Kern {
+            s: Sitzung::neu(name).map_err(f)?,
+        })
+    }
+
+    /// Restores a session from [`Kern::exportieren`]; the input copy is zeroised.
+    pub fn laden(mut zustand: Vec<u8>) -> Result<Kern, JsError> {
+        let s = Sitzung::importieren(&zustand);
+        zustand.zeroize();
+        Ok(Kern { s: s.map_err(f)? })
+    }
+
+    /// Complete state (contains secrets; store only encrypted).
+    pub fn exportieren(&self) -> Result<Uint8Array, JsError> {
+        Ok(Uint8Array::from(&self.s.exportieren().map_err(f)?[..]))
+    }
+
+    pub fn benutzername(&self) -> String {
+        self.s.benutzername().into()
+    }
+
+    #[wasm_bindgen(js_name = geraetId)]
+    pub fn geraet_id(&self) -> Uint8Array {
+        Uint8Array::from(&self.s.geraet_id()[..])
+    }
+
+    pub fn identitaet(&self) -> Result<Uint8Array, JsError> {
+        Ok(Uint8Array::from(&self.s.identitaet().map_err(f)?[..]))
+    }
+
+    pub fn postfachausweis(&self) -> Result<Uint8Array, JsError> {
+        Ok(Uint8Array::from(&self.s.postfachausweis().map_err(f)?[..]))
+    }
+
+    pub fn schluesselpakete(&self, anzahl: u32) -> Result<Array, JsError> {
+        Ok(liste(&self.s.schluesselpakete(anzahl as usize).map_err(f)?))
+    }
+
+    #[wasm_bindgen(js_name = letzteZuflucht)]
+    pub fn letzte_zuflucht(&self) -> Result<Uint8Array, JsError> {
+        Ok(Uint8Array::from(&self.s.letzte_zuflucht().map_err(f)?[..]))
+    }
+
+    pub fn gruppen(&self) -> Array {
+        liste(&self.s.gruppen())
+    }
+
+    #[wasm_bindgen(js_name = gruppeErstellen)]
+    pub fn gruppe_erstellen(&mut self) -> Result<Uint8Array, JsError> {
+        Ok(Uint8Array::from(&self.s.gruppe_erstellen().map_err(f)?[..]))
+    }
+
+    pub fn beitreten(&mut self, welcome: &[u8]) -> Result<Uint8Array, JsError> {
+        Ok(Uint8Array::from(&self.s.beitreten(welcome).map_err(f)?[..]))
+    }
+
+    /// Returns `{ commit, welcome, epoche }`; pending until [`Kern::bestaetigt`].
+    pub fn hinzufuegen(&mut self, gruppe: &[u8], pakete: Array) -> Result<JsValue, JsError> {
+        let p: Vec<Vec<u8>> = pakete
+            .iter()
+            .map(|v| Uint8Array::new(&v).to_vec())
+            .collect();
+        let r: Vec<&[u8]> = p.iter().map(Vec::as_slice).collect();
+        Ok(ausgang(self.s.hinzufuegen(gruppe, &r).map_err(f)?))
+    }
+
+    pub fn entfernen(&mut self, gruppe: &[u8], leaves: &[u32]) -> Result<JsValue, JsError> {
+        Ok(ausgang(self.s.entfernen(gruppe, leaves).map_err(f)?))
+    }
+
+    pub fn aktualisieren(&mut self, gruppe: &[u8]) -> Result<JsValue, JsError> {
+        Ok(ausgang(self.s.aktualisieren(gruppe).map_err(f)?))
+    }
+
+    pub fn bestaetigt(&mut self, gruppe: &[u8]) -> Result<(), JsError> {
+        self.s.bestaetigt(gruppe).map_err(f)
+    }
+
+    pub fn verworfen(&mut self, gruppe: &[u8]) -> Result<(), JsError> {
+        self.s.verworfen(gruppe).map_err(f)
+    }
+
+    pub fn epoche(&mut self, gruppe: &[u8]) -> Result<f64, JsError> {
+        Ok(self.s.epoche(gruppe).map_err(f)? as f64)
+    }
+
+    pub fn senden(&mut self, gruppe: &[u8], mut daten: Vec<u8>) -> Result<Uint8Array, JsError> {
+        let r = self.s.senden(gruppe, &daten);
+        daten.zeroize();
+        Ok(Uint8Array::from(&r.map_err(f)?[..]))
+    }
+
+    /// `{ art: "nachricht", daten, absender }` | `{ art: "vorschlag" }` |
+    /// `{ art: "commit", epoche, entfernt }`.
+    pub fn empfangen(&mut self, gruppe: &[u8], bytes: &[u8]) -> Result<JsValue, JsError> {
+        Ok(match self.s.empfangen(gruppe, bytes).map_err(f)? {
+            Empfangen::Nachricht { daten, absender } => obj(&[
+                ("art", "nachricht".into()),
+                ("daten", b(&daten)),
+                ("absender", absender.into()),
+            ]),
+            Empfangen::Gruppe(Eingang::Vorschlag) => obj(&[("art", "vorschlag".into())]),
+            Empfangen::Gruppe(Eingang::Commit { epoche, entfernt }) => obj(&[
+                ("art", "commit".into()),
+                ("epoche", JsValue::from_f64(epoche as f64)),
+                ("entfernt", entfernt.into()),
+            ]),
+            Empfangen::Gruppe(Eingang::Anwendung { .. }) => {
+                return Err(JsError::new("unexpected application message"));
+            }
+        })
+    }
+
+    /// `[{ index, benutzername, geraetId, identitaet }]`.
+    pub fn mitglieder(&mut self, gruppe: &[u8]) -> Result<Array, JsError> {
+        Ok(self
+            .s
+            .mitglieder(gruppe)
+            .map_err(f)?
+            .into_iter()
+            .map(|m| {
+                obj(&[
+                    ("index", m.index.into()),
+                    ("benutzername", m.benutzername.into()),
+                    ("geraetId", b(&m.geraet_id)),
+                    ("identitaet", b(&m.identitaet)),
+                ])
+            })
+            .collect())
+    }
+
+    /// `{ epoche, id, token, tokenHash }` of the current epoch.
+    pub fn postfach(&mut self, gruppe: &[u8]) -> Result<JsValue, JsError> {
+        let p = self.s.postfach(gruppe).map_err(f)?;
+        Ok(obj(&[
+            ("epoche", JsValue::from_f64(p.epoche as f64)),
+            ("id", b(&p.id)),
+            ("token", b(&p.token[..])),
+            ("tokenHash", b(&p.token_hash)),
+        ]))
+    }
+
+    /// Envelope to a contact device; `art`: 1 = Welcome, 2 = contact request.
+    pub fn verschliessen(
+        &self,
+        ausweis: &[u8],
+        identitaet: &[u8],
+        art: u8,
+        nutzlast: &[u8],
+    ) -> Result<Uint8Array, JsError> {
+        let art = Art::try_from(art).map_err(f)?;
+        let u = self.s.verschliessen(ausweis, identitaet, art, nutzlast);
+        Ok(Uint8Array::from(&u.map_err(f)?[..]))
+    }
+
+    /// `{ art, nutzlast }`.
+    pub fn oeffnen(&self, umschlag: &[u8]) -> Result<JsValue, JsError> {
+        let (art, n) = self.s.oeffnen(umschlag).map_err(f)?;
+        Ok(obj(&[("art", (art as u8).into()), ("nutzlast", b(&n))]))
+    }
+
+    /// `{ ziffern, bloecke, qr }`.
+    pub fn sicherheitsnummer(&self, fremd: &[u8]) -> Result<JsValue, JsError> {
+        let n = self.s.sicherheitsnummer(fremd).map_err(f)?;
+        let bloecke: Array = n.bloecke().into_iter().map(JsValue::from_str).collect();
+        Ok(obj(&[
+            ("ziffern", n.ziffern.as_str().into()),
+            ("bloecke", bloecke.into()),
+            ("qr", b(&n.qr)),
+        ]))
+    }
+}
+
+/// Self-test of the crypto core (start page).
+#[wasm_bindgen]
+pub fn selbsttest() -> Result<String, JsError> {
+    sitzung::selbsttest().map_err(f)
+}
+
+/// Argon2id key (32 bytes) for the local store (BA-05); the password copy is zeroised.
+#[wasm_bindgen]
+pub fn argon2id(
+    mut passwort: Vec<u8>,
+    salz: &[u8],
+    speicher_kib: u32,
+    durchlaeufe: u32,
+) -> Result<Uint8Array, JsError> {
+    let k = crate::passwort::argon2id(&passwort, salz, speicher_kib, durchlaeufe);
+    passwort.zeroize();
+    Ok(Uint8Array::from(&k.map_err(f)?[..]))
+}
