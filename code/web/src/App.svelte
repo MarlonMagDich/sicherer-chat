@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Chatliste from "./ansichten/Chatliste.svelte";
   import Einstellungen from "./ansichten/Einstellungen.svelte";
   import Entsperren from "./ansichten/Entsperren.svelte";
   import Kontakte from "./ansichten/Kontakte.svelte";
@@ -17,6 +18,8 @@
   const offen = $derived(ENTSPERRT.includes($ansicht));
   /** Nav „Kontakte“ always leads back to the list (re-mounts the hub). */
   let kontakteNeu = $state(0);
+  /** Open chat (group id) inside „Chats“. */
+  let offenerChat = $state("");
 
   void app.starten(location.hash).then(() => {
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
@@ -80,7 +83,7 @@
     {#if offen}
       <nav class="navigation" aria-label="Hauptmenü">
         <button class="nav" type="button" aria-current={$ansicht === "uebersicht" ? "page" : undefined}
-          onclick={() => app.zeigen("uebersicht")}>Chats</button>
+          onclick={() => { offenerChat = ""; app.zeigen("uebersicht"); }}>Chats</button>
         <button class="nav" type="button" aria-current={$ansicht === "kontakte" ? "page" : undefined}
           onclick={() => { kontakteNeu++; app.zeigen("kontakte"); }}>Kontakte</button>
         <button class="nav" type="button" aria-current={$ansicht === "einstellungen" ? "page" : undefined}
@@ -103,11 +106,7 @@
   </main>
 {:else if $ansicht === "uebersicht"}
   <main class="inhalt">
-    <h1>Hallo {$name}</h1>
-    <div class="karte">
-      <h3>Noch keine Chats</h3>
-      <p>Schreiben kommt mit dem nächsten Ausbauschritt. Unter „Kontakte“ kannst du schon jetzt Kontakte hinzufügen und verifizieren.</p>
-    </div>
+    <Chatliste {konto} oeffnen={(g) => (offenerChat = g)} zuKontakten={() => { kontakteNeu++; app.zeigen("kontakte"); }} />
   </main>
 {:else if $ansicht === "kontakte"}
   <main class="inhalt">

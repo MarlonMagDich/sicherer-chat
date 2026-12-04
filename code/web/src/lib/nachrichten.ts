@@ -57,6 +57,17 @@ export interface Chat {
   offenerCommit?: OffenerCommit;
 }
 
+/** One row of the chat list. */
+export interface Chatzeile {
+  kontakt: Kontakt;
+  letzte?: Nachricht;
+  ungelesen: number;
+  aktivitaet: number;
+  /** Key change not yet acknowledged (R-04). */
+  pausiert: boolean;
+  beendet: boolean;
+}
+
 /** Plaintext inside the MLS application message (UTF-8 JSON, padded by the kern). */
 export type Inhalt = { v: 1; art: "text"; id: string; zeit: number; text: string };
 
@@ -156,6 +167,23 @@ export class Nachrichten {
   protected async sichern(c: Chat): Promise<void> {
     await this.u.ablage.schreibenJson(CHAT(c.gruppe), c);
     this.ereignisse.dispatchEvent(new CustomEvent("chat", { detail: c.gruppe }));
+  }
+
+  /** Chat list: every contact with last message, unread count; newest activity first. */
+  async uebersicht(): Promise<Chatzeile[]> {
+    const zeilen: Chatzeile[] = [];
+    for (const k of await this.u.kontakte.alle()) {
+      const c = await this.chat(k.gruppe);
+      zeilen.push({
+        kontakt: k,
+        letzte: c.nachrichten.at(-1),
+        ungelesen: c.nachrichten.filter((n) => !n.eigen && n.angesehen === undefined).length,
+        aktivitaet: Math.max(c.aktivitaet, k.angelegt),
+        pausiert: pausiert(k),
+        beendet: c.beendet === true,
+      });
+    }
+    return zeilen.sort((a, b) => b.aktivitaet - a.aktivitaet || a.kontakt.name.localeCompare(b.kontakt.name, "de"));
   }
 
   /** Removes the local chat (contact deleted). */
