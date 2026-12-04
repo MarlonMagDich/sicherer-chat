@@ -7,6 +7,7 @@ import * as kern from "../kern";
 import type { Plattform } from "../plattform";
 import { Api } from "./api";
 import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
+import { auffuellen } from "./schluessel";
 import { Tresor } from "./speicher";
 
 /** Non-secret-at-rest account data (stored encrypted all the same). */
@@ -88,6 +89,13 @@ export class Konto {
     wischen(token);
     await this.speichern();
     await this.geraetAnmelden();
+    // The account exists now; a failed upload is retried at the next unlock.
+    await this.schluesselAuffuellen().catch(() => 0);
+  }
+
+  /** Keeps 100 key packages + last resort on the server (see schluessel.ts). */
+  schluesselAuffuellen(): Promise<number> {
+    return auffuellen(this.api, this.k, () => this.speichern());
   }
 
   /** Opens store and crypto session; false for a wrong passphrase. */
@@ -103,6 +111,7 @@ export class Konto {
     wischen(zustand);
     this.daten = { ...daten, einstellungen: { ...STANDARD_EINSTELLUNGEN, ...daten.einstellungen } };
     await this.geraetAnmelden();
+    void this.schluesselAuffuellen().catch(() => 0);
     return true;
   }
 
