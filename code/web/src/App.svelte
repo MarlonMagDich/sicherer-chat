@@ -2,6 +2,8 @@
   import Chat from "./ansichten/Chat.svelte";
   import Chatliste from "./ansichten/Chatliste.svelte";
   import Einstellungen from "./ansichten/Einstellungen.svelte";
+  import Gruppe from "./ansichten/Gruppe.svelte";
+  import GruppeNeu from "./ansichten/GruppeNeu.svelte";
   import Entsperren from "./ansichten/Entsperren.svelte";
   import Kontakte from "./ansichten/Kontakte.svelte";
   import Registrieren from "./ansichten/Registrieren.svelte";
@@ -21,6 +23,8 @@
   let kontakteNeu = $state(0);
   /** Open chat (group id) inside „Chats“. */
   let offenerChat = $state("");
+  let gruppeNeu = $state(false);
+  let gruppenInfo = $state(false);
 
   void app.starten(location.hash).then(() => {
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
@@ -84,7 +88,7 @@
     {#if offen}
       <nav class="navigation" aria-label="Hauptmenü">
         <button class="nav" type="button" aria-current={$ansicht === "uebersicht" ? "page" : undefined}
-          onclick={() => { offenerChat = ""; app.zeigen("uebersicht"); }}>Chats</button>
+          onclick={() => { offenerChat = ""; gruppeNeu = false; gruppenInfo = false; app.zeigen("uebersicht"); }}>Chats</button>
         <button class="nav" type="button" aria-current={$ansicht === "kontakte" ? "page" : undefined}
           onclick={() => { kontakteNeu++; app.zeigen("kontakte"); }}>Kontakte</button>
         <button class="nav" type="button" aria-current={$ansicht === "einstellungen" ? "page" : undefined}
@@ -107,10 +111,18 @@
   </main>
 {:else if $ansicht === "uebersicht"}
   <main class="inhalt">
-    {#if offenerChat}
-      {#key offenerChat}<Chat {konto} gruppe={offenerChat} zurueck={() => (offenerChat = "")} />{/key}
+    {#if gruppeNeu}
+      <GruppeNeu {konto} fertig={(g) => { gruppeNeu = false; offenerChat = g; }} zurueck={() => (gruppeNeu = false)} />
+    {:else if offenerChat && gruppenInfo}
+      {#key offenerChat}
+        <Gruppe {konto} gruppe={offenerChat} zurueck={() => (gruppenInfo = false)}
+          entfernt={() => { gruppenInfo = false; offenerChat = ""; }} />
+      {/key}
+    {:else if offenerChat}
+      {#key offenerChat}<Chat {konto} gruppe={offenerChat} zurueck={() => (offenerChat = "")} gruppeOeffnen={() => (gruppenInfo = true)} />{/key}
     {:else}
-      <Chatliste {konto} oeffnen={(g) => (offenerChat = g)} zuKontakten={() => { kontakteNeu++; app.zeigen("kontakte"); }} />
+      <Chatliste {konto} oeffnen={(g) => (offenerChat = g)} zuKontakten={() => { kontakteNeu++; app.zeigen("kontakte"); }}
+        neueGruppe={() => (gruppeNeu = true)} />
     {/if}
   </main>
 {:else if $ansicht === "kontakte"}

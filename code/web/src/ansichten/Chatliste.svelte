@@ -7,8 +7,9 @@
     konto: Konto;
     oeffnen: (gruppe: string) => void;
     zuKontakten: () => void;
+    neueGruppe: () => void;
   }
-  let { konto, oeffnen, zuKontakten }: Props = $props();
+  let { konto, oeffnen, zuKontakten, neueGruppe }: Props = $props();
 
   let zeilen: Chatzeile[] = $state([]);
   let geladen = $state(false);
@@ -38,14 +39,18 @@
   }
 
   function vorschau(z: Chatzeile): string {
-    if (z.beendet) return "Chat beendet";
+    if (z.beendet) return z.gruppeneintrag ? "Nicht mehr Mitglied" : "Chat beendet";
     if (!z.letzte) return "Noch keine Nachrichten";
-    return (z.letzte.eigen ? "Du: " : "") + z.letzte.text.replace(/\s+/g, " ");
+    const von = z.letzte.eigen ? "Du: " : z.letzte.absender ? `${z.letzte.absender}: ` : "";
+    return von + z.letzte.text.replace(/\s+/g, " ");
   }
 </script>
 
 <section class="chats" aria-labelledby="chats-titel">
-  <h1 id="chats-titel">Chats</h1>
+  <div class="kopf">
+    <h1 id="chats-titel">Chats</h1>
+    <button class="knopf zweit klein" type="button" onclick={neueGruppe}>Neue Gruppe</button>
+  </div>
   {#if geladen && !zeilen.length}
     <div class="karte">
       <h3>Noch keine Chats</h3>
@@ -61,7 +66,7 @@
           <button class="eintrag" type="button" onclick={() => oeffnen(z.gruppe)}>
             <span class="text">
               <span class="kopfzeile">
-                <span class="name">{z.titel}</span>
+                <span class="name">{z.titel}{#if z.gruppeneintrag}<span class="gruppenmarke">Gruppe · {z.gruppeneintrag.mitglieder.length}</span>{/if}</span>
                 {#if z.letzte}<span class="zeit">{zeitText(z.letzte.empfangen)}</span>{/if}
               </span>
               <span class="fusszeile">
@@ -82,7 +87,9 @@
 
 <style>
   .chats { display: grid; gap: .75rem; max-width: 40rem; }
-  .chats h1 { margin: 0 0 .25rem; }
+  .chats h1 { margin: 0; }
+  .kopf { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .25rem; }
+  .gruppenmarke { margin-left: .5rem; font-weight: 400; font-size: .8rem; color: var(--leise); white-space: nowrap; }
   .liste { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
   .eintrag {
     width: 100%; display: block; font: inherit; color: var(--text); text-align: left; cursor: pointer;

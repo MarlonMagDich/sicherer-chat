@@ -5,6 +5,7 @@
   import type { Konto } from "../lib/konto";
   import type { Kontakt } from "../lib/kontakte";
   import { textTeile } from "../lib/links";
+  import { mitgliedArt, type Gruppeneintrag } from "../lib/gruppenliste";
   import { MAX_TEXT, type Chat, type Nachricht, type Zustellung } from "../lib/nachrichten";
   import {
     dauerText,
@@ -20,10 +21,14 @@
     konto: Konto;
     gruppe: string;
     zurueck: () => void;
+    /** Groups: opens the group info. */
+    gruppeOeffnen?: () => void;
   }
-  let { konto, gruppe, zurueck }: Props = $props();
+  let { konto, gruppe, zurueck, gruppeOeffnen }: Props = $props();
 
   let kontakt: Kontakt | undefined = $state();
+  let eintrag: Gruppeneintrag | undefined = $state();
+  let kontakte: Kontakt[] = $state([]);
   let chat: Chat | undefined = $state();
   let nachrichten: Nachricht[] = $state([]);
   let entwurf = $state("");
@@ -40,7 +45,12 @@
     ro.observe(v);
     return () => ro.disconnect();
   });
-  const pausiert = $derived(kontakt?.zustand === "schluessel_geaendert");
+  const pausiert = $derived(kontakt?.zustand === "schluessel_geaendert" || !!eintrag?.verlassen);
+  /** Sender line of a group message: name, „Gruppenmitglied“ if not a contact. */
+  function absenderMarke(name: string): string {
+    const m = eintrag?.mitglieder.find((x) => x.name === name);
+    return m && mitgliedArt(m, kontakte).kontakt ? "" : "Gruppenmitglied";
+  }
   let regel: Regel | undefined = $state();
   let eigeneRegel = $state(false);
   let jetzt = $state(Date.now());
@@ -57,6 +67,8 @@
 
   async function laden() {
     kontakt = await konto.kontakte.zuGruppe(gruppe);
+    eintrag = kontakt ? undefined : await konto.gruppen.zuGruppe(gruppe);
+    if (eintrag) kontakte = await konto.kontakte.alle();
     chat = await konto.nachrichten.chat(gruppe);
     const unten = !verlauf || verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80;
     nachrichten = [...chat.nachrichten];
@@ -162,19 +174,23 @@
   <div class="chatkopf">
     <button class="knopf zweit klein" type="button" onclick={zurueck}>Zurück</button>
     <div class="titel">
-      <h1 id="chat-titel">{kontakt?.name ?? ""}</h1>
+      <h1 id="chat-titel">{kontakt?.name ?? eintrag?.name ?? ""}</h1>
+      {#if eintrag}<p class="untertitel">{eintrag.mitglieder.length} Mitglieder</p>{/if}
       {#if regel}
         <button class="regel" type="button" onclick={regelOeffnen} aria-expanded={regelOffen}>
           Selbstlöschung: {regelText(regel)}{eigeneRegel ? "" : " (Standard)"}
         </button>
       {/if}
     </div>
+    {#if eintrag && gruppeOeffnen}
+      <button class="knopf zweit klein info-knopf" type="button" onclick={gruppeOeffnen}>Gruppeninfo</button>
+    {/if}
   </div>
 
   {#if regelOffen}
     <form class="karte formular" onsubmit={(e) => { e.preventDefault(); void regelSpeichern({ nachAnsehen: wahlAnsehen, ungesehen: wahlUngesehen }); }}>
       <h3>Selbstlöschung für diesen Chat</h3>
-      <p>Gilt für euch beide und wird verschlüsselt an {kontakt?.name ?? "deinen Kontakt"} übertragen.</p>
+      <p>{eintrag ? "Gilt für alle Mitglieder und wird verschlüsselt an die Gruppe übertragen." : `Gilt für euch beide und wird verschlüsselt an ${kontakt?.name ?? "deinen Kontakt"} übertragen.`}</p>
       <div class="feld">
         <label for="regel-ansehen">Nach dem Lesen löschen nach</label>
         <select id="regel-ansehen" bind:value={wahlAnsehen}>
@@ -216,6 +232,9 @@
     {#each nachrichten as n, i (n.id)}
       {#if neuerTag(i)}<div class="datum" role="separator">{tag(n.zeit)}</div>{/if}
       <div class="blase" class:eigen={n.eigen} data-zustand={n.zustand}>
+        {#if eintrag && !n.eigen && n.absender}
+          <span class="absender">{n.absender}{#if absenderMarke(n.absender)}<span class="marke unverifiziert">{absenderMarke(n.absender)}</span>{/if}</span>
+        {/if}
         <p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>
         <span class="meta">
           {[uhrzeit(n.zeit), n.eigen && n.zustand ? ZUSTELLUNG[n.zustand] : "", regel ? restText(loeschzeit(n, regel) - jetzt) : ""].filter(Boolean).join(" · ")}
@@ -225,7 +244,7 @@
   </div>
 
   {#if chat?.beendet}
-    <p class="info">Dieser Chat wurde beendet. Es können keine Nachrichten mehr gesendet werden.</p>
+    <p class="info">{eintrag ? "Du bist nicht mehr Mitglied dieser Gruppe. Es können keine Nachrichten mehr gesendet werden." : "Dieser Chat wurde beendet. Es können keine Nachrichten mehr gesendet werden."}</p>
   {:else}
     <form class="eingabe" onsubmit={(e) => { e.preventDefault(); void senden(); }}>
       <label class="unsichtbar" for="nachricht-feld">Nachricht</label>
@@ -233,7 +252,7 @@
         id="nachricht-feld"
         rows="1"
         maxlength={MAX_TEXT}
-        placeholder={pausiert ? "Chat pausiert" : "Nachricht schreiben"}
+        placeholder={eintrag?.verlassen ? "Du verlässt die Gruppe" : pausiert ? "Chat pausiert" : "Nachricht schreiben"}
         disabled={pausiert}
         bind:value={entwurf}
         onkeydown={taste}
@@ -252,6 +271,10 @@
   .chatkopf { display: flex; align-items: center; gap: .75rem; min-width: 0; }
   .titel { min-width: 0; }
   .titel h1 { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
+  .untertitel { margin: 0; color: var(--leise); font-size: .85rem; }
+  .info-knopf { margin-left: auto; flex-shrink: 0; }
+  .absender { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; font-size: .8rem; font-weight: 700; color: var(--akzent); }
+  .absender .marke { font-weight: 400; }
   .regel {
     display: block; font: inherit; font-size: .9rem; color: var(--leise); background: none; border: 0;
     padding: .1rem 0; text-align: left; cursor: pointer; text-decoration: underline dotted;
