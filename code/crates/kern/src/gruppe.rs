@@ -9,8 +9,11 @@ use openmls::prelude::{
     *,
 };
 
+use zeroize::Zeroizing;
+
 use crate::anbieter::{Anbieter, SUITE, VERSION};
 use crate::fehler::{Ergebnis, Fehler, krypto};
+use crate::postfach;
 use crate::identitaet::{Geraet, Geraetenachweis, pruefen as nachweis_pruefen};
 use crate::schluesselpakete::{faehigkeiten, pruefen as paket_pruefen};
 
@@ -48,6 +51,9 @@ pub struct Ausgang {
     pub welcome: Option<Vec<u8>>,
     /// Epoch the commit was created in (the server orders per epoch).
     pub epoche: u64,
+    /// Delivery token of the epoch this commit leads to (`neuer_token` for the server), taken
+    /// from the staged commit so it can be registered before the merge.
+    pub neuer_token: Zeroizing<[u8; 32]>,
 }
 
 /// Result of processing an incoming message.
@@ -150,8 +156,14 @@ impl Gruppe {
         &mut self.mls
     }
 
-    fn ausgang(&self, commit: MlsMessageOut, welcome: Option<MlsMessageOut>) -> Ergebnis<Ausgang> {
+    fn ausgang(
+        &self,
+        a: &Anbieter,
+        commit: MlsMessageOut,
+        welcome: Option<MlsMessageOut>,
+    ) -> Ergebnis<Ausgang> {
         Ok(Ausgang {
+            neuer_token: postfach::token_naechste_epoche(self, a)?,
             commit: draht(&commit)?,
             welcome: welcome.as_ref().map(draht).transpose()?,
             epoche: self.epoche(),
@@ -168,7 +180,7 @@ impl Gruppe {
             .mls_mut()
             .add_members(a, g, &kps)
             .map_err(krypto("add members"))?;
-        self.ausgang(commit, Some(welcome))
+        self.ausgang(a, commit, Some(welcome))
     }
 
     /// Removes the devices at the given leaf indices. Pending.
@@ -178,7 +190,7 @@ impl Gruppe {
             .mls_mut()
             .remove_members(a, g, &idx)
             .map_err(krypto("remove members"))?;
-        self.ausgang(commit, welcome)
+        self.ausgang(a, commit, welcome)
     }
 
     /// Update commit with a fresh leaf key (post-compromise security). Pending.
@@ -188,7 +200,7 @@ impl Gruppe {
             .self_update(a, g, LeafNodeParameters::default())
             .map_err(krypto("self update"))?
             .into_contents();
-        self.ausgang(commit, None)
+        self.ausgang(a, commit, None)
     }
 
     /// ReInit hook for a later suite migration (D-19): proposes moving the group to

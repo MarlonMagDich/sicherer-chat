@@ -2,7 +2,7 @@
 
 use kern::gruppe::{Eingang, Gruppe};
 use kern::identitaet::{Geraet, Konto};
-use kern::{Anbieter, schluesselpakete};
+use kern::{Anbieter, postfach, schluesselpakete};
 
 struct T {
     a: Anbieter,
@@ -38,7 +38,11 @@ fn lebenszyklus() {
     let a1 = ga.aktualisieren(&alice.a, &alice.g).unwrap();
     let b1 = gb.hinzufuegen(&bob.a, &bob.g, &[&paket(&carol)]).unwrap();
     assert_eq!(a1.epoche, b1.epoche);
+    let alt = postfach::ableiten(&ga, &alice.a).unwrap();
+    assert_ne!(*a1.neuer_token, *alt.token);
     ga.bestaetigt(&alice.a).unwrap();
+    // The token handed to the server before the merge is the new epoch's token.
+    assert_eq!(*a1.neuer_token, *postfach::ableiten(&ga, &alice.a).unwrap().token);
     assert_eq!(
         gb.verarbeiten(&bob.a, &a1.commit).unwrap(),
         Eingang::Commit {
@@ -47,6 +51,7 @@ fn lebenszyklus() {
         }
     );
     assert!(!gb.hat_offenen_commit());
+    assert_eq!(*a1.neuer_token, *postfach::ableiten(&gb, &bob.a).unwrap().token);
     // The Welcome of a rejected commit is never sent (only after the ack).
     drop(b1);
 

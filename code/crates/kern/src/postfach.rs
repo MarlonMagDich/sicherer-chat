@@ -41,6 +41,22 @@ pub fn ableiten(g: &Gruppe, a: &Anbieter) -> Ergebnis<Postfach> {
 }
 
 /// SHA-256 over context and token: what the server stores to check deposits.
+/// Delivery token of the epoch the own pending commit leads to.
+pub fn token_naechste_epoche(g: &Gruppe, a: &Anbieter) -> Ergebnis<Zeroizing<[u8; 32]>> {
+    let staged = g
+        .mls()
+        .pending_commit()
+        .ok_or(Fehler::Regel("no pending commit"))?;
+    let s = staged
+        .export_secret(a.crypto(), LABEL_TOKEN, g.id(), 32)
+        .map_err(krypto("exporter"))?;
+    let t: [u8; 32] = s
+        .as_ref()
+        .try_into()
+        .map_err(|_| Fehler::Format("exporter length"))?;
+    Ok(Zeroizing::new(t))
+}
+
 pub fn token_hash(a: &Anbieter, token: &[u8; 32]) -> Ergebnis<[u8; 32]> {
     let h = a
         .crypto()

@@ -37,6 +37,7 @@ fn ausgang(a: Ausgang) -> JsValue {
             a.welcome.as_deref().map(b).unwrap_or(JsValue::NULL),
         ),
         ("epoche", JsValue::from_f64(a.epoche as f64)),
+        ("neuerToken", b(&a.neuer_token[..])),
     ])
 }
 

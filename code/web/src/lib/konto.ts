@@ -10,6 +10,7 @@ import { Beziehungen, type Relais } from "./beziehung";
 import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
 import { auffuellen } from "./schluessel";
 import { bestaetigen, Kontakte, type Kontakt } from "./kontakte";
+import { Nachrichten } from "./nachrichten";
 import { schluesselPruefen } from "./schluesselwechsel";
 import { Tresor } from "./speicher";
 
@@ -40,6 +41,8 @@ export class Konto {
   /** Fires `kontakte` when contacts or requests changed (incoming Welcome). */
   readonly ereignisse = new EventTarget();
   readonly kontakte: Kontakte;
+  /** Messaging (created with the contacts; needs an unlocked account). */
+  readonly nachrichten: Nachrichten;
   private verbindung: Verbindung | undefined;
   private eingang: Promise<unknown> = Promise.resolve();
 
@@ -48,8 +51,18 @@ export class Konto {
     readonly tresor: Tresor = new Tresor(p),
     readonly api: Api = new Api(),
     readonly k: KernZugriff = { rufen: kern.rufen, beenden: kern.beenden },
+    /** Clock (ms); tests pass a fake one. */
+    readonly uhr: () => number = () => Date.now(),
   ) {
     this.kontakte = new Kontakte(this.tresor);
+    this.nachrichten = new Nachrichten({
+      k: this.k,
+      relais: () => this.relais(),
+      kontakte: this.kontakte,
+      ablage: this.tresor,
+      speichern: () => this.speichern(),
+      jetzt: () => this.uhr(),
+    });
   }
 
   /** Contact setup and requests (needs an unlocked account). */
@@ -84,6 +97,24 @@ export class Konto {
   private beiRelais(v: Record<string, unknown>): void {
     if (v.typ === "verbunden" || (v.typ === "neu" && (v.ziel === "geraet" || v.ziel === "anfrage"))) {
       void this.eingangAbholen().catch(() => undefined);
+    }
+    if (v.typ === "verbunden") void this.chatsAbholen().catch(() => undefined);
+    if (v.typ === "neu" && v.ziel === "gruppe" && typeof v.postfach === "string") {
+      const postfach = v.postfach;
+      void this.kontakte
+        .alle()
+        .then((alle) => alle.find((k) => k.postfach.id === postfach))
+        .then((k) => k && this.nachrichten.abholen(k.gruppe))
+        .catch(() => undefined);
+    }
+  }
+
+  /** Fetches every chat and sends queued messages (after each (re)connect). */
+  async chatsAbholen(): Promise<void> {
+    if (!this.offen) return;
+    for (const k of await this.kontakte.alle()) {
+      await this.nachrichten.abholen(k.gruppe).catch(() => undefined);
+      await this.nachrichten.ausgang(k.gruppe).catch(() => undefined);
     }
   }
 
@@ -203,6 +234,7 @@ export class Konto {
       });
     await this.k.rufen("gruppeLoeschen", ausB64(gruppe)).catch(() => undefined);
     await this.kontakte.entfernen(gruppe);
+    await this.nachrichten.chatLoeschen(gruppe);
     await this.speichern();
     this.ereignisse.dispatchEvent(new Event("kontakte"));
   }
@@ -212,6 +244,7 @@ export class Konto {
     this.verbindung?.schliessen();
     this.verbindung = undefined;
     this.kontakte.vergessen();
+    this.nachrichten.vergessen();
     this.k.beenden();
     this.tresor.sperren();
     this.api.vergessen();

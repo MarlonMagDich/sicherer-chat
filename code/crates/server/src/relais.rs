@@ -20,9 +20,10 @@
 //! - `einwerfen {ziel, …, daten}`; group: `epoche, commit, erwartet, neuer_token?` → `seq`
 //!   (+ new `epoche` for commits) or `epoche_veraltet` with the current `epoche`
 //! - `abholen {ziel, …, leser?, ab?}` → `eintraege [{seq, epoche?, commit?, daten}], mehr`;
-//!   items with `seq > ab` (default: the reader's cursor). Subscribes to `neu` pushes.
+//!   items with `seq > ab` (default: the reader's cursor); group: + mailbox `epoche` and
+//!   `zugestellt_bis` (all items up to it are gone). Subscribes to `neu` pushes.
 //! - `quittieren {ziel, …, leser?, bis}`: moves the reader's cursor; an item is deleted as soon
-//!   as `erwartet` distinct readers have acknowledged it.
+//!   as `erwartet` distinct readers have acknowledged it (group: then a `neu` push).
 //!
 //! Readers: device and request mailboxes use the device itself; group readers send a random
 //! per-device `leser` id (16–32 bytes) so acknowledgements are counted once per device without
@@ -213,6 +214,7 @@ fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehl
             let mut a = json!({ "eintraege": eintraege, "mehr": mehr });
             if p.art == art::GRUPPE {
                 a["epoche"] = json!(ordnung::epoche(&conn, &p.schluessel)?);
+                a["zugestellt_bis"] = json!(zugestellt_bis(&conn, &p)?);
             }
             drop(conn);
             v.abos.insert(p);
@@ -223,6 +225,10 @@ fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehl
             let leser = leser.ok_or(Fehler::Ungueltig("leser"))?;
             let bis = b.bis.ok_or(Fehler::Ungueltig("bis"))?;
             let geloescht = quittieren(&mut z.db(), &p, &leser, bis, heute)?;
+            // Group items gone after all acks: tell subscribers (the sender's „zugestellt“).
+            if geloescht > 0 && p.art == art::GRUPPE {
+                let _ = z.neu.send(p);
+            }
             Ok(json!({ "geloescht": geloescht }))
         }
         _ => Err(Fehler::Ungueltig("typ")),
@@ -462,6 +468,20 @@ pub fn abholen(conn: &Connection, p: &Postfach, ab: i64) -> Result<(Vec<Value>, 
         eintraege.push(e);
     }
     Ok((eintraege, mehr))
+}
+
+/// Group mailbox: every item with `seq <=` this value is gone – acknowledged by all expected
+/// readers (or, after `CHAT_AUFBEWAHRUNG_TAGE`, expired). Senders show „zugestellt“ from it.
+pub fn zugestellt_bis(conn: &Connection, p: &Postfach) -> Result<i64, Fehler> {
+    let aeltestes: Option<i64> = conn.query_row(
+        "SELECT MIN(seq) FROM nachrichten WHERE art = ?1 AND postfach = ?2",
+        params![p.art, p.schluessel],
+        |r| r.get(0),
+    )?;
+    match aeltestes {
+        Some(s) => Ok(s - 1),
+        None => letzte_seq(conn, p),
+    }
 }
 
 /// Highest sequence number handed out so far in a mailbox.

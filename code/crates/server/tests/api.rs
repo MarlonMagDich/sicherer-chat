@@ -758,10 +758,18 @@ async fn gruppe_mehrere_geraete_loeschen_nach_allen_quittungen() {
     // Cursor: reader 1 only sees seq 2 now.
     let r = b.rufen(abholen(&leser[1])).await;
     assert_eq!(r["eintraege"].as_array().unwrap().len(), 1);
+    assert_eq!(r["zugestellt_bis"], 0);
     assert_eq!(b.rufen(quittieren(&leser[2], 99)).await["geloescht"], 1);
     assert_eq!(anzahl_nachrichten(&u), 1);
+    // Deleted after all acks: subscribers are told, `zugestellt_bis` moves (sender's „zugestellt“).
+    assert_eq!(
+        b.hinweis().await,
+        json!({ "typ": "neu", "ziel": "gruppe", "postfach": b64(&p) })
+    );
+    assert_eq!(b.rufen(abholen(&leser[1])).await["zugestellt_bis"], 1);
     assert_eq!(b.rufen(quittieren(&leser[1], 2)).await["geloescht"], 1);
     assert_eq!(anzahl_nachrichten(&u), 0);
+    assert_eq!(b.rufen(abholen(&leser[1])).await["zugestellt_bis"], 2);
 
     // Wrong token: same answer as unknown mailbox.
     let r = b.rufen(json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&[1u8; 32]) })).await;

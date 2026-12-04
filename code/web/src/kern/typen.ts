@@ -5,6 +5,8 @@ export interface Ausgang {
   commit: Uint8Array;
   welcome: Uint8Array | null;
   epoche: number;
+  /** Delivery token of the epoch this commit leads to (`neuer_token` for the server). */
+  neuerToken: Uint8Array;
 }
 
 export type Empfang =
