@@ -31,6 +31,7 @@ async fn main() -> std::process::ExitCode {
 async fn starten(zustand: Zustand) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(&zustand.konfig.adresse).await?;
     eprintln!("sicherer-chat server on {}", zustand.konfig.adresse);
+    server::ablauf::starten(zustand.clone());
     let web = zustand.konfig.web.clone();
     axum::serve(listener, server::app(zustand, &web))
         .with_graceful_shutdown(async {

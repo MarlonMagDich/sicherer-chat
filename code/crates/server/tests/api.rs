@@ -1005,3 +1005,53 @@ async fn datei_zu_gross_wird_verworfen() {
     );
     assert_eq!(dateien_auf_platte(&u), 0, "partial upload removed");
 }
+
+// ---------------------------------------------------------------- expiry
+
+#[tokio::test]
+async fn ablauf_nach_vier_tagen_mit_falscher_uhr() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let (_bob, bob_g) = u.konto("bob").await;
+    let mut ws = Ws::neu(adresse, &alice).await;
+    let r = ws
+        .rufen(json!({ "typ": "einwerfen", "ziel": "geraet", "postfach": b64(&bob_g.postfach()), "daten": b64(b"nie abgeholt") }))
+        .await;
+    assert_eq!(r["ok"], true);
+    let (s, _) = u
+        .roh(
+            Method::POST,
+            "/api/dateien?erwartet=1",
+            Some(&alice),
+            Body::from("blob"),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (_, v) = u
+        .json(Method::POST, "/api/kontaktcodes", Some(&alice), None)
+        .await;
+    assert!(v["code"].is_string());
+    pakete_hochladen(&u, &alice, 1, true).await;
+
+    // START is 12:00; after 3 days and 11 h (day 3, 23:00) everything undelivered is still there.
+    u.uhr.vorstellen(3 * 86_400 + 11 * 3600);
+    let b = server::ablauf::aufraeumen(&u.z).await.unwrap();
+    assert_eq!((b.nachrichten, b.dateien), (0, 0));
+    assert_eq!(b.codes, 1, "contact code (24 h) expired");
+    assert_eq!(anzahl_nachrichten(&u), 1);
+    assert_eq!(dateien_auf_platte(&u), 1);
+
+    // Day 4 begins: items deposited on day 0 are gone (at most 4 days on the server).
+    u.uhr.vorstellen(3600);
+    let b = server::ablauf::aufraeumen(&u.z).await.unwrap();
+    assert_eq!((b.nachrichten, b.dateien), (1, 1));
+    assert_eq!(anzahl_nachrichten(&u), 0);
+    assert_eq!(dateien_auf_platte(&u), 0);
+
+    // Key packages after 60 days, sessions after 30 (alice must log in again).
+    u.uhr.vorstellen(60 * 86_400);
+    let b = server::ablauf::aufraeumen(&u.z).await.unwrap();
+    assert_eq!(b.schluesselpakete, 2);
+    assert_eq!(b.sitzungen, 2);
+}
