@@ -193,9 +193,8 @@ fn dekodieren(text: &str) -> Option<[u8; LAENGE]> {
 
 /// Consumes a registration invite inside the caller's transaction.
 pub fn einladung_einloesen(conn: &Connection, text: &str, jetzt: u64) -> Result<(), Fehler> {
-    let abgelehnt = Fehler::Abgelehnt("einladung_ungueltig");
-    let h = pruefen(text, jetzt).ok_or(Fehler::Abgelehnt("einladung_ungueltig"))?;
-    // Operator invites (konto NULL) and invites of existing accounts are equal.
+    let abgelehnt = || Fehler::Abgelehnt("einladung_ungueltig");
+    let h = pruefen(text, jetzt).ok_or_else(abgelehnt)?;
     let geloescht = conn.execute(
         "DELETE FROM einladungen WHERE hash = ?1 AND ablauf_tag >= ?2",
         params![h, db::tag(jetzt)],
@@ -203,7 +202,7 @@ pub fn einladung_einloesen(conn: &Connection, text: &str, jetzt: u64) -> Result<
     if geloescht == 1 {
         Ok(())
     } else {
-        Err(abgelehnt)
+        Err(abgelehnt())
     }
 }
 
