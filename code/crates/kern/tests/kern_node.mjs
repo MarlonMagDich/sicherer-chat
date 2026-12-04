@@ -1,11 +1,11 @@
-// BA-02 T06 gate: same OpenMLS scenario in node via the wasm-pack (--target nodejs) output.
-// Usage: node crates/kern/tests/gate_node.mjs <pkg-dir>
+// Crypto core self-test in node via the wasm-pack (--target nodejs) output (BA-03 T08).
+// Usage: node crates/kern/tests/kern_node.mjs <pkg-dir>
 import { createRequire } from "node:module";
 import path from "node:path";
 
 const require = createRequire(import.meta.url);
 const kern = require(path.resolve(process.argv[2], "kern.js"));
-const ergebnis = kern.gateRundlauf();
+const ergebnis = kern.selbsttest();
 if (!ergebnis.startsWith("ok:")) {
   console.error(ergebnis);
   process.exit(1);

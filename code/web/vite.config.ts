@@ -18,6 +18,17 @@ export default defineConfig({
       },
     },
   },
+  // Crypto worker (src/kern/worker.ts): ES module, same content-hashed naming.
+  worker: {
+    format: "es",
+    rollupOptions: {
+      output: {
+        entryFileNames: "assets/[name].[hash].js",
+        chunkFileNames: "assets/[name].[hash].js",
+        assetFileNames: "assets/[name].[hash][extname]",
+      },
+    },
+  },
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],

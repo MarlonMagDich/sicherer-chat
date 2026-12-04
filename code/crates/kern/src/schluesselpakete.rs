@@ -58,6 +58,11 @@ pub fn erzeugen(anbieter: &Anbieter, geraet: &Geraet, anzahl: usize) -> Ergebnis
         .collect()
 }
 
+/// Generates one last-resort package (used when the one-time packages are exhausted).
+pub fn letzte_zuflucht(anbieter: &Anbieter, geraet: &Geraet) -> Ergebnis<Vec<u8>> {
+    paket(anbieter, geraet, true)
+}
+
 /// Generates the full batch: [`STAPEL`] one-time packages plus one last-resort package.
 pub fn stapel(anbieter: &Anbieter, geraet: &Geraet) -> Ergebnis<Stapel> {
     Ok(Stapel {

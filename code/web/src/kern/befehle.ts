@@ -1,0 +1,86 @@
+// Command table of the crypto worker. Holds the one device session; every method runs inside
+// the worker (worker.ts) – or directly in tests after initSync.
+import { Kern, argon2id, selbsttest } from "./pkg/kern.js";
+import type {
+  Ausgang,
+  Empfang,
+  Geoeffnet,
+  Mitglied,
+  PostfachDaten,
+  Sicherheitsnummer,
+  UmschlagArt,
+} from "./typen";
+
+let sitzung: Kern | undefined;
+
+function k(): Kern {
+  if (!sitzung) throw new Error("keine Sitzung");
+  return sitzung;
+}
+
+function setzen(neu: Kern): void {
+  sitzung?.free();
+  sitzung = neu;
+}
+
+export const befehle = {
+  selbsttest: (): string => selbsttest(),
+  argon2id: (passwort: Uint8Array, salz: Uint8Array, speicherKib: number, durchlaeufe: number): Uint8Array =>
+    argon2id(passwort, salz, speicherKib, durchlaeufe),
+  neu: (name: string): void => setzen(Kern.neu(name)),
+  laden: (zustand: Uint8Array): void => setzen(Kern.laden(zustand)),
+  schliessen: (): void => {
+    sitzung?.free();
+    sitzung = undefined;
+  },
+  exportieren: (): Uint8Array => k().exportieren(),
+  benutzername: (): string => k().benutzername(),
+  geraetId: (): Uint8Array => k().geraetId(),
+  identitaet: (): Uint8Array => k().identitaet(),
+  postfachausweis: (): Uint8Array => k().postfachausweis(),
+  schluesselpakete: (anzahl: number): Uint8Array[] => k().schluesselpakete(anzahl) as Uint8Array[],
+  letzteZuflucht: (): Uint8Array => k().letzteZuflucht(),
+  gruppen: (): Uint8Array[] => k().gruppen() as Uint8Array[],
+  gruppeErstellen: (): Uint8Array => k().gruppeErstellen(),
+  beitreten: (welcome: Uint8Array): Uint8Array => k().beitreten(welcome),
+  hinzufuegen: (gruppe: Uint8Array, pakete: Uint8Array[]): Ausgang =>
+    k().hinzufuegen(gruppe, pakete) as Ausgang,
+  entfernen: (gruppe: Uint8Array, leaves: number[]): Ausgang =>
+    k().entfernen(gruppe, Uint32Array.from(leaves)) as Ausgang,
+  aktualisieren: (gruppe: Uint8Array): Ausgang => k().aktualisieren(gruppe) as Ausgang,
+  bestaetigt: (gruppe: Uint8Array): void => k().bestaetigt(gruppe),
+  verworfen: (gruppe: Uint8Array): void => k().verworfen(gruppe),
+  epoche: (gruppe: Uint8Array): number => k().epoche(gruppe),
+  senden: (gruppe: Uint8Array, daten: Uint8Array): Uint8Array => k().senden(gruppe, daten),
+  empfangen: (gruppe: Uint8Array, nachricht: Uint8Array): Empfang =>
+    k().empfangen(gruppe, nachricht) as Empfang,
+  mitglieder: (gruppe: Uint8Array): Mitglied[] => k().mitglieder(gruppe) as Mitglied[],
+  postfach: (gruppe: Uint8Array): PostfachDaten => k().postfach(gruppe) as PostfachDaten,
+  verschliessen: (ausweis: Uint8Array, identitaet: Uint8Array, art: UmschlagArt, nutzlast: Uint8Array): Uint8Array =>
+    k().verschliessen(ausweis, identitaet, art, nutzlast),
+  oeffnen: (umschlag: Uint8Array): Geoeffnet => k().oeffnen(umschlag) as Geoeffnet,
+  sicherheitsnummer: (fremd: Uint8Array): Sicherheitsnummer =>
+    k().sicherheitsnummer(fremd) as Sicherheitsnummer,
+};
+
+export type Befehle = typeof befehle;
+export type Befehl = keyof Befehle;
+
+export interface Anfrage {
+  nr: number;
+  befehl: Befehl;
+  args: unknown[];
+}
+
+export type Antwort = { nr: number; ergebnis: unknown } | { nr: number; fehler: string };
+
+/** Runs one request; errors become `{ fehler }` (message only, never secrets). */
+export function bearbeiten(a: Anfrage): Antwort {
+  try {
+    const f = befehle[a.befehl] as (...args: unknown[]) => unknown;
+    if (typeof f !== "function") throw new Error(`unbekannter Befehl ${String(a.befehl)}`);
+    return { nr: a.nr, ergebnis: f(...a.args) };
+  } catch (e) {
+    return { nr: a.nr, fehler: e instanceof Error ? e.message : String(e) };
+  }
+}
