@@ -17,6 +17,7 @@ import type { Relais } from "./beziehung";
 import type { KernZugriff } from "./konto";
 import { pausiert, type JsonAblage, type Kontakt, type Kontakte } from "./kontakte";
 import { schluesselPruefen } from "./schluesselwechsel";
+import { abgelaufen, FEGEN_MS, STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { updateErfolgt, updateFaellig, type OffenerCommit, type Updatezaehler } from "./epochen";
 
 /** Delivery state of an own message (R-05: delivery = server ack only, no read receipts). */
@@ -82,6 +83,8 @@ export interface NachrichtenUmgebung {
   /** Saves the crypto state. */
   speichern: () => Promise<void>;
   jetzt?: () => number;
+  /** Self-destruct default from the settings. */
+  standardRegel?: () => Regel;
 }
 
 const CHAT = (gruppe: string) => `chat:${gruppe}`;
@@ -120,6 +123,7 @@ export class Nachrichten {
   private kette: Promise<unknown> = Promise.resolve();
   private wiederholung = new Map<string, { versuch: number; timer: ReturnType<typeof setTimeout> }>();
   private gesperrt = false;
+  private feger: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly u: NachrichtenUmgebung) {}
 
@@ -137,14 +141,42 @@ export class Nachrichten {
   /** Forgets decrypted chats and stops retries (lock). */
   vergessen(): void {
     this.gesperrt = true;
+    clearInterval(this.feger);
     for (const w of this.wiederholung.values()) clearTimeout(w.timer);
     this.wiederholung.clear();
     this.chats.clear();
   }
 
-  /** After unlock. */
+  /** After unlock: self-destruct sweep now and every minute. */
   starten(): void {
     this.gesperrt = false;
+    clearInterval(this.feger);
+    this.feger = setInterval(() => void this.fegen().catch(() => undefined), FEGEN_MS);
+    void this.fegen().catch(() => undefined);
+  }
+
+  /** Active self-destruct rule of a chat (per-chat setting, else the default). */
+  regel(_c: Chat): Regel {
+    return this.u.standardRegel?.() ?? STANDARD_REGEL;
+  }
+
+  /** Deletes expired messages in every chat (R-08); returns how many. */
+  fegen(): Promise<number> {
+    return this.reihe(async () => {
+      if (this.gesperrt) return 0;
+      const jetzt = this.jetzt();
+      let anzahl = 0;
+      for (const k of await this.u.kontakte.alle()) {
+        const c = await this.chat(k.gruppe);
+        const r = this.regel(c);
+        const bleiben = c.nachrichten.filter((n) => !abgelaufen(n, r, jetzt));
+        if (bleiben.length === c.nachrichten.length) continue;
+        anzahl += c.nachrichten.length - bleiben.length;
+        c.nachrichten = bleiben;
+        await this.sichern(c);
+      }
+      return anzahl;
+    });
   }
 
   async chat(gruppe: string): Promise<Chat> {
