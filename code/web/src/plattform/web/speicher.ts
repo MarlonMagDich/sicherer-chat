@@ -15,11 +15,11 @@ function anfrage<T>(r: IDBRequest<T>): Promise<T> {
 export class IdbSpeicher implements Speicher {
   private db: Promise<IDBDatabase> | undefined;
 
-  constructor(private readonly idb: IDBFactory = indexedDB) {}
+  constructor(private readonly idb?: IDBFactory) {}
 
   private oeffnen(): Promise<IDBDatabase> {
     this.db ??= new Promise((ok, nein) => {
-      const r = this.idb.open(NAME, VERSION);
+      const r = (this.idb ?? indexedDB).open(NAME, VERSION);
       r.onupgradeneeded = () => {
         for (const b of BEREICHE) {
           if (!r.result.objectStoreNames.contains(b)) r.result.createObjectStore(b);
