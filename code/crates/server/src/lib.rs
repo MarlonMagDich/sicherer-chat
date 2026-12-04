@@ -4,6 +4,7 @@
 
 pub mod ablauf;
 pub mod begrenzung;
+pub mod dateien;
 pub mod db;
 pub mod einladungen;
 pub mod fehler;
@@ -245,6 +246,7 @@ pub fn app(zustand: Zustand, web: &Path) -> Router {
         .merge(einladungen::routen())
         .merge(verzeichnis::routen())
         .merge(relais::routen())
+        .merge(dateien::routen())
         .with_state(zustand);
     statisch::mit_kopfzeilen(api.merge(statisch::router(web)))
 }

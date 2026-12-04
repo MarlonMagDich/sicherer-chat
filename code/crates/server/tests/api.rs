@@ -911,3 +911,97 @@ async fn eintrag_groesse_begrenzt() {
         .await;
     assert_eq!(r["ok"], true, "commits may be larger");
 }
+
+// ---------------------------------------------------------------- blobs
+
+fn dateien_auf_platte(u: &Umgebung) -> usize {
+    std::fs::read_dir(u.z.konfig.dateien()).unwrap().count()
+}
+
+#[tokio::test]
+async fn datei_lebenszyklus() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (bob, _) = u.konto("bob").await;
+    let inhalt: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let (s, body) = u
+        .roh(
+            Method::POST,
+            "/api/dateien?erwartet=2",
+            Some(&alice),
+            Body::from(inhalt.clone()),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    let datei = v["datei"].as_str().unwrap().to_string();
+    assert_eq!(v["groesse"], 300_000);
+    assert_eq!(dateien_auf_platte(&u), 1);
+
+    let laden = |leser: &'static [u8]| {
+        let pfad = format!("/api/dateien/{datei}?leser={}", b64(leser));
+        let bob = bob.clone();
+        let u = &u;
+        async move { u.roh(Method::GET, &pfad, Some(&bob), Body::empty()).await }
+    };
+    let (s, daten) = laden(b"leser-eins-123456").await;
+    assert_eq!((s, daten == inhalt), (StatusCode::OK, true));
+    // Same reader again does not count twice.
+    let (s, _) = laden(b"leser-eins-123456").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(dateien_auf_platte(&u), 1);
+    let (s, daten) = laden(b"leser-zwei-123456").await;
+    assert_eq!((s, daten.len()), (StatusCode::OK, inhalt.len()));
+    assert_eq!(
+        dateien_auf_platte(&u),
+        0,
+        "deleted after all recipients fetched"
+    );
+    let (s, _) = laden(b"leser-drei-123456").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Unknown capability and no session.
+    let (s, _) = u
+        .roh(
+            Method::GET,
+            &format!("/api/dateien/{}?leser={}", b64(&[0u8; 32]), b64(&[1u8; 16])),
+            Some(&bob),
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = u
+        .roh(
+            Method::POST,
+            "/api/dateien?erwartet=1",
+            None,
+            Body::from("x"),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn datei_zu_gross_wird_verworfen() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let stuecke = (server::dateien::MAX_DATEI / (1024 * 1024) + 1) as usize;
+    let strom = futures_util::stream::iter(
+        (0..stuecke)
+            .map(|_| Ok::<_, std::io::Error>(axum::body::Bytes::from(vec![7u8; 1024 * 1024]))),
+    );
+    let (s, body) = u
+        .roh(
+            Method::POST,
+            "/api/dateien?erwartet=1",
+            Some(&alice),
+            Body::from_stream(strom),
+        )
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(dateien_auf_platte(&u), 0, "partial upload removed");
+}
