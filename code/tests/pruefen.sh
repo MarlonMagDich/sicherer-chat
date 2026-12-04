@@ -31,6 +31,8 @@ schritt "wasm-pack nodejs" wasm-pack build crates/kern --release --target nodejs
   --out-dir "$knotenpaket" --no-pack
 schritt "kern wasm (node)" node crates/kern/tests/kern_node.mjs "$knotenpaket"
 schritt "npm ci" npm --prefix web ci --no-audit --no-fund
+# The contact tests (web/src/lib/kontakte.server.test.ts) run against the debug server binary.
+schritt "cargo build server" cargo build -p server --locked -q
 schritt "npm test" npm --prefix web test --silent
 schritt "npm run check" npm --prefix web run check --silent
 schritt "npm run build" npm --prefix web run build --silent

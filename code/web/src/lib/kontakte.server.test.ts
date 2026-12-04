@@ -6,13 +6,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { befehleErstellen, type Befehl, type Befehle } from "../kern/befehle";
 import { initSync } from "../kern/pkg/kern.js";
 import { webPlattform } from "../plattform";
 import { Api } from "./api";
 import { ausB64, b64 } from "./bytes";
-import { fingerabdruck } from "./beziehung";
+import { fingerabdruck, QR_GUELTIG_MS } from "./beziehung";
 import { Konto, type KernZugriff } from "./konto";
 import { Tresor } from "./speicher";
 
@@ -171,6 +171,35 @@ describe("Kontakte gegen den lokalen Server", () => {
     expect(hanna.kb.sicherheitsnummer(ida.kb.identitaet()).qr).toEqual(
       ida.kb.sicherheitsnummer(hanna.kb.identitaet()).qr,
     );
+  }, 60_000);
+
+  it("Abgelaufener eigener Code oder QR-Schlüssel: keine automatische Aufnahme, sondern Anfrage", async () => {
+    const [frida, gustav, hanna, dora] = ["frida", "gustav", "hanna", "dora"].map((n) => clients.get(n)!);
+    const code = await gustav.beziehungen.codeErstellen();
+    await frida.beziehungen.codeEinloesen(code);
+    const jetzt = Date.now();
+    const uhr = vi.spyOn(Date, "now").mockReturnValue(jetzt + 24 * 3600_000 + 1000);
+    try {
+      await gustav.eingangAbholen();
+    } finally {
+      uhr.mockRestore();
+    }
+    expect(await gustav.kontakte.zuName("frida")).toBeUndefined();
+    expect((await gustav.beziehungen.anfragen()).map((a) => a.name)).toEqual(["frida"]);
+
+    const geheimnis = await hanna.beziehungen.qrGeheimnis();
+    const fp = await fingerabdruck(hanna.kb.identitaet());
+    // hanna is connected and subscribed, so the push may process the envelope at once: the
+    // clock has to be past the secret's validity before dora sends.
+    const uhr2 = vi.spyOn(Date, "now").mockReturnValue(Date.now() + QR_GUELTIG_MS + 1000);
+    try {
+      await dora.beziehungen.aufbauen("hanna", "qr", { geheimnis, fingerabdruck: fp });
+      await hanna.eingangAbholen();
+    } finally {
+      uhr2.mockRestore();
+    }
+    expect(await hanna.kontakte.zuName("dora")).toBeUndefined();
+    expect((await hanna.beziehungen.anfragen()).map((a) => a.name)).toEqual(["dora"]);
   }, 60_000);
 
   it("Kontakt löschen entfernt Gruppenpostfach, Gruppe und Eintrag", async () => {
