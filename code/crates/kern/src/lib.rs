@@ -5,6 +5,7 @@ pub mod anbieter;
 pub mod fehler;
 pub mod gate;
 pub mod identitaet;
+pub mod schluesselpakete;
 
 pub use anbieter::{Anbieter, SUITE, VERSION};
 pub use fehler::{Ergebnis, Fehler};
