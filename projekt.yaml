@@ -32,7 +32,7 @@ sprache: {}                   # BA-13; missing = Werkstatt default (Werkstatt se
 code: code/                   # only source of the code; servers receive it via deploy
 
 git:
-  remote: "https://github.com/MarlonMagDich/sicherer-chat.git"
+  remote: "MarlonMagDich/sicherer-chat"
   push_nach_bauabschnitt: true
 
 secrets: []                   # names only; values in the vault under kv/werkstatt/sicherer-chat/…
