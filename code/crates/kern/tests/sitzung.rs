@@ -17,7 +17,7 @@ fn export_mit_gruppen() {
     assert_eq!(b.gruppen(), vec![id]);
     assert_eq!(b.benutzername(), "alice");
     assert_eq!(b.identitaet().unwrap(), a.identitaet().unwrap());
-    assert_eq!(a.letzte_zuflucht().unwrap().len() > 1000, true);
+    assert!(a.letzte_zuflucht().unwrap().len() > 1000);
 }
 
 fn hex(b: &[u8]) -> String {
