@@ -8,7 +8,9 @@ import { regelGueltig, type Regel } from "./selbstloeschen";
 import { updateErfolgt, updateFaellig } from "./epochen";
 import { Empfang } from "./empfangen";
 import type { Ausgang } from "../kern/typen";
+import { dateiinfoLesen, dateinameSauber, groessePruefen, verschluesseln, type Dateiinfo } from "./dateien";
 import {
+  DATEI,
   inhaltKodieren,
   MAX_EIGENE_SEQS,
   MAX_TEXT,
@@ -40,6 +42,58 @@ export class Senden extends Empfang {
         angesehen: jetzt,
         zustand: "wird_gesendet",
       };
+      c.nachrichten.push(n);
+      c.aktivitaet = jetzt;
+      await this.sichern(c);
+      return n;
+    });
+    await this.ausgang(gruppe).catch(() => undefined);
+    return n;
+  }
+
+  /**
+   * Sends an image or file (R-07): > 25 MB refused (German message); encrypted here with a
+   * random key, uploaded for every other device in the group (the server counts a download per
+   * device and deletes the blob after the last one or after 4 days), then queued like a text
+   * message carrying key, hash and the optional thumbnail. The sender keeps a local copy.
+   */
+  async dateiSenden(
+    gruppe: string,
+    datei: { name: string; typ: string; inhalt: Uint8Array; vorschau?: string },
+    text = "",
+  ): Promise<Nachricht> {
+    groessePruefen(datei.inhalt.length);
+    const t = text.replace(/\s+$/u, "");
+    if (t.length > MAX_TEXT) throw new Error(`Höchstens ${MAX_TEXT} Zeichen.`);
+    const api = this.u.api;
+    if (!api) throw new Error("kein Server");
+    const g = ausB64(gruppe);
+    const { blob, schluessel, hash } = await verschluesseln(datei.inhalt);
+    const empfaenger = Math.max(1, (await this.u.k.rufen("mitglieder", g)).length - 1);
+    const ref = await api.dateiHochladen(blob, empfaenger);
+    const info: Dateiinfo = {
+      ref,
+      schluessel: b64(schluessel),
+      hash: b64(hash),
+      name: dateinameSauber(datei.name),
+      typ: datei.typ.slice(0, 100) || "application/octet-stream",
+      groesse: datei.inhalt.length,
+    };
+    if (datei.vorschau && dateiinfoLesen({ ...info, vorschau: datei.vorschau })?.vorschau) info.vorschau = datei.vorschau;
+    const n = await this.reihe(async () => {
+      const c = await this.chat(gruppe);
+      const jetzt = this.jetzt();
+      const n: Nachricht = {
+        id: b64(zufall(16)),
+        eigen: true,
+        text: t,
+        zeit: jetzt,
+        empfangen: jetzt,
+        angesehen: jetzt,
+        zustand: "wird_gesendet",
+        datei: info,
+      };
+      await this.u.ablage.schreiben(DATEI(n.id), datei.inhalt);
       c.nachrichten.push(n);
       c.aktivitaet = jetzt;
       await this.sichern(c);
@@ -121,7 +175,10 @@ export class Senden extends Empfang {
 
   /** Encrypts and deposits one queued message; re-encrypts after catching up on commits. */
   private async einwerfen(c: Chat, k: Teilnahme, n: Nachricht): Promise<void> {
-    const a = await this.einwerfenInhalt(c, k, { v: 1, art: "text", id: n.id, zeit: n.zeit, text: n.text });
+    const i: Inhalt = n.datei
+      ? { v: 1, art: "datei", id: n.id, zeit: n.zeit, text: n.text, datei: n.datei }
+      : { v: 1, art: "text", id: n.id, zeit: n.zeit, text: n.text };
+    const a = await this.einwerfenInhalt(c, k, i);
     n.zustand = "gesendet";
     n.seq = a;
     await this.sichern(c);

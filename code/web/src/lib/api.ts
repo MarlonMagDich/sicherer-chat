@@ -131,6 +131,62 @@ export class Api {
     return wert;
   }
 
+  /** Binary request with a session (file blobs); returns the response body as bytes. */
+  private async binaer(methode: string, pfad: string, body?: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+    const einmal = async (): Promise<Uint8Array<ArrayBuffer>> => {
+      const kopf: Record<string, string> = {};
+      if (body) kopf["content-type"] = "application/octet-stream";
+      if (this.sitzung) kopf.authorization = `Bearer ${this.sitzung}`;
+      let r: Response;
+      try {
+        r = await this.f(this.basis + pfad, { method: methode, headers: kopf, body, credentials: "omit", cache: "no-store" });
+      } catch {
+        throw new ApiFehler("netzwerk", 0);
+      }
+      if (!r.ok) {
+        let code = r.status >= 500 ? "intern" : "ungueltig";
+        try {
+          const w = (await r.json()) as Record<string, unknown>;
+          if (typeof w.fehler === "string") code = w.fehler;
+        } catch {
+          /* non-JSON body */
+        }
+        throw new ApiFehler(code, r.status);
+      }
+      try {
+        return new Uint8Array(await r.arrayBuffer());
+      } catch {
+        throw new ApiFehler("netzwerk", 0);
+      }
+    };
+    if (!this.sitzung) await this.anmelden();
+    try {
+      return await einmal();
+    } catch (e) {
+      if (!(e instanceof ApiFehler) || e.code !== "nicht_angemeldet") throw e;
+      await this.anmelden();
+      return einmal();
+    }
+  }
+
+  /** Uploads an encrypted blob for `erwartet` recipient devices; returns its capability. */
+  async dateiHochladen(blob: Uint8Array<ArrayBuffer>, erwartet: number): Promise<string> {
+    const a = await this.binaer("POST", `/api/dateien?erwartet=${erwartet}`, blob);
+    const v = JSON.parse(new TextDecoder().decode(a)) as { datei?: unknown };
+    if (typeof v.datei !== "string") throw new ApiFehler("intern", 500);
+    return v.datei;
+  }
+
+  /** Downloads an encrypted blob (capability + this device's random reader id). */
+  dateiLaden(ref: string, leser: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.binaer("GET", `/api/dateien/${encodeURIComponent(ref)}?leser=${encodeURIComponent(leser)}`);
+  }
+
+  /** Acknowledges a verified download; the server deletes the blob after all recipients. */
+  async dateiQuittieren(ref: string, leser: string): Promise<void> {
+    await this.mitSitzung("POST", `/api/dateien/${encodeURIComponent(ref)}/quittung`, { leser });
+  }
+
   /** Request with a session; on an expired session logs in once more and retries. */
   private async mitSitzung(methode: string, pfad: string, body?: unknown): Promise<unknown> {
     if (!this.sitzung) await this.anmelden();

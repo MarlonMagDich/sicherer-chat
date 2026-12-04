@@ -2,6 +2,7 @@
 import type { Gruppenpostfach, Kontakt } from "./kontakte";
 import type { Gruppeneintrag } from "./gruppenliste";
 import { regelGueltig, type Regel } from "./selbstloeschen";
+import { dateiinfoLesen, type Dateiinfo } from "./dateien";
 import type { OffenerCommit, Updatezaehler } from "./epochen";
 
 /** Delivery state of an own message (R-05: delivery = server ack only, no read receipts). */
@@ -24,6 +25,8 @@ export interface Nachricht {
   seq?: number;
   /** Group chats: sender's username (from the co-signed device credential). */
   absender?: string;
+  /** Attached image or file (`text` is then the optional caption). */
+  datei?: Dateiinfo;
 }
 
 export interface Chat {
@@ -69,6 +72,8 @@ export interface Chatzeile {
 /** Plaintext inside the MLS application message (UTF-8 JSON, padded by the kern). */
 export type Inhalt =
   | { v: 1; art: "text"; id: string; zeit: number; text: string }
+  /** Image or file: key, hash and capability of the encrypted blob, optional caption. */
+  | { v: 1; art: "datei"; id: string; zeit: number; text: string; datei: Dateiinfo }
   /** Per-chat self-destruct rule for both sides; `null` = back to each side's default. */
   | { v: 1; art: "regel"; id: string; zeit: number; regel: Regel | null };
 
@@ -83,6 +88,8 @@ export interface Chatregel {
 export const MAX_TEXT = 4000;
 
 export const CHAT = (gruppe: string) => `chat:${gruppe}`;
+/** Local cache of a decrypted file (Tresor record, encrypted at rest). */
+export const DATEI = (nachricht: string) => `datei:${nachricht}`;
 export const MAX_EIGENE_SEQS = 500;
 
 export function inhaltKodieren(i: Inhalt): Uint8Array {
@@ -102,6 +109,10 @@ export function inhaltLesen(d: Uint8Array): Inhalt | undefined {
   if (o.v !== 1 || typeof o.id !== "string" || o.id.length > 32 || typeof o.zeit !== "number") return undefined;
   if (o.art === "text" && typeof o.text === "string" && o.text.length <= MAX_TEXT) {
     return { v: 1, art: "text", id: o.id, zeit: o.zeit, text: o.text };
+  }
+  if (o.art === "datei" && typeof o.text === "string" && o.text.length <= MAX_TEXT) {
+    const datei = dateiinfoLesen(o.datei);
+    if (datei) return { v: 1, art: "datei", id: o.id, zeit: o.zeit, text: o.text, datei };
   }
   if (o.art === "regel") {
     if (o.regel === null) return { v: 1, art: "regel", id: o.id, zeit: o.zeit, regel: null };

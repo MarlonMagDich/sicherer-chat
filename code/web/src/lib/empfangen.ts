@@ -29,14 +29,24 @@ export interface NachrichtenUmgebung {
   relais: () => Promise<Relais>;
   kontakte: Kontakte;
   gruppen: Gruppen;
-  ablage: JsonAblage & { entfernen(name: string): Promise<void> };
+  ablage: JsonAblage & {
+    entfernen(name: string): Promise<void>;
+    /** Binary records (decrypted file cache). */
+    schreiben(name: string, daten: Uint8Array): Promise<void>;
+    lesen(name: string): Promise<Uint8Array | undefined>;
+  };
   /** Saves the crypto state. */
   speichern: () => Promise<void>;
   jetzt?: () => number;
   /** Self-destruct default from the settings. */
   standardRegel?: () => Regel;
-  /** Key directory (groups: key packages of new members). */
-  api?: { geraeteAbrufen(name: string): Promise<FremdesGeraet[]> };
+  /** Key directory (groups: key packages of new members) and blob store (files). */
+  api?: {
+    geraeteAbrufen(name: string): Promise<FremdesGeraet[]>;
+    dateiHochladen(blob: Uint8Array<ArrayBuffer>, erwartet: number): Promise<string>;
+    dateiLaden(ref: string, leser: string): Promise<Uint8Array<ArrayBuffer>>;
+    dateiQuittieren(ref: string, leser: string): Promise<void>;
+  };
   /** Own username (groups: own other devices). */
   eigenerName?: () => string;
 }
@@ -197,6 +207,7 @@ export class Empfang {
     const jetzt = this.jetzt();
     const n: Nachricht = { id: i.id, eigen, text: i.text, zeit: i.zeit, empfangen: jetzt };
     if (absender !== undefined) n.absender = absender;
+    if (i.art === "datei") n.datei = i.datei;
     if (eigen) {
       n.zustand = "gesendet";
       n.angesehen = jetzt;
