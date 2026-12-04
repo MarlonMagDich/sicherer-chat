@@ -5,9 +5,9 @@ import { get, writable, type Readable } from "svelte/store";
 import type { Konto } from "./konto";
 import { Inaktivitaet } from "./sperre";
 
-export type Ansicht = "laden" | "start" | "registrieren" | "gesperrt" | "uebersicht" | "einstellungen";
+export type Ansicht = "laden" | "start" | "registrieren" | "gesperrt" | "uebersicht" | "kontakte" | "einstellungen";
 
-export const ENTSPERRT: readonly Ansicht[] = ["uebersicht", "einstellungen"];
+export const ENTSPERRT: readonly Ansicht[] = ["uebersicht", "kontakte", "einstellungen"];
 
 export interface AppZustand {
   ansicht: Readable<Ansicht>;
@@ -16,7 +16,7 @@ export interface AppZustand {
   /** Invite code from a `#einladung=…` link, for the registration form. */
   einladung: Readable<string>;
   starten(hash?: string): Promise<void>;
-  zeigen(a: "start" | "registrieren" | "uebersicht" | "einstellungen"): void;
+  zeigen(a: "start" | "registrieren" | "uebersicht" | "kontakte" | "einstellungen"): void;
   entsperrt(): void;
   sperren(): void;
   sperrzeit(minuten: number): void;

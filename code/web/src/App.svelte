@@ -1,6 +1,7 @@
 <script lang="ts">
   import Einstellungen from "./ansichten/Einstellungen.svelte";
   import Entsperren from "./ansichten/Entsperren.svelte";
+  import Kontakte from "./ansichten/Kontakte.svelte";
   import Registrieren from "./ansichten/Registrieren.svelte";
   import { kernSelbsttest } from "./kern";
   import { Api } from "./lib/api";
@@ -61,6 +62,8 @@
       <nav class="navigation" aria-label="Hauptmenü">
         <button class="nav" type="button" aria-current={$ansicht === "uebersicht" ? "page" : undefined}
           onclick={() => app.zeigen("uebersicht")}>Chats</button>
+        <button class="nav" type="button" aria-current={$ansicht === "kontakte" ? "page" : undefined}
+          onclick={() => app.zeigen("kontakte")}>Kontakte</button>
         <button class="nav" type="button" aria-current={$ansicht === "einstellungen" ? "page" : undefined}
           onclick={() => app.zeigen("einstellungen")}>Einstellungen</button>
         <button class="knopf zweit klein" type="button" onclick={app.sperren}>Sperren</button>
@@ -86,6 +89,10 @@
       <h3>Noch keine Chats</h3>
       <p>Kontakte hinzufügen und schreiben kommt mit dem nächsten Ausbauschritt. Unter „Einstellungen“ kannst du schon jetzt jemanden einladen.</p>
     </div>
+  </main>
+{:else if $ansicht === "kontakte"}
+  <main class="inhalt">
+    <Kontakte {konto} />
   </main>
 {:else if $ansicht === "einstellungen"}
   <main class="inhalt">

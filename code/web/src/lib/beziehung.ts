@@ -110,6 +110,34 @@ export async function fingerabdruck(identitaet: Uint8Array): Promise<Uint8Array>
   return (await sha256(identitaet)).slice(0, 16);
 }
 
+/** Content of the in-person QR: username, identity fingerprint and one-time secret. */
+export interface QrKontakt {
+  name: string;
+  fingerabdruck: Uint8Array;
+  geheimnis: Uint8Array;
+}
+
+const QR_PRAEFIX = "sicherer-chat:kontakt:1:";
+
+export function qrKodieren(q: QrKontakt): string {
+  return `${QR_PRAEFIX}${q.name}:${b64(q.fingerabdruck)}:${b64(q.geheimnis)}`;
+}
+
+/** Parses a scanned QR; undefined if it is not a contact QR of this app. */
+export function qrLesen(text: string): QrKontakt | undefined {
+  if (!text.startsWith(QR_PRAEFIX)) return undefined;
+  const teile = text.slice(QR_PRAEFIX.length).split(":");
+  if (teile.length !== 3) return undefined;
+  const [name, fp, geheimnis] = teile as [string, string, string];
+  if (!/^[a-z0-9_.]{3,32}$/.test(name) || !/^[\w-]+$/.test(fp + geheimnis)) return undefined;
+  try {
+    const q = { name, fingerabdruck: ausB64(fp), geheimnis: ausB64(geheimnis) };
+    return q.fingerabdruck.length === 16 && q.geheimnis.length === 16 ? q : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function gleich(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }

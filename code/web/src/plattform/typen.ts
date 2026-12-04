@@ -51,11 +51,16 @@ export interface Push {
   abbestellen(): Promise<void>;
 }
 
-/** QR scanning. */
+/** QR scanning (BarcodeDetector where available, bundled decoder otherwise). */
 export interface Kamera {
+  /** Whether a camera can be opened (QR from an image works everywhere). */
   verfuegbar(): boolean;
-  /** Reads one QR code from a video element; null if none was recognised. */
+  /** Starts the rear camera into `video`; returns a function that stops it. */
+  oeffnen(video: HTMLVideoElement): Promise<() => void>;
+  /** Reads one QR code from the current video frame; null if none was recognised. */
   qrLesen(quelle: HTMLVideoElement): Promise<string | null>;
+  /** Reads one QR code from an image file (photo, screenshot); null if none was recognised. */
+  qrAusBild(bild: Blob): Promise<string | null>;
 }
 
 export interface Plattform {
