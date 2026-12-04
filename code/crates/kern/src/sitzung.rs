@@ -4,6 +4,9 @@
 
 use std::collections::BTreeMap;
 
+use openmls::prelude::{HashType, OpenMlsCrypto as _, OpenMlsProvider as _};
+use openmls_traits::signatures::Signer as _;
+
 use tls_codec::{
     DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
 };
@@ -18,6 +21,9 @@ use crate::postfach;
 use crate::schluesselpakete;
 use crate::sicherheitsnummer::{self, Sicherheitsnummer};
 use crate::umschlag::{self, Art, Postfachausweis, Postfachschluessel};
+
+/// ML-DSA context string of server proofs (server `konto::MLDSA_KONTEXT`).
+pub const SERVER_KONTEXT: &[u8] = b"sicherer-chat/server/v1";
 
 #[derive(TlsSerialize, TlsDeserializeBytes, TlsSize)]
 struct Abbild {
@@ -263,6 +269,62 @@ impl Sitzung {
 
     pub fn oeffnen(&self, bytes: &[u8]) -> Ergebnis<(Art, Vec<u8>)> {
         umschlag::oeffnen(&self.anbieter, &self.postfach, bytes)
+    }
+
+    /// Keys the server checks for this device: device Ed25519 (MLS leaf key) and account
+    /// ML-DSA-65 (server `konto.rs`).
+    pub fn serverschluessel(&self) -> (Vec<u8>, Vec<u8>) {
+        (
+            self.geraet
+                .nachweis()
+                .inhalt
+                .geraet_ed25519
+                .as_slice()
+                .to_vec(),
+            self.konto.identitaet().mldsa65.as_slice().to_vec(),
+        )
+    }
+
+    /// Hybrid signature over a server message: Ed25519 by the device key, ML-DSA-65 by the
+    /// account key with context [`SERVER_KONTEXT`]. Only the two fixed, domain-separated
+    /// message forms below are signed, so the leaf key is no general-purpose oracle.
+    fn server_signieren(&self, nachricht: &[u8]) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
+        let ed = self
+            .geraet
+            .sign(nachricht)
+            .map_err(|_| Fehler::Regel("ed25519 sign"))?;
+        Ok((ed, self.konto.mldsa_signieren(SERVER_KONTEXT, nachricht)?))
+    }
+
+    /// Registration proof: `"sicherer-chat/konto/v1\0" ‖ challenge ‖ inbox ‖
+    /// SHA-256(credential) ‖ name`.
+    pub fn registrierung_signieren(
+        &self,
+        herausforderung: &[u8; 32],
+        postfach: &[u8; 32],
+        credential: &[u8],
+    ) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
+        let h = self
+            .anbieter
+            .crypto()
+            .hash(HashType::Sha2_256, credential)
+            .map_err(|_| Fehler::Regel("sha-256"))?;
+        let n = [
+            b"sicherer-chat/konto/v1\0".as_slice(),
+            herausforderung,
+            postfach,
+            &h,
+            self.benutzername().as_bytes(),
+        ]
+        .concat();
+        self.server_signieren(&n)
+    }
+
+    /// Login proof: `"sicherer-chat/anmeldung/v1\0" ‖ challenge`.
+    pub fn anmeldung_signieren(&self, herausforderung: &[u8; 32]) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
+        self.server_signieren(
+            &[b"sicherer-chat/anmeldung/v1\0".as_slice(), herausforderung].concat(),
+        )
     }
 
     /// Safety number with the account `fremd` (TLS identity).

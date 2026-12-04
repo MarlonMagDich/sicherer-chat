@@ -5,6 +5,7 @@ import type {
   Ausgang,
   Empfang,
   Geoeffnet,
+  Hybrid,
   Mitglied,
   PostfachDaten,
   Sicherheitsnummer,
@@ -38,6 +39,11 @@ export const befehle = {
   geraetId: (): Uint8Array => k().geraetId(),
   identitaet: (): Uint8Array => k().identitaet(),
   postfachausweis: (): Uint8Array => k().postfachausweis(),
+  serverschluessel: (): Hybrid => k().serverschluessel() as Hybrid,
+  registrierungSignieren: (herausforderung: Uint8Array, postfach: Uint8Array, credential: Uint8Array): Hybrid =>
+    k().registrierungSignieren(herausforderung, postfach, credential) as Hybrid,
+  anmeldungSignieren: (herausforderung: Uint8Array): Hybrid =>
+    k().anmeldungSignieren(herausforderung) as Hybrid,
   schluesselpakete: (anzahl: number): Uint8Array[] => k().schluesselpakete(anzahl) as Uint8Array[],
   letzteZuflucht: (): Uint8Array => k().letzteZuflucht(),
   gruppen: (): Uint8Array[] => k().gruppen() as Uint8Array[],

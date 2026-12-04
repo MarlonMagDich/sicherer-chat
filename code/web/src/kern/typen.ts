@@ -39,3 +39,9 @@ export interface Sicherheitsnummer {
   bloecke: string[];
   qr: Uint8Array;
 }
+
+/** Hybrid proof for the server: device Ed25519 + account ML-DSA-65 (keys or signatures). */
+export interface Hybrid {
+  ed25519: Uint8Array;
+  mldsa: Uint8Array;
+}

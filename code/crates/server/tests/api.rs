@@ -1099,3 +1099,138 @@ async fn cf_connecting_ip_nur_von_cloudflared() {
         assert!(!bytes.windows(ip.len()).any(|w| w == ip.as_bytes()), "{ip}");
     }
 }
+
+// ---------------------------------------------------------------- BA-05: client support
+
+#[tokio::test]
+async fn name_pruefen_nur_mit_einladung() {
+    let u = Umgebung::neu();
+    u.konto("alice").await;
+    let pruefen = |name: &'static str, einladung: Option<String>| {
+        let u = &u;
+        async move {
+            u.json(
+                Method::POST,
+                "/api/name",
+                None,
+                Some(json!({ "name": name, "einladung": einladung })),
+            )
+            .await
+        }
+    };
+    let (s, v) = pruefen("alice", None).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("einladung_ungueltig"))
+    );
+    let e = u.einladung();
+    let (s, v) = pruefen("alice", Some(e.clone())).await;
+    assert_eq!((s, v["frei"].as_bool()), (StatusCode::OK, Some(false)));
+    let (_, v) = pruefen("bob", Some(e.clone())).await;
+    assert_eq!(v["frei"].as_bool(), Some(true));
+    let (s, _) = pruefen("B!", Some(e.clone())).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    // Checking does not consume the invite.
+    let (s, v, _) = u.registrieren("bob", Some(&e)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+#[tokio::test]
+async fn konto_loeschen_entfernt_alles() {
+    let u = Umgebung::neu();
+    let (sitzung, g) = u.konto("alice").await;
+    let (s, _) = u
+        .json(Method::POST, "/api/einladungen", Some(&sitzung), None)
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _) = u
+        .json(Method::DELETE, "/api/konto", Some(&sitzung), None)
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = u
+        .json(Method::GET, "/api/einladungen", Some(&sitzung), None)
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _) = anmelden(&u, &g).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for t in [
+        "konten",
+        "geraete",
+        "sitzungen",
+        "einladungen",
+        "geraete_postfaecher",
+        "anfrage_postfaecher",
+    ] {
+        let n: i64 =
+            u.z.db()
+                .query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))
+                .unwrap();
+        assert_eq!(n, 0, "{t}");
+    }
+    // The name is free again.
+    let e = u.einladung();
+    let (s, v, _) = u.registrieren("alice", Some(&e)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+#[tokio::test]
+async fn kern_nachweise_werden_akzeptiert() {
+    let u = Umgebung::neu();
+    let k = kern::sitzung::Sitzung::neu("carla").unwrap();
+    let (ed, ml) = k.serverschluessel();
+    let credential = k.postfachausweis().unwrap();
+    let postfach = hash(&zufall::<32>());
+    let h = u.herausforderung().await;
+    let (sig_ed, sig_ml) = k
+        .registrierung_signieren(&h, &postfach, &credential)
+        .unwrap();
+    let e = u.einladung();
+    let (s, v) = u
+        .json(
+            Method::POST,
+            "/api/konto",
+            None,
+            Some(json!({
+                "name": "carla", "einladung": e, "herausforderung": b64(&h),
+                "geraet": {
+                    "ed25519": b64(&ed), "mldsa": b64(&ml), "credential": b64(&credential),
+                    "postfach": b64(&postfach),
+                    "signatur_ed25519": b64(&sig_ed), "signatur_mldsa": b64(&sig_ml),
+                }
+            })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let h = u.herausforderung().await;
+    let (sig_ed, sig_ml) = k.anmeldung_signieren(&h).unwrap();
+    let anfrage = |sig_ml: Vec<u8>| {
+        json!({
+            "ed25519": b64(&ed), "herausforderung": b64(&h),
+            "signatur_ed25519": b64(&sig_ed), "signatur_mldsa": b64(&sig_ml),
+        })
+    };
+    let mut kaputt = sig_ml.clone();
+    kaputt[0] ^= 1;
+    let (s, _) = u
+        .json(Method::POST, "/api/anmeldung", None, Some(anfrage(kaputt)))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let h2 = u.herausforderung().await;
+    let (sig_ed2, sig_ml2) = k.anmeldung_signieren(&h2).unwrap();
+    let (s, v) = u
+        .json(
+            Method::POST,
+            "/api/anmeldung",
+            None,
+            Some(json!({
+                "ed25519": b64(&ed), "herausforderung": b64(&h2),
+                "signatur_ed25519": b64(&sig_ed2), "signatur_mldsa": b64(&sig_ml2),
+            })),
+        )
+        .await;
+    assert_eq!(
+        (s, v["name"].as_str()),
+        (StatusCode::OK, Some("carla")),
+        "{v}"
+    );
+}

@@ -40,6 +40,12 @@ fn ausgang(a: Ausgang) -> JsValue {
     ])
 }
 
+fn fest(daten: &[u8]) -> Result<&[u8; 32], JsError> {
+    daten
+        .try_into()
+        .map_err(|_| JsError::new("expected 32 bytes"))
+}
+
 fn liste(v: &[Vec<u8>]) -> Array {
     v.iter().map(|x| b(x)).collect()
 }
@@ -86,6 +92,37 @@ impl Kern {
 
     pub fn postfachausweis(&self) -> Result<Uint8Array, JsError> {
         Ok(Uint8Array::from(&self.s.postfachausweis().map_err(f)?[..]))
+    }
+
+    /// `{ ed25519, mldsa }`: the public keys the server checks for this device.
+    pub fn serverschluessel(&self) -> JsValue {
+        let (ed, ml) = self.s.serverschluessel();
+        obj(&[("ed25519", b(&ed)), ("mldsa", b(&ml))])
+    }
+
+    /// `{ ed25519, mldsa }` signatures over the server registration message.
+    #[wasm_bindgen(js_name = registrierungSignieren)]
+    pub fn registrierung_signieren(
+        &self,
+        herausforderung: &[u8],
+        postfach: &[u8],
+        credential: &[u8],
+    ) -> Result<JsValue, JsError> {
+        let (ed, ml) = self
+            .s
+            .registrierung_signieren(fest(herausforderung)?, fest(postfach)?, credential)
+            .map_err(f)?;
+        Ok(obj(&[("ed25519", b(&ed)), ("mldsa", b(&ml))]))
+    }
+
+    /// `{ ed25519, mldsa }` signatures over the server login message.
+    #[wasm_bindgen(js_name = anmeldungSignieren)]
+    pub fn anmeldung_signieren(&self, herausforderung: &[u8]) -> Result<JsValue, JsError> {
+        let (ed, ml) = self
+            .s
+            .anmeldung_signieren(fest(herausforderung)?)
+            .map_err(f)?;
+        Ok(obj(&[("ed25519", b(&ed)), ("mldsa", b(&ml))]))
     }
 
     pub fn schluesselpakete(&self, anzahl: u32) -> Result<Array, JsError> {

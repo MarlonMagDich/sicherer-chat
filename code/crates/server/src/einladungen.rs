@@ -206,6 +206,18 @@ pub fn einladung_einloesen(conn: &Connection, text: &str, jetzt: u64) -> Result<
     }
 }
 
+/// Whether `text` is an open registration invite (not consumed).
+pub fn einladung_gueltig(conn: &Connection, text: &str, jetzt: u64) -> Result<bool, Fehler> {
+    let Some(h) = pruefen(text, jetzt) else {
+        return Ok(false);
+    };
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM einladungen WHERE hash = ?1 AND ablauf_tag >= ?2)",
+        params![h, db::tag(jetzt)],
+        |r| r.get(0),
+    )?)
+}
+
 /// Stores a registration invite (`konto` None = operator) and returns its text.
 pub fn einladung_anlegen(
     conn: &Connection,

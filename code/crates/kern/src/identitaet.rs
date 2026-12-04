@@ -139,16 +139,22 @@ impl Konto {
         let ed = k
             .sign(SignatureScheme::ED25519, &daten, &self.ed_privat)
             .map_err(krypto("ed25519 sign"))?;
+        Ok((ed, self.mldsa_signieren(kontext, &daten)?))
+    }
+
+    /// ML-DSA-65 signature over `daten` with `kontext` as context string (not prefixed).
+    pub fn mldsa_signieren(&self, kontext: &[u8], daten: &[u8]) -> Ergebnis<Vec<u8>> {
+        let k = krypto_neu()?;
         let mut paar = mldsa::generate_key_pair(*self.mldsa_saat);
         let ml = mldsa::sign(
             &paar.signing_key,
-            &daten,
+            daten,
             kontext,
             k.random_array().map_err(krypto("rand"))?,
         );
         zeroize::Zeroize::zeroize(paar.signing_key.as_ref_mut());
         let ml = ml.map_err(krypto("ml-dsa sign"))?;
-        Ok((ed, ml.as_slice().to_vec()))
+        Ok(ml.as_slice().to_vec())
     }
 
     /// Serialised account incl. secrets, for the encrypted local store.

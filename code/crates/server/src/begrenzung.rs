@@ -17,6 +17,8 @@ pub mod grenze {
     pub const HERAUSFORDERUNG: (u32, u64) = (120, 3600);
     pub const REGISTRIERUNG: (u32, u64) = (10, 3600);
     pub const ANMELDUNG: (u32, u64) = (60, 3600);
+    /// Username availability checks (need a valid invite in invite mode).
+    pub const NAMENSPRUEFUNG: (u32, u64) = (60, 3600);
     /// Key-package lookups per session token.
     pub const SCHLUESSELPAKETE: (u32, u64) = (60, 3600);
     pub const KONTAKTCODE: (u32, u64) = (20, 3600);

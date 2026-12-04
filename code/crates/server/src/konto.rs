@@ -6,6 +6,10 @@
 //!   both identity keys by signing the challenge with Ed25519 *and* ML-DSA-65 (hybrid).
 //! - `POST /api/anmeldung` device login: challenge signed with both device keys → session.
 //! - `POST /api/abmeldung` ends the session.
+//! - `POST /api/name` username availability for the registration form; in invite mode only
+//!   with a valid (not consumed) invite, so names cannot be probed without one.
+//! - `DELETE /api/konto` deletes the session's account with all devices, sessions, key
+//!   packages, invites and mailboxes (cascade).
 //!
 //! Signed messages (ML-DSA context `sicherer-chat/server/v1`):
 //! - registration: `"sicherer-chat/konto/v1\0" ‖ challenge ‖ inbox ‖ SHA-256(credential) ‖ name`
@@ -38,7 +42,8 @@ pub const MAX_CREDENTIAL: usize = 16 * 1024;
 pub fn routen() -> Router<Zustand> {
     Router::new()
         .route("/api/herausforderung", post(herausforderung))
-        .route("/api/konto", post(registrieren))
+        .route("/api/konto", post(registrieren).delete(loeschen))
+        .route("/api/name", post(name_frei))
         .route("/api/anmeldung", post(anmelden))
         .route("/api/abmeldung", post(abmelden))
 }
@@ -247,6 +252,44 @@ fn sitzung_anlegen(
         params![hash(token), geraet, heute + SITZUNG_TAGE],
     )?;
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct Namensanfrage {
+    name: String,
+    einladung: Option<String>,
+}
+
+async fn name_frei(
+    State(z): State<Zustand>,
+    ip: ClientIp,
+    Eingabe(a): Eingabe<Namensanfrage>,
+) -> Result<Json<Value>, Fehler> {
+    let jetzt = z.jetzt();
+    z.begrenzer
+        .zaehlen(ip.schluessel("name"), grenze::NAMENSPRUEFUNG, jetzt)?;
+    let modus = registrierung(&z)?;
+    let conn = z.db();
+    if modus == Registrierung::Einladung
+        && !einladungen::einladung_gueltig(
+            &conn,
+            a.einladung.as_deref().unwrap_or_default(),
+            jetzt,
+        )?
+    {
+        return Err(Fehler::Abgelehnt("einladung_ungueltig"));
+    }
+    if !name_gueltig(&a.name) {
+        return Err(Fehler::Ungueltig("name"));
+    }
+    let frei = einladungen::konto_zu_name(&conn, &a.name)?.is_none();
+    Ok(Json(json!({ "frei": frei })))
+}
+
+async fn loeschen(State(z): State<Zustand>, s: Sitzung) -> Result<StatusCode, Fehler> {
+    z.db()
+        .execute("DELETE FROM konten WHERE id = ?1", [s.konto])?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
