@@ -1,13 +1,28 @@
 //! Registration invites and contact invite codes.
 //!
+//! - `POST /api/einladungen` creates a one-time registration invite (7 days); each account may
+//!   hold `CHAT_EINLADUNGEN_PRO_KONTO` open invites at a time. `GET` shows the count.
+//! - `POST /api/kontaktcodes` creates a contact invite code valid 24 hours (single use).
+//! - `POST /api/kontaktcodes/einloesen` turns a code into the inviter's username, after which
+//!   the client fetches key packages and deposits a contact request into the inviter's
+//!   contact-request mailbox (`anfrage_postfaecher`, one per account, see `relais.rs`).
+//!
 //! Code format: 15 bytes = expiry hour (u32, big endian, hours since the unix epoch) + 11
 //! random bytes, written as 24 Crockford base32 characters in groups of four. The database keeps
 //! only SHA-256 of the 15 bytes and the expiry *day*; the exact expiry hour travels inside the
 //! code (bound by the hash), so validity is precise without exact timestamps in the database.
 
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::post;
+use axum::{Json, Router};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
 
-use crate::{Fehler, db, hash, zufall};
+use crate::begrenzung::grenze;
+use crate::konto::Sitzung;
+use crate::{Eingabe, Fehler, Zustand, db, hash, zufall};
 
 const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 const LAENGE: usize = 15;
@@ -16,6 +31,98 @@ const LAENGE: usize = 15;
 pub const EINLADUNG_STUNDEN: u64 = 7 * 24;
 /// Contact invite codes are valid 24 hours (R-03).
 pub const KONTAKTCODE_STUNDEN: u64 = 24;
+
+/// Max open contact codes per account.
+pub const MAX_KONTAKTCODES: i64 = 20;
+
+pub fn routen() -> Router<Zustand> {
+    Router::new()
+        .route(
+            "/api/einladungen",
+            post(einladung_erstellen).get(einladungen_zaehlen),
+        )
+        .route("/api/kontaktcodes", post(kontaktcode_erstellen))
+        .route("/api/kontaktcodes/einloesen", post(kontaktcode_einloesen))
+}
+
+fn offene_einladungen(conn: &Connection, konto: i64, heute: i64) -> Result<i64, Fehler> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM einladungen WHERE konto = ?1 AND ablauf_tag >= ?2",
+        params![konto, heute],
+        |r| r.get(0),
+    )?)
+}
+
+async fn einladungen_zaehlen(State(z): State<Zustand>, s: Sitzung) -> Result<Json<Value>, Fehler> {
+    let offen = offene_einladungen(&z.db(), s.konto, z.heute())?;
+    Ok(Json(
+        json!({ "offen": offen, "max": z.konfig.einladungen_pro_konto }),
+    ))
+}
+
+async fn einladung_erstellen(
+    State(z): State<Zustand>,
+    s: Sitzung,
+) -> Result<(StatusCode, Json<Value>), Fehler> {
+    let conn = z.db();
+    let offen = offene_einladungen(&conn, s.konto, z.heute())?;
+    if offen >= z.konfig.einladungen_pro_konto as i64 {
+        return Err(Fehler::Grenze("einladungen_aufgebraucht"));
+    }
+    let code = einladung_anlegen(&conn, Some(s.konto), z.jetzt())?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "code": code, "offen": offen + 1, "max": z.konfig.einladungen_pro_konto })),
+    ))
+}
+
+async fn kontaktcode_erstellen(
+    State(z): State<Zustand>,
+    s: Sitzung,
+) -> Result<(StatusCode, Json<Value>), Fehler> {
+    let conn = z.db();
+    let offen: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM kontaktcodes WHERE konto = ?1 AND ablauf_tag >= ?2",
+        params![s.konto, z.heute()],
+        |r| r.get(0),
+    )?;
+    if offen >= MAX_KONTAKTCODES {
+        return Err(Fehler::Grenze("kontaktcodes_aufgebraucht"));
+    }
+    let c = erzeugen(z.jetzt(), KONTAKTCODE_STUNDEN);
+    conn.execute(
+        "INSERT INTO kontaktcodes (hash, konto, ablauf_tag) VALUES (?1, ?2, ?3)",
+        params![c.hash, s.konto, c.ablauf_tag],
+    )?;
+    Ok((StatusCode::CREATED, Json(json!({ "code": c.text }))))
+}
+
+#[derive(Deserialize)]
+struct Einloesen {
+    code: String,
+}
+
+async fn kontaktcode_einloesen(
+    State(z): State<Zustand>,
+    s: Sitzung,
+    Eingabe(a): Eingabe<Einloesen>,
+) -> Result<Json<Value>, Fehler> {
+    let jetzt = z.jetzt();
+    z.begrenzer
+        .zaehlen(s.schluessel("kontaktcode"), grenze::KONTAKTCODE, jetzt)?;
+    let ungueltig = || Fehler::Abgelehnt("code_ungueltig");
+    let h = pruefen(&a.code, jetzt).ok_or_else(ungueltig)?;
+    let name: Option<String> = z
+        .db()
+        .query_row(
+            "DELETE FROM kontaktcodes WHERE hash = ?1 AND ablauf_tag >= ?2
+             RETURNING (SELECT name FROM konten WHERE id = konto)",
+            params![h, db::tag(jetzt)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(Json(json!({ "name": name.ok_or_else(ungueltig)? })))
+}
 
 /// A fresh code: its text form and the database values (hash, expiry day).
 pub struct NeuerCode {
@@ -88,6 +195,7 @@ fn dekodieren(text: &str) -> Option<[u8; LAENGE]> {
 pub fn einladung_einloesen(conn: &Connection, text: &str, jetzt: u64) -> Result<(), Fehler> {
     let abgelehnt = Fehler::Abgelehnt("einladung_ungueltig");
     let h = pruefen(text, jetzt).ok_or(Fehler::Abgelehnt("einladung_ungueltig"))?;
+    // Operator invites (konto NULL) and invites of existing accounts are equal.
     let geloescht = conn.execute(
         "DELETE FROM einladungen WHERE hash = ?1 AND ablauf_tag >= ?2",
         params![h, db::tag(jetzt)],

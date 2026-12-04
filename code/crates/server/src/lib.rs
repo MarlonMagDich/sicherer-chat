@@ -237,6 +237,7 @@ pub fn app(zustand: Zustand, web: &Path) -> Router {
     let api = Router::new()
         .route("/api/gesundheit", get(gesundheit))
         .merge(konto::routen())
+        .merge(einladungen::routen())
         .merge(verzeichnis::routen())
         .with_state(zustand);
     statisch::mit_kopfzeilen(api.merge(statisch::router(web)))

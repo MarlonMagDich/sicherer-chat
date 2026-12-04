@@ -495,3 +495,81 @@ async fn verzeichnis_ratenbegrenzung_pro_sitzung() {
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+// ---------------------------------------------------------------- invites and contact codes
+
+#[tokio::test]
+async fn einladungen_pro_konto_begrenzt() {
+    let u = Umgebung::mit(|k| k.einladungen_pro_konto = 2);
+    let (alice, _) = u.konto("alice").await;
+    let mut codes = Vec::new();
+    for i in 1..=2 {
+        let (s, v) = u
+            .json(Method::POST, "/api/einladungen", Some(&alice), None)
+            .await;
+        assert_eq!(
+            (s, v["offen"].as_i64()),
+            (StatusCode::CREATED, Some(i)),
+            "{v}"
+        );
+        codes.push(v["code"].as_str().unwrap().to_string());
+    }
+    let (s, v) = u
+        .json(Method::POST, "/api/einladungen", Some(&alice), None)
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::CONFLICT, Some("einladungen_aufgebraucht"))
+    );
+    // A used invite frees a slot.
+    let (s, _, _) = u.registrieren("bob", Some(&codes[0])).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (_, v) = u
+        .json(Method::GET, "/api/einladungen", Some(&alice), None)
+        .await;
+    assert_eq!(v, json!({ "offen": 1, "max": 2 }));
+}
+
+#[tokio::test]
+async fn kontaktcode_24_stunden_einmalig() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (bob, _) = u.konto("bob").await;
+    let neu = || async {
+        let (s, v) = u
+            .json(Method::POST, "/api/kontaktcodes", Some(&alice), None)
+            .await;
+        assert_eq!(s, StatusCode::CREATED);
+        v["code"].as_str().unwrap().to_string()
+    };
+    let einloesen = |code: String| {
+        let u = &u;
+        let bob = bob.clone();
+        async move {
+            u.json(
+                Method::POST,
+                "/api/kontaktcodes/einloesen",
+                Some(&bob),
+                Some(json!({ "code": code })),
+            )
+            .await
+        }
+    };
+    let code = neu().await;
+    let (s, v) = einloesen(code.clone()).await;
+    assert_eq!((s, v), (StatusCode::OK, json!({ "name": "alice" })));
+    let (s, v) = einloesen(code).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("code_ungueltig"))
+    );
+
+    let code = neu().await;
+    u.uhr.vorstellen(23 * 3600);
+    let spaeter = neu().await;
+    u.uhr.vorstellen(3600);
+    let (_, v) = einloesen(code).await;
+    assert_eq!(v["fehler"], "code_ungueltig", "expired after 24 h");
+    let (s, _) = einloesen(spaeter).await;
+    assert_eq!(s, StatusCode::OK);
+}
