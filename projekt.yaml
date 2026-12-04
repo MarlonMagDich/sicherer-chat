@@ -4,44 +4,46 @@ id: "sicherer-chat"
 name: "Sicherer Chat"
 kurz: "Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de"
 erstellt: "2026-12-04"
-status: aktiv                 # aktiv | pausiert | archiviert
+status: aktiv # aktiv | pausiert | archiviert
 
-modelle:                      # full identifier; changeable per project
-  planung:     {modell: claude-opus-5-5,   effort: high}
-  ausfuehrung: {modell: claude-opus-5-5,   effort: medium}
-  pruefung:    {modell: claude-sonnet-5-5, effort: medium}   # deliberately a different model than the execution
-  helfer:      {modell: claude-haiku-5-5}                    # Subagents
-autonomie: voll               # voll (without follow-up questions, D-11) | auto | standard
+modelle:
+  # full identifier; changeable per project
+  planung: { modell: claude-opus-5-5, effort: high }
+  ausfuehrung: { modell: claude-opus-5-5, effort: medium }
+  pruefung: { modell: claude-sonnet-5-5, effort: medium } # deliberately a different model than the execution
+  helfer: { modell: claude-haiku-5-5 } # Subagents
+autonomie: voll # voll (without follow-up questions, D-11) | auto | standard
 fork_subagents: true
 
 qualitaet:
-  profil: standard            # aus | standard | streng
-  befehle: ["bash tests/pruefen.sh"]   # run in the code/ folder
+  profil: standard # aus | standard | streng
+  befehle: [ "bash tests/pruefen.sh" ] # run in the code/ folder
   max_reparaturen: 3
 
 ablauf:
   auto_weiter: false
   parallel_worktrees: false
-  max_parallel: 1
+  max_parallel: 2
   # modell_wahl: auto        # BA-20; fest | auto; missing = Werkstatt default (off = fest)
 
-sprache: {}                   # BA-13; missing = Werkstatt default (Werkstatt settings)
+sprache: {} # BA-13; missing = Werkstatt default (Werkstatt settings)
 #  arbeit: en                 # en | de – how Claude works and documents
 #  produkt: de                # what users of the product see (de, en, fr, …)
 
-code: code/                   # only source of the code; servers receive it via deploy
+code: code/ # only source of the code; servers receive it via deploy
 
 git:
   remote: "MarlonMagDich/sicherer-chat"
   push_nach_bauabschnitt: true
 
-secrets: []                   # names only; values in the vault under kv/werkstatt/sicherer-chat/…
+secrets: [] # names only; values in the vault under kv/werkstatt/sicherer-chat/…
 #  - datenbank
 # BA-14: access to FOREIGN entries (other projects, gemeinsam/…) is NOT granted here, but in the
 # approval table of the steering service (web page „Zugänge“ / project settings). An older list
 # here was transferred into that table once (durch: projekt.yaml); later additions have no effect.
 
-ziele: []                     # target systems, e.g.:
+ziele: [] # target systems, e.g.:
+
 #  - name: produktiv
 #    host: 10.0.0.12
 #    ssh_user: deploy
