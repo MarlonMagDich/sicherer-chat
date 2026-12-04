@@ -573,3 +573,341 @@ async fn kontaktcode_24_stunden_einmalig() {
     let (s, _) = einloesen(spaeter).await;
     assert_eq!(s, StatusCode::OK);
 }
+
+// ---------------------------------------------------------------- relay (WebSocket)
+
+use futures_util::{SinkExt, StreamExt};
+use tokio_tungstenite::tungstenite::Message;
+
+type Strom =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+impl Umgebung {
+    /// Serves the app on a real socket (needed for WebSocket).
+    async fn starten(&self) -> std::net::SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = listener.local_addr().unwrap();
+        let app = self
+            .app
+            .clone()
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        adresse
+    }
+}
+
+struct Ws {
+    strom: Strom,
+    id: u64,
+    hinweise: Vec<Value>,
+}
+
+impl Ws {
+    async fn neu(adresse: std::net::SocketAddr, sitzung: &str) -> Self {
+        let (strom, _) = tokio_tungstenite::connect_async(format!("ws://{adresse}/api/ws"))
+            .await
+            .unwrap();
+        let mut ws = Self {
+            strom,
+            id: 0,
+            hinweise: Vec::new(),
+        };
+        let a = ws
+            .rufen(json!({ "typ": "anmelden", "sitzung": sitzung }))
+            .await;
+        assert_eq!(a["ok"], true, "{a}");
+        ws
+    }
+
+    async fn rufen(&mut self, mut befehl: Value) -> Value {
+        self.id += 1;
+        befehl["id"] = json!(self.id);
+        self.strom
+            .send(Message::text(befehl.to_string()))
+            .await
+            .unwrap();
+        loop {
+            let v = self.lesen().await;
+            if v["id"] == json!(self.id) {
+                return v;
+            }
+            self.hinweise.push(v);
+        }
+    }
+
+    async fn lesen(&mut self) -> Value {
+        let m = tokio::time::timeout(std::time::Duration::from_secs(5), self.strom.next())
+            .await
+            .expect("reply within 5 s")
+            .unwrap()
+            .unwrap();
+        serde_json::from_str(m.to_text().unwrap()).unwrap()
+    }
+
+    async fn hinweis(&mut self) -> Value {
+        if !self.hinweise.is_empty() {
+            return self.hinweise.remove(0);
+        }
+        self.lesen().await
+    }
+}
+
+fn gruppe(epoche: i64) -> ([u8; 32], [u8; 32], Value) {
+    let p = zufall::<32>();
+    let t = zufall::<32>();
+    let b =
+        json!({ "typ": "gruppe_anlegen", "postfach": b64(&p), "token": b64(&t), "epoche": epoche });
+    (p, t, b)
+}
+
+fn anzahl_nachrichten(u: &Umgebung) -> i64 {
+    u.z.db()
+        .query_row("SELECT COUNT(*) FROM nachrichten", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn ws_ohne_anmeldung_abgewiesen() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (strom, _) = tokio_tungstenite::connect_async(format!("ws://{adresse}/api/ws"))
+        .await
+        .unwrap();
+    let mut ws = Ws {
+        strom,
+        id: 0,
+        hinweise: Vec::new(),
+    };
+    let (_, _, b) = gruppe(1);
+    assert_eq!(ws.rufen(b).await["fehler"], "nicht_angemeldet");
+    let a = ws
+        .rufen(json!({ "typ": "anmelden", "sitzung": b64(&[0u8; 32]) }))
+        .await;
+    assert_eq!(a["fehler"], "nicht_angemeldet");
+}
+
+#[tokio::test]
+async fn gruppe_mehrere_geraete_loeschen_nach_allen_quittungen() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let (bob, _) = u.konto("bob").await;
+    let mut a = Ws::neu(adresse, &alice).await;
+    let mut b = Ws::neu(adresse, &bob).await;
+    let (p, t, anlegen) = gruppe(1);
+    assert_eq!(a.rufen(anlegen.clone()).await["ok"], true);
+    assert_eq!(a.rufen(anlegen).await["fehler"], "postfach_existiert");
+
+    let leser: Vec<String> = (0..3).map(|_| b64(&zufall::<16>())).collect();
+    let abholen = |l: &str| json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t), "leser": l });
+    // Bob subscribes (empty mailbox), then Alice deposits two items for 3 expected devices.
+    let leer = b.rufen(abholen(&leser[0])).await;
+    assert_eq!(
+        (
+            leer["eintraege"].as_array().unwrap().len(),
+            leer["epoche"].as_i64()
+        ),
+        (0, Some(1))
+    );
+    for i in 1..=2 {
+        let r = a
+            .rufen(json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                           "epoche": 1, "commit": false, "erwartet": 3, "daten": b64(format!("m{i}").as_bytes()) }))
+            .await;
+        assert_eq!(
+            (r["ok"].as_bool(), r["seq"].as_i64()),
+            (Some(true), Some(i)),
+            "{r}"
+        );
+    }
+    let h = b.hinweis().await;
+    assert_eq!(
+        h,
+        json!({ "typ": "neu", "ziel": "gruppe", "postfach": b64(&p) })
+    );
+
+    for l in &leser {
+        let r = b.rufen(abholen(l)).await;
+        let e = r["eintraege"].as_array().unwrap();
+        assert_eq!(e.len(), 2, "{r}");
+        assert_eq!(
+            (
+                e[0]["seq"].as_i64(),
+                e[0]["epoche"].as_i64(),
+                e[0]["commit"].as_bool()
+            ),
+            (Some(1), Some(1), Some(false))
+        );
+        assert_eq!(e[1]["daten"], b64(b"m2"));
+    }
+    let quittieren = |l: &str, bis: i64| json!({ "typ": "quittieren", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t), "leser": l, "bis": bis });
+    // Two of three devices acknowledged: still there; the same device twice does not count twice.
+    assert_eq!(b.rufen(quittieren(&leser[0], 2)).await["geloescht"], 0);
+    assert_eq!(b.rufen(quittieren(&leser[0], 2)).await["geloescht"], 0);
+    assert_eq!(b.rufen(quittieren(&leser[1], 1)).await["geloescht"], 0);
+    // Cursor: reader 1 only sees seq 2 now.
+    let r = b.rufen(abholen(&leser[1])).await;
+    assert_eq!(r["eintraege"].as_array().unwrap().len(), 1);
+    assert_eq!(b.rufen(quittieren(&leser[2], 99)).await["geloescht"], 1);
+    assert_eq!(anzahl_nachrichten(&u), 1);
+    assert_eq!(b.rufen(quittieren(&leser[1], 2)).await["geloescht"], 1);
+    assert_eq!(anzahl_nachrichten(&u), 0);
+
+    // Wrong token: same answer as unknown mailbox.
+    let r = b.rufen(json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&[1u8; 32]) })).await;
+    assert_eq!(r["fehler"], "nicht_gefunden");
+}
+
+#[tokio::test]
+async fn geraet_postfach_und_kontaktanfrage() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let (bob, bob_g) = u.konto("bob").await;
+    // Second device of bob (device linking is BA-09; inserted directly here).
+    let zweit = Geraet::neu();
+    {
+        let c = u.z.db();
+        c.execute(
+            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag)
+             SELECT konto, ?1, ?2, x'00', 0 FROM geraete LIMIT 1 OFFSET 1",
+            rusqlite::params![zweit.ed_pk, zweit.ml.verification_key.as_slice()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO geraete_postfaecher (token_hash, geraet) VALUES (?1, last_insert_rowid())",
+            [zweit.postfach()],
+        )
+        .unwrap();
+    }
+    let (s, v) = anmelden(&u, &zweit).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let bob2 = v["sitzung"].as_str().unwrap().to_string();
+
+    let mut a = Ws::neu(adresse, &alice).await;
+    let mut b1 = Ws::neu(adresse, &bob).await;
+    let mut b2 = Ws::neu(adresse, &bob2).await;
+
+    // Device inbox: Welcome to bob's first device by its public address.
+    let r = a
+        .rufen(json!({ "typ": "einwerfen", "ziel": "geraet", "postfach": b64(&bob_g.postfach()), "daten": b64(b"welcome") }))
+        .await;
+    assert_eq!(r["seq"], 1, "{r}");
+    let geraet_abholen =
+        json!({ "typ": "abholen", "ziel": "geraet", "token": b64(&bob_g.postfach_token) });
+    // Only the owning device may fetch, even with the token.
+    assert_eq!(
+        b2.rufen(geraet_abholen.clone()).await["fehler"],
+        "nicht_gefunden"
+    );
+    let r = b1.rufen(geraet_abholen.clone()).await;
+    assert_eq!(
+        r["eintraege"],
+        json!([{ "seq": 1, "daten": b64(b"welcome") }])
+    );
+    let r = b1
+        .rufen(json!({ "typ": "quittieren", "ziel": "geraet", "token": b64(&bob_g.postfach_token), "bis": 1 }))
+        .await;
+    assert_eq!(r["geloescht"], 1);
+
+    // Contact request to bob: both devices must fetch it.
+    b2.rufen(json!({ "typ": "abholen", "ziel": "anfrage" }))
+        .await;
+    let r = a
+        .rufen(
+            json!({ "typ": "einwerfen", "ziel": "anfrage", "name": "bob", "daten": b64(b"hallo") }),
+        )
+        .await;
+    assert_eq!(r["seq"], 1);
+    assert_eq!(
+        b2.hinweis().await,
+        json!({ "typ": "neu", "ziel": "anfrage" })
+    );
+    let r = a
+        .rufen(
+            json!({ "typ": "einwerfen", "ziel": "anfrage", "name": "niemand", "daten": b64(b"x") }),
+        )
+        .await;
+    assert_eq!(r["fehler"], "nicht_gefunden");
+    for ws in [&mut b1, &mut b2] {
+        let r = ws
+            .rufen(json!({ "typ": "abholen", "ziel": "anfrage" }))
+            .await;
+        assert_eq!(r["eintraege"][0]["daten"], b64(b"hallo"));
+    }
+    let q = json!({ "typ": "quittieren", "ziel": "anfrage", "bis": 1 });
+    assert_eq!(b1.rufen(q.clone()).await["geloescht"], 0);
+    assert_eq!(b2.rufen(q).await["geloescht"], 1);
+    assert_eq!(anzahl_nachrichten(&u), 0);
+}
+
+#[tokio::test]
+async fn konkurrierende_commits_genau_einer_gewinnt() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let (p, t, anlegen) = gruppe(5);
+    assert_eq!(
+        Ws::neu(adresse, &alice).await.rufen(anlegen).await["ok"],
+        true
+    );
+    let mut verbindungen = Vec::new();
+    for _ in 0..12 {
+        verbindungen.push(Ws::neu(adresse, &alice).await);
+    }
+    let ergebnisse = futures_util::future::join_all(verbindungen.iter_mut().enumerate().map(
+        |(i, ws)| {
+            ws.rufen(json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                             "epoche": 5, "commit": true, "erwartet": 2, "neuer_token": b64(&[i as u8 + 1; 32]),
+                             "daten": b64(format!("commit-{i}").as_bytes()) }))
+        },
+    ))
+    .await;
+    let gewonnen: Vec<&Value> = ergebnisse.iter().filter(|r| r["ok"] == true).collect();
+    assert_eq!(gewonnen.len(), 1, "{ergebnisse:?}");
+    assert_eq!(
+        (gewonnen[0]["seq"].as_i64(), gewonnen[0]["epoche"].as_i64()),
+        (Some(1), Some(6))
+    );
+    for r in ergebnisse.iter().filter(|r| r["ok"] != true) {
+        assert_eq!(r["fehler"], "epoche_veraltet");
+        assert_eq!(r["epoche"], 6);
+    }
+    let ws = &mut verbindungen[0];
+    let r = ws
+        .rufen(json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t) }))
+        .await;
+    assert_eq!(r["eintraege"].as_array().unwrap().len(), 1);
+    assert_eq!(r["eintraege"][0]["commit"], true);
+    // Next epoch: a commit for 6 is accepted once.
+    let commit6 = json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                          "epoche": 6, "commit": true, "erwartet": 2, "daten": b64(b"c6") });
+    assert_eq!(ws.rufen(commit6.clone()).await["epoche"], 7);
+    assert_eq!(ws.rufen(commit6).await["fehler"], "epoche_veraltet");
+}
+
+#[tokio::test]
+async fn eintrag_groesse_begrenzt() {
+    let u = Umgebung::neu();
+    let adresse = u.starten().await;
+    let (alice, _) = u.konto("alice").await;
+    let mut ws = Ws::neu(adresse, &alice).await;
+    let (p, t, anlegen) = gruppe(0);
+    ws.rufen(anlegen).await;
+    let einwurf = |n: usize, commit: bool| {
+        json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&t),
+                                     "epoche": 0, "commit": commit, "erwartet": 1, "daten": b64(&vec![0u8; n]) })
+    };
+    let r = ws
+        .rufen(einwurf(server::relais::MAX_ANWENDUNG, false))
+        .await;
+    assert_eq!(r["ok"], true);
+    let r = ws
+        .rufen(einwurf(server::relais::MAX_ANWENDUNG + 1, false))
+        .await;
+    assert_eq!(r["fehler"], "zu_gross");
+    let r = ws
+        .rufen(einwurf(server::relais::MAX_ANWENDUNG + 1, true))
+        .await;
+    assert_eq!(r["ok"], true, "commits may be larger");
+}

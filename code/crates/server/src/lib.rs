@@ -8,6 +8,8 @@ pub mod db;
 pub mod einladungen;
 pub mod fehler;
 pub mod konto;
+pub mod ordnung;
+pub mod relais;
 pub mod statisch;
 pub mod verzeichnis;
 
@@ -136,6 +138,8 @@ pub struct Innen {
     pub herausforderungen: Mutex<HashMap<[u8; 32], u64>>,
     /// Rate-limit counters (memory only).
     pub begrenzer: begrenzung::Begrenzer,
+    /// „New item“ notifications for WebSocket subscribers (no content).
+    pub neu: tokio::sync::broadcast::Sender<relais::Postfach>,
 }
 
 #[derive(Clone)]
@@ -156,6 +160,7 @@ impl Zustand {
             uhr,
             herausforderungen: Mutex::default(),
             begrenzer: begrenzung::Begrenzer::default(),
+            neu: tokio::sync::broadcast::channel(1024).0,
         }))
     }
 
@@ -239,6 +244,7 @@ pub fn app(zustand: Zustand, web: &Path) -> Router {
         .merge(konto::routen())
         .merge(einladungen::routen())
         .merge(verzeichnis::routen())
+        .merge(relais::routen())
         .with_state(zustand);
     statisch::mit_kopfzeilen(api.merge(statisch::router(web)))
 }

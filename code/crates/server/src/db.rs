@@ -91,15 +91,22 @@ CREATE TABLE anfrage_postfaecher (
     naechste_seq INTEGER NOT NULL DEFAULT 1
 ) STRICT;
 
--- Group mailbox: random id, current MLS epoch, token hash of this and the previous epoch.
+-- Group mailbox: random id, current MLS epoch (commit ordering), next sequence number.
 CREATE TABLE gruppen_postfaecher (
     id BLOB PRIMARY KEY,
-    token_hash BLOB NOT NULL,
-    token_hash_vorher BLOB,
     epoche INTEGER NOT NULL,
     naechste_seq INTEGER NOT NULL DEFAULT 1,
     tag INTEGER NOT NULL
 ) STRICT;
+
+-- Delivery tokens of a group mailbox (hashes). A commit may rotate the token; replaced tokens
+-- stay valid for the retention period so devices that missed several epochs can catch up.
+CREATE TABLE gruppen_token (
+    token_hash BLOB PRIMARY KEY,
+    postfach BLOB NOT NULL REFERENCES gruppen_postfaecher(id) ON DELETE CASCADE,
+    abgeloest_tag INTEGER
+) STRICT;
+CREATE INDEX gruppen_token_postfach ON gruppen_token(postfach);
 
 -- Opaque padded ciphertext; no sender. erwartet = devices that must acknowledge.
 CREATE TABLE nachrichten (
