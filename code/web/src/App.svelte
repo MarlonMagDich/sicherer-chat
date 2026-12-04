@@ -13,7 +13,7 @@
   const p = plattform();
   const konto = new Konto(p, new Tresor(p), new Api({ basis: import.meta.env.VITE_API_BASIS ?? "" }));
   const app = zustandErstellen(konto);
-  const { ansicht, name, einladung } = app;
+  const { ansicht, name, einladung, kontaktcode } = app;
   const offen = $derived(ENTSPERRT.includes($ansicht));
 
   void app.starten(location.hash).then(() => {
@@ -92,7 +92,7 @@
   </main>
 {:else if $ansicht === "kontakte"}
   <main class="inhalt">
-    <Kontakte {konto} />
+    <Kontakte {konto} kontaktcode={$kontaktcode} codeVerbraucht={() => kontaktcode.set("")} />
   </main>
 {:else if $ansicht === "einstellungen"}
   <main class="inhalt">

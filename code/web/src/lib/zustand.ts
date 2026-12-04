@@ -1,7 +1,7 @@
 // App state and router. Views: start (no account on this device), registration, locked,
 // unlocked (overview, settings). Locking terminates the crypto worker and drops every
 // decrypted value (see Konto.sperren); views holding plaintext unmount on the switch.
-import { get, writable, type Readable } from "svelte/store";
+import { get, writable, type Readable, type Writable } from "svelte/store";
 import type { Konto } from "./konto";
 import { Inaktivitaet } from "./sperre";
 
@@ -15,6 +15,8 @@ export interface AppZustand {
   name: Readable<string | undefined>;
   /** Invite code from a `#einladung=…` link, for the registration form. */
   einladung: Readable<string>;
+  /** Contact invite code from a `#kontakt=…` link, redeemed after unlock. */
+  kontaktcode: Writable<string>;
   starten(hash?: string): Promise<void>;
   zeigen(a: "start" | "registrieren" | "uebersicht" | "kontakte" | "einstellungen"): void;
   entsperrt(): void;
@@ -25,15 +27,16 @@ export interface AppZustand {
 }
 
 /** Reads `#einladung=<code>` from a location hash. */
-export function einladungAusHash(hash: string): string {
-  const m = /(?:^#|&)einladung=([^&]+)/.exec(hash);
-  return m ? decodeURIComponent(m[1]) : "";
+export function einladungAusHash(hash: string, schluessel = "einladung"): string {
+  const m = new RegExp(`(?:^#|&)${schluessel}=([^&]+)`).exec(hash);
+  return m?.[1] ? decodeURIComponent(m[1]) : "";
 }
 
 export function zustandErstellen(konto: Konto, ziel?: EventTarget): AppZustand {
   const ansicht = writable<Ansicht>("laden");
   const name = writable<string | undefined>(undefined);
   const einladung = writable("");
+  const kontaktcode = writable("");
   const sperre = new Inaktivitaet(15, () => sperren(), ziel);
 
   function sperren(): void {
@@ -47,7 +50,9 @@ export function zustandErstellen(konto: Konto, ziel?: EventTarget): AppZustand {
     ansicht,
     name,
     einladung,
+    kontaktcode,
     async starten(hash = "") {
+      kontaktcode.set(einladungAusHash(hash, "kontakt"));
       const code = einladungAusHash(hash);
       einladung.set(code);
       const vorhanden = await konto.eingerichtet();
@@ -65,7 +70,7 @@ export function zustandErstellen(konto: Konto, ziel?: EventTarget): AppZustand {
       sperre.setzen(konto.daten.einstellungen.sperrMinuten);
       sperre.starten();
       konto.verbindungStarten();
-      ansicht.set("uebersicht");
+      ansicht.set(get(kontaktcode) ? "kontakte" : "uebersicht");
     },
     sperren,
     sperrzeit(minuten) {

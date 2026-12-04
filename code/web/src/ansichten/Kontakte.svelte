@@ -1,18 +1,27 @@
 <script lang="ts">
   // Contacts hub: list and the add paths (QR, username, invite code).
+  import { onMount } from "svelte";
   import type { Konto } from "../lib/konto";
   import type { Kontakt } from "../lib/kontakte";
   import Anfragen from "./Anfragen.svelte";
+  import KontaktCode from "./KontaktCode.svelte";
   import KontaktName from "./KontaktName.svelte";
   import KontaktQr from "./KontaktQr.svelte";
 
   interface Props {
     konto: Konto;
+    /** Code from a `#kontakt=…` link: opens the redeem form prefilled. */
+    kontaktcode?: string;
+    codeVerbraucht?: () => void;
   }
-  let { konto }: Props = $props();
+  let { konto, kontaktcode = "", codeVerbraucht }: Props = $props();
 
-  type Seite = "liste" | "qr" | "name" | "anfragen";
-  let seite: Seite = $state("liste");
+  type Seite = "liste" | "qr" | "name" | "code" | "anfragen";
+  // svelte-ignore state_referenced_locally
+  let seite: Seite = $state(kontaktcode ? "code" : "liste");
+  // svelte-ignore state_referenced_locally
+  const vorgabe = kontaktcode;
+  onMount(() => codeVerbraucht?.());
   let kontakte: Kontakt[] = $state([]);
   let anfragen = $state(0);
 
@@ -37,6 +46,8 @@
   <KontaktQr {konto} {zurueck} />
 {:else if seite === "name"}
   <KontaktName {konto} {zurueck} />
+{:else if seite === "code"}
+  <KontaktCode {konto} {zurueck} {vorgabe} />
 {:else if seite === "anfragen"}
   <Anfragen {konto} {zurueck} />
 {:else}
@@ -45,6 +56,7 @@
     <div class="zeile">
       <button class="knopf" type="button" onclick={() => (seite = "qr")}>Persönlich (QR)</button>
       <button class="knopf zweit" type="button" onclick={() => (seite = "name")}>Per Benutzername</button>
+      <button class="knopf zweit" type="button" onclick={() => (seite = "code")}>Per Einladungscode</button>
       {#if anfragen > 0}
         <button class="knopf zweit" type="button" onclick={() => (seite = "anfragen")}>Anfragen ({anfragen})</button>
       {/if}

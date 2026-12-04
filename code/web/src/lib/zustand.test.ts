@@ -72,6 +72,19 @@ describe("app state", () => {
     expect(get(z.ansicht)).toBe("gesperrt");
   });
 
+  it("contact links open the contacts view after unlock", async () => {
+    const k = kontoAttrappe(true);
+    const z = zustandErstellen(k as unknown as Konto, new EventTarget());
+    await z.starten("#kontakt=abcd-efgh");
+    expect(get(z.ansicht)).toBe("gesperrt");
+    expect(get(z.kontaktcode)).toBe("abcd-efgh");
+    k.oeffnen();
+    z.entsperrt();
+    expect(get(z.ansicht)).toBe("kontakte");
+    expect(k.verbunden).toBe(1);
+    expect(einladungAusHash("#kontakt=x%2Dy", "kontakt")).toBe("x-y");
+  });
+
   it("parses invite links", () => {
     expect(einladungAusHash("#einladung=ab%2Dcd")).toBe("ab-cd");
     expect(einladungAusHash("#x=1&einladung=q")).toBe("q");
