@@ -968,18 +968,41 @@ async fn datei_lebenszyklus() {
         let u = &u;
         async move { u.roh(Method::GET, &pfad, Some(&bob), Body::empty()).await }
     };
+    let quittung = |leser: &'static [u8]| {
+        let pfad = format!("/api/dateien/{datei}/quittung");
+        let bob = bob.clone();
+        let u = &u;
+        async move {
+            u.json(
+                Method::POST,
+                &pfad,
+                Some(&bob),
+                Some(json!({ "leser": b64(leser) })),
+            )
+            .await
+        }
+    };
     let (s, daten) = laden(b"leser-eins-123456").await;
     assert_eq!((s, daten == inhalt), (StatusCode::OK, true));
-    // Same reader again does not count twice.
-    let (s, _) = laden(b"leser-eins-123456").await;
+    // A download alone does not count (BA-08 T07: only the ack after verification does).
+    let (s, _) = laden(b"leser-zwei-123456").await;
     assert_eq!(s, StatusCode::OK);
+    assert_eq!(dateien_auf_platte(&u), 1);
+    assert_eq!(quittung(b"leser-eins-123456").await.1["geloescht"], false);
+    // Same reader again does not count twice.
+    assert_eq!(quittung(b"leser-eins-123456").await.1["geloescht"], false);
     assert_eq!(dateien_auf_platte(&u), 1);
     let (s, daten) = laden(b"leser-zwei-123456").await;
     assert_eq!((s, daten.len()), (StatusCode::OK, inhalt.len()));
+    assert_eq!(quittung(b"leser-zwei-123456").await.1["geloescht"], true);
     assert_eq!(
         dateien_auf_platte(&u),
         0,
-        "deleted after all recipients fetched"
+        "deleted after all recipients acknowledged"
+    );
+    assert_eq!(
+        quittung(b"leser-drei-123456").await.0,
+        StatusCode::NOT_FOUND
     );
     let (s, _) = laden(b"leser-drei-123456").await;
     assert_eq!(s, StatusCode::NOT_FOUND);

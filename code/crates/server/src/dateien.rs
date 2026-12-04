@@ -3,19 +3,21 @@
 //!
 //! - `POST /api/dateien?erwartet=k` streams the body to disk (≤ 25 MiB plus padding) and
 //!   returns a random 32-byte capability. Only SHA-256 of it is stored (file name and row id).
-//! - `GET /api/dateien/{capability}?leser=<id>` streams the blob. A download counts once it was
-//!   streamed completely; after `erwartet` distinct readers the blob is deleted. Unfetched blobs
-//!   are deleted after the retention period by `ablauf.rs`.
+//!   `erwartet` = number of recipient devices (all leaves of the group but the sender's).
+//! - `GET /api/dateien/{capability}?leser=<id>` streams the blob (any number of times).
+//! - `POST /api/dateien/{capability}/quittung {leser}`: the device verified hash and decryption;
+//!   after `erwartet` distinct readers acknowledged, the blob is deleted. Unfetched blobs are
+//!   deleted after the retention period by `ablauf.rs`.
 
 use std::path::PathBuf;
 
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use futures_util::{StreamExt, stream};
+use futures_util::StreamExt;
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::json;
@@ -36,6 +38,7 @@ pub fn routen() -> Router<Zustand> {
             post(hochladen).layer(DefaultBodyLimit::disable()),
         )
         .route("/api/dateien/{datei}", get(herunterladen))
+        .route("/api/dateien/{datei}/quittung", post(quittieren))
 }
 
 fn hex(daten: &[u8]) -> String {
@@ -108,6 +111,15 @@ struct Herunterladen {
     leser: String,
 }
 
+/// Reader id: 16–32 random bytes per device (unlinkable to the account by the blob store).
+fn leser_lesen(leser: &str) -> Result<Vec<u8>, Fehler> {
+    let l = aus_b64(leser)?;
+    if !(16..=32).contains(&l.len()) {
+        return Err(Fehler::Ungueltig("leser"));
+    }
+    Ok(l)
+}
+
 async fn herunterladen(
     State(z): State<Zustand>,
     _s: Sitzung,
@@ -115,10 +127,7 @@ async fn herunterladen(
     Query(q): Query<Herunterladen>,
 ) -> Result<Response, Fehler> {
     let faehigkeit: [u8; 32] = aus_b64_fest(&datei).map_err(|_| Fehler::NichtGefunden)?;
-    let leser = aus_b64(&q.leser)?;
-    if !(16..=32).contains(&leser.len()) {
-        return Err(Fehler::Ungueltig("leser"));
-    }
+    leser_lesen(&q.leser)?;
     let id = hash(&faehigkeit);
     let groesse: i64 = z
         .db()
@@ -130,14 +139,7 @@ async fn herunterladen(
     let datei = tokio::fs::File::open(pfad(&z, &id))
         .await
         .map_err(|_| Fehler::NichtGefunden)?;
-    // Count the download only after the last byte was handed to the connection.
-    let abschluss = stream::once(async move {
-        if let Err(e) = abruf_erfassen(&z, &id, &leser).await {
-            tracing::error!("file fetch bookkeeping: {e:?}");
-        }
-        Ok::<_, std::io::Error>(Bytes::new())
-    });
-    let strom = tokio_util::io::ReaderStream::new(datei).chain(abschluss);
+    let strom = tokio_util::io::ReaderStream::new(datei);
     Ok((
         [
             (header::CONTENT_TYPE, "application/octet-stream".to_string()),
@@ -149,15 +151,35 @@ async fn herunterladen(
         .into_response())
 }
 
-/// Records a complete download; deletes the blob once all expected readers have it.
-async fn abruf_erfassen(z: &Zustand, id: &[u8; 32], leser: &[u8]) -> Result<(), Fehler> {
+async fn quittieren(
+    State(z): State<Zustand>,
+    _s: Sitzung,
+    Path(datei): Path<String>,
+    Json(q): Json<Herunterladen>,
+) -> Result<Json<serde_json::Value>, Fehler> {
+    let faehigkeit: [u8; 32] = aus_b64_fest(&datei).map_err(|_| Fehler::NichtGefunden)?;
+    let leser = leser_lesen(&q.leser)?;
+    let geloescht = abruf_erfassen(&z, &hash(&faehigkeit), &leser).await?;
+    Ok(Json(json!({ "geloescht": geloescht })))
+}
+
+/// Records a verified download; deletes the blob once all expected readers have it.
+async fn abruf_erfassen(z: &Zustand, id: &[u8; 32], leser: &[u8]) -> Result<bool, Fehler> {
     let fertig = {
         let conn = z.db();
-        conn.execute(
+        let n = conn.execute(
             "INSERT INTO datei_abrufe (datei, leser) SELECT id, ?2 FROM dateien WHERE id = ?1
              ON CONFLICT DO NOTHING",
             params![id, leser],
         )?;
+        let vorhanden: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM dateien WHERE id = ?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        if n == 0 && !vorhanden {
+            return Err(Fehler::NichtGefunden);
+        }
         conn.execute(
             "DELETE FROM dateien WHERE id = ?1
              AND erwartet <= (SELECT COUNT(*) FROM datei_abrufe WHERE datei = ?1)",
@@ -167,5 +189,5 @@ async fn abruf_erfassen(z: &Zustand, id: &[u8; 32], leser: &[u8]) -> Result<(), 
     if fertig {
         tokio::fs::remove_file(pfad(z, id)).await?;
     }
-    Ok(())
+    Ok(fertig)
 }
