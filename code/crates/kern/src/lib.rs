@@ -1,10 +1,12 @@
 //! Protocol core of Sicherer Chat: OpenMLS (suite 0x004E) plus hybrid identities,
 //! padding, sender-less envelopes and safety numbers. Own code only composes (D-15, D-19).
 
+pub mod anbieter;
 pub mod fehler;
 pub mod gate;
 pub mod identitaet;
 
+pub use anbieter::{Anbieter, SUITE, VERSION};
 pub use fehler::{Ergebnis, Fehler};
 
 #[cfg(target_arch = "wasm32")]

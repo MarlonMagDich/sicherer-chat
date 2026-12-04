@@ -11,3 +11,8 @@ publish = false
 opt-level = "s"
 lto = true
 codegen-units = 1
+
+# tls_codec debug_asserts on truncated input instead of returning an error; untrusted input
+# must not panic in tests either (release builds return `DecodingError`).
+[profile.dev.package.tls_codec]
+debug-assertions = false

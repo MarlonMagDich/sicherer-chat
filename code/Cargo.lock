@@ -1109,6 +1109,7 @@ dependencies = [
  "libcrux-ml-dsa",
  "openmls",
  "openmls_libcrux_crypto",
+ "openmls_memory_storage",
  "openmls_traits",
  "tls_codec",
  "wasm-bindgen",

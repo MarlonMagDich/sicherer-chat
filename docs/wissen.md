@@ -15,3 +15,4 @@ Short findings that save future runs time and tokens. One line per entry.
 - 0x004E in `openmls_traits/src/types.rs:708` maps to `HpkeKemType::XWingKemDraft6` (same KEM as 0x004D, only the label differs) – check against draft-ietf-hpke-pq in BA-13.
 - 2026-12-04 – Browser check: full-page screenshots (puppeteer `fullPage`) of pages taller than the viewport show the sticky header offset; measure with `getBoundingClientRect` at viewport size before "fixing" it. Self-test click/light mode not covered by `browser_pruefung` → own puppeteer-core script (werkstatt-web node_modules, read-only).
 - projekt.yaml git.remote: write owner/repo (e.g. MarlonMagDich/x), not the URL; the web page refuses URLs.
+- 2026-12-04 – tls_codec 0.5 `VLBytes` deserialisation `debug_assert`s (panics) on truncated input in debug builds; workspace sets `[profile.dev.package.tls_codec] debug-assertions = false` so tamper tests get the error like release.
