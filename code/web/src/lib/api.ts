@@ -23,6 +23,10 @@ export const FEHLERTEXTE: Record<string, string> = {
   postfach_existiert: "Dieses Postfach gibt es schon.",
   zu_viele_schluesselpakete: "Es liegen schon genug Schlüssel auf dem Server.",
   netzwerk: "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
+  geraet_abgelehnt: "Das Gerät konnte nicht hinzugefügt werden. Bitte starte die Kopplung neu.",
+  geraete_max: "Dein Konto hat schon die höchste Zahl an Geräten.",
+  kanal_belegt: "Dieser Kopplungscode wurde schon benutzt. Bitte zeige auf dem neuen Gerät einen neuen Code an.",
+  eigenes_geraet: "Dieses Gerät kannst du hier nicht entfernen.",
 };
 
 export function fehlertext(code: string): string {
@@ -55,6 +59,18 @@ export interface FremdesGeraet {
   /** Device inbox address (SHA-256 of its token). */
   postfach: Uint8Array;
   schluesselpaket: Uint8Array;
+}
+
+/** A device of the own account (`GET /api/geraete`). */
+export interface EigenesGeraet {
+  /** Server device id. */
+  id: number;
+  /** Account-signed inbox-key certificate (carries the MLS device id). */
+  ausweis: Uint8Array;
+  /** Day added (days since the Unix epoch). */
+  tag: number;
+  /** The calling device. */
+  dieses: boolean;
 }
 
 export interface Schluesselstatus {
@@ -294,6 +310,69 @@ export class Api {
       postfach: ausB64(g.postfach),
       schluesselpaket: ausB64(g.schluesselpaket),
     }));
+  }
+
+  // ---- devices (BA-09) ----
+
+  /** One-time ticket that lets one new device join this account (10 min). */
+  async geraeteTicket(): Promise<Uint8Array> {
+    const v = (await this.mitSitzung("POST", "/api/geraete/ticket")) as { ticket: string };
+    return ausB64(v.ticket);
+  }
+
+  /** New linked device: registers with the ticket from the linking package; opens a session. */
+  async geraetHinzufuegen(
+    ticket: Uint8Array,
+    geraet: NeuesGeraet,
+    signieren: (herausforderung: Uint8Array) => Promise<Hybrid>,
+  ): Promise<string> {
+    const h = await this.herausforderung();
+    const sig = await signieren(h);
+    const v = (await this.roh("POST", "/api/geraete", {
+      ticket: b64(ticket),
+      herausforderung: b64(h),
+      geraet: {
+        ed25519: b64(geraet.schluessel.ed25519),
+        mldsa: b64(geraet.schluessel.mldsa),
+        credential: b64(geraet.credential),
+        postfach: b64(geraet.postfach),
+        signatur_ed25519: b64(sig.ed25519),
+        signatur_mldsa: b64(sig.mldsa),
+      },
+    })) as { sitzung: string; name: string };
+    this.sitzung = v.sitzung;
+    return v.name;
+  }
+
+  /** Devices of the own account. */
+  async geraeteListe(): Promise<EigenesGeraet[]> {
+    const v = (await this.mitSitzung("GET", "/api/geraete")) as {
+      geraete: { id: number; ausweis: string; tag: number; dieses: boolean }[];
+    };
+    return v.geraete.map((g) => ({ ...g, ausweis: ausB64(g.ausweis) }));
+  }
+
+  /** Removes another device of the own account (sessions, key packages, inbox). */
+  async geraetEntfernen(id: number): Promise<void> {
+    await this.mitSitzung("DELETE", `/api/geraete/${id}`);
+  }
+
+  /** Existing device: stores the sealed linking package on the QR code's channel. */
+  async kopplungAblegen(kanal: Uint8Array, paket: Uint8Array<ArrayBuffer>): Promise<void> {
+    await this.binaer("PUT", `/api/kopplung/${b64(kanal)}`, paket);
+  }
+
+  /** New device (no session): the linking package, or undefined while none is there. */
+  async kopplungAbholen(kanal: Uint8Array): Promise<Uint8Array | undefined> {
+    let r: Response;
+    try {
+      r = await this.f(`${this.basis}/api/kopplung/${b64(kanal)}`, { credentials: "omit", cache: "no-store" });
+    } catch {
+      throw new ApiFehler("netzwerk", 0);
+    }
+    if (r.status === 404) return undefined;
+    if (!r.ok) throw new ApiFehler(r.status === 429 ? "zu_viele_anfragen" : r.status >= 500 ? "intern" : "ungueltig", r.status);
+    return new Uint8Array(await r.arrayBuffer());
   }
 
   /** New contact invite code (24 h, single use). */

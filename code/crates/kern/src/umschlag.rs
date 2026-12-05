@@ -24,6 +24,8 @@ const INFO: &[u8] = b"sicherer-chat/umschlag/v1";
 pub enum Art {
     Welcome = 1,
     Kontaktanfrage = 2,
+    /// Device linking package (BA-09), sealed to the ephemeral key of the linking QR code.
+    Kopplung = 3,
 }
 
 impl TryFrom<u8> for Art {
@@ -32,6 +34,7 @@ impl TryFrom<u8> for Art {
         match b {
             1 => Ok(Art::Welcome),
             2 => Ok(Art::Kontaktanfrage),
+            3 => Ok(Art::Kopplung),
             _ => Err(Fehler::Format("envelope content type")),
         }
     }

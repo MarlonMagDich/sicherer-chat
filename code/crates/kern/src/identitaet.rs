@@ -120,6 +120,22 @@ impl Konto {
         }
     }
 
+    /// Co-signs the credential of a further device of this account (BA-09) with a fresh
+    /// random device id.
+    pub fn geraet_bestaetigen(&self, geraet_ed25519: &[u8]) -> Ergebnis<Geraetenachweis> {
+        if geraet_ed25519.len() != ED25519_LAENGE {
+            return Err(Fehler::Format("device key"));
+        }
+        let inhalt = GeraetInhalt {
+            version: NACHWEIS_VERSION,
+            benutzername: self.name.as_bytes().to_vec().into(),
+            geraet_id: krypto_neu()?.random_array().map_err(krypto("rand"))?,
+            geraet_ed25519: geraet_ed25519.to_vec().into(),
+            konto: self.identitaet(),
+        };
+        self.bestaetigen(inhalt)
+    }
+
     /// Signs a device payload with both account keys.
     fn bestaetigen(&self, inhalt: GeraetInhalt) -> Ergebnis<Geraetenachweis> {
         let (sig_ed25519, sig_mldsa) =
@@ -320,6 +336,35 @@ impl Geraet {
         };
         Ok(Self {
             nachweis: konto.bestaetigen(inhalt)?,
+            privat,
+            krypto: k,
+        })
+    }
+
+    /// Fresh Ed25519 device key pair `(private, public)` for a device that is linked to an
+    /// existing account (BA-09): the public key goes into the linking QR code.
+    pub fn schluessel_erzeugen() -> Ergebnis<(Zeroizing<Vec<u8>>, Vec<u8>)> {
+        ed25519_neu(&krypto_neu()?)
+    }
+
+    /// Device from a credential co-signed by another device of the account and the private
+    /// key generated here; the credential must be valid and carry exactly this key.
+    pub fn aus_nachweis(nachweis: Geraetenachweis, privat: Zeroizing<Vec<u8>>) -> Ergebnis<Self> {
+        let k = krypto_neu()?;
+        let probe = k
+            .sign(SignatureScheme::ED25519, b"sicherer-chat/probe", &privat)
+            .map_err(krypto("ed25519 sign"))?;
+        let oeffentlich = nachweis.inhalt.geraet_ed25519.as_slice();
+        pruefen(&nachweis.credential()?, Some(oeffentlich))?;
+        k.verify_signature(
+            SignatureScheme::ED25519,
+            b"sicherer-chat/probe",
+            oeffentlich,
+            &probe,
+        )
+        .map_err(|_| Fehler::Regel("device key does not match credential"))?;
+        Ok(Self {
+            nachweis,
             privat,
             krypto: k,
         })
