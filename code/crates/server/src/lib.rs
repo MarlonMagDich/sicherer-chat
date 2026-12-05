@@ -9,7 +9,9 @@ pub mod dateien;
 pub mod db;
 pub mod einladungen;
 pub mod fehler;
+pub mod geraete;
 pub mod konto;
+pub mod kopplung;
 pub mod ordnung;
 pub mod relais;
 pub mod statisch;
@@ -131,6 +133,9 @@ impl Konfig {
     }
 }
 
+/// Stored device linking package: (expiry in unix seconds, sealed package).
+pub type Kopplungspaket = (u64, Vec<u8>);
+
 /// Shared server state.
 pub struct Innen {
     pub konfig: Konfig,
@@ -138,6 +143,10 @@ pub struct Innen {
     pub uhr: Arc<dyn Uhr>,
     /// Open login/registration challenges: challenge → expiry (unix seconds). Memory only.
     pub herausforderungen: Mutex<HashMap<[u8; 32], u64>>,
+    /// Device linking packages: channel → (expiry, sealed package). Memory only.
+    pub kopplungen: Mutex<HashMap<[u8; 16], Kopplungspaket>>,
+    /// Device tickets: SHA-256(ticket) → (account, expiry). Memory only.
+    pub geraete_tickets: Mutex<HashMap<[u8; 32], (i64, u64)>>,
     /// Rate-limit counters (memory only).
     pub begrenzer: begrenzung::Begrenzer,
     /// „New item“ notifications for WebSocket subscribers (no content).
@@ -161,6 +170,8 @@ impl Zustand {
             db: Mutex::new(conn),
             uhr,
             herausforderungen: Mutex::default(),
+            kopplungen: Mutex::default(),
+            geraete_tickets: Mutex::default(),
             begrenzer: begrenzung::Begrenzer::default(),
             neu: tokio::sync::broadcast::channel(1024).0,
         }))
@@ -244,6 +255,8 @@ pub fn app(zustand: Zustand, web: &Path) -> Router {
     let api = Router::new()
         .route("/api/gesundheit", get(gesundheit))
         .merge(konto::routen())
+        .merge(kopplung::routen())
+        .merge(geraete::routen())
         .merge(einladungen::routen())
         .merge(verzeichnis::routen())
         .merge(relais::routen())

@@ -86,7 +86,7 @@ async fn herausforderung(State(z): State<Zustand>, ip: ClientIp) -> Result<Json<
 }
 
 /// Takes a challenge out of the store (single use); false if unknown or expired.
-fn herausforderung_verbrauchen(z: &Zustand, wert: &[u8; 32]) -> bool {
+pub(crate) fn herausforderung_verbrauchen(z: &Zustand, wert: &[u8; 32]) -> bool {
     let mut offen = z
         .herausforderungen
         .lock()
@@ -142,14 +142,14 @@ pub fn anmelde_nachricht(herausforderung: &[u8; 32]) -> Vec<u8> {
 }
 
 #[derive(Deserialize)]
-struct NeuesGeraet {
-    ed25519: String,
-    mldsa: String,
-    credential: String,
+pub(crate) struct NeuesGeraet {
+    pub(crate) ed25519: String,
+    pub(crate) mldsa: String,
+    pub(crate) credential: String,
     /// SHA-256 of the device inbox token (public inbox address).
-    postfach: String,
-    signatur_ed25519: String,
-    signatur_mldsa: String,
+    pub(crate) postfach: String,
+    pub(crate) signatur_ed25519: String,
+    pub(crate) signatur_mldsa: String,
 }
 
 #[derive(Deserialize)]
@@ -241,7 +241,7 @@ async fn registrieren(
     ))
 }
 
-fn sitzung_anlegen(
+pub(crate) fn sitzung_anlegen(
     conn: &rusqlite::Connection,
     token: &[u8; 32],
     geraet: i64,

@@ -116,7 +116,17 @@ async fn verbindung(z: Zustand, socket: WebSocket) {
                 Some(Err(_)) | None => break,
             },
             n = neu.recv() => match n {
-                Ok(p) if v.abos.contains(&p) => Some(hinweis(&p)),
+                Ok(p) if v.abos.contains(&p) => {
+                    // A removed device or ended session gets no further hints (BA-09).
+                    let gueltig = v
+                        .sitzung
+                        .as_deref()
+                        .is_some_and(|t| Sitzung::pruefen(&z, t).is_ok());
+                    if !gueltig {
+                        break;
+                    }
+                    Some(hinweis(&p))
+                }
                 Ok(_) => None,
                 // Missed notifications: tell the client to re-check every subscription.
                 Err(RecvError::Lagged(_)) => {
