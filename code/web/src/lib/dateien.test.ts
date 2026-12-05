@@ -34,7 +34,7 @@ describe("dateien", () => {
     expect(blob.length).toBeLessThanOrEqual(25 * 1024 * 1024 + 512 * 1024); // server MAX_DATEI
     const zurueck = await entschluesseln(blob, schluessel, hash);
     expect(zurueck.length).toBe(MAX_DATEI);
-    expect(zurueck).toEqual(inhalt);
+    expect(Buffer.compare(zurueck, inhalt)).toBe(0); // toEqual walks 26 M elements (minutes)
   }, 60_000);
 
   it("über 25 MB wird mit deutscher Meldung abgelehnt", async () => {

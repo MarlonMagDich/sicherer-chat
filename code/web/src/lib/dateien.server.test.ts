@@ -69,7 +69,7 @@ describe("Dateien über den Server", () => {
     const m = (await ben.nachrichten.chat(gruppe)).nachrichten.find((x) => x.id === n.id)!;
     const zurueck = await ben.nachrichten.dateiLaden(gruppe, m.id);
     expect(zurueck.length).toBe(MAX_DATEI);
-    expect(zurueck).toEqual(inhalt);
+    expect(Buffer.compare(zurueck, inhalt)).toBe(0); // toEqual walks 26 M elements (minutes)
   }, 120_000);
 
   it("über 25 MB: abgelehnt, nichts hochgeladen, keine Nachricht", async () => {
