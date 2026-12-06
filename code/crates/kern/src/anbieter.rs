@@ -9,7 +9,8 @@ use openmls_libcrux_crypto::CryptoProvider;
 use openmls_memory_storage::MemoryStorage;
 use openmls_traits::storage::CURRENT_VERSION;
 use tls_codec::{
-    DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
+    DeserializeBytes, SecretVLBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize,
+    VLBytes,
 };
 use zeroize::Zeroizing;
 
@@ -24,10 +25,20 @@ pub const VERSION: u8 = 1;
 
 const EXPORT_VERSION: u8 = 1;
 
-#[derive(Debug, TlsSerialize, TlsDeserializeBytes, TlsSize)]
+/// One storage entry; values hold MLS secrets and are zeroised on drop (`Debug`: key only).
+#[derive(TlsSerialize, TlsDeserializeBytes, TlsSize)]
 struct Eintrag {
     schluessel: VLBytes,
-    wert: VLBytes,
+    wert: SecretVLBytes,
+}
+
+impl std::fmt::Debug for Eintrag {
+    /// Key only (`Vec<Eintrag>` serialisation needs `Debug`).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Eintrag")
+            .field("schluessel", &self.schluessel)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(TlsSerialize, TlsDeserializeBytes, TlsSize)]
@@ -71,7 +82,7 @@ impl Anbieter {
             .iter()
             .map(|(k, v)| Eintrag {
                 schluessel: k.clone().into(),
-                wert: v.clone().into(),
+                wert: v.as_slice().into(),
             })
             .collect();
         eintraege.sort_by(|a, b| a.schluessel.as_slice().cmp(b.schluessel.as_slice()));
@@ -101,7 +112,7 @@ impl Anbieter {
                 .map_err(|_| Fehler::Regel("storage lock"))?;
             let mut neu: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
             for e in abbild.eintraege {
-                neu.insert(e.schluessel.into(), e.wert.into());
+                neu.insert(e.schluessel.into(), e.wert.as_slice().to_vec());
             }
             *werte = neu;
         }

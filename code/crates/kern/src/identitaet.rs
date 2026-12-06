@@ -10,9 +10,10 @@ use openmls::prelude::{BasicCredential, Credential, OpenMlsCrypto, OpenMlsRand};
 use openmls_libcrux_crypto::CryptoProvider;
 use openmls_traits::types::SignatureScheme;
 use tls_codec::{
-    DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
+    DeserializeBytes, SecretVLBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize,
+    VLBytes,
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::fehler::{Ergebnis, Fehler, krypto};
 
@@ -72,9 +73,15 @@ pub struct Konto {
 struct KontoExport {
     version: u8,
     name: VLBytes,
-    ed_privat: VLBytes,
+    ed_privat: SecretVLBytes,
     ed_oeffentlich: VLBytes,
     mldsa_saat: [u8; 32],
+}
+
+impl Drop for KontoExport {
+    fn drop(&mut self) {
+        self.mldsa_saat.zeroize();
+    }
 }
 
 impl Konto {
@@ -98,13 +105,15 @@ impl Konto {
         ed_oeffentlich: Vec<u8>,
         mldsa_saat: Zeroizing<[u8; 32]>,
     ) -> Self {
-        let paar = mldsa::generate_key_pair(*mldsa_saat);
+        let mut paar = mldsa::generate_key_pair(*mldsa_saat);
+        let mldsa_oeffentlich = paar.verification_key.as_slice().to_vec();
+        paar.signing_key.as_ref_mut().zeroize();
         Self {
             name,
             ed_privat,
             ed_oeffentlich,
             mldsa_saat,
-            mldsa_oeffentlich: paar.verification_key.as_slice().to_vec(),
+            mldsa_oeffentlich,
         }
     }
 
@@ -168,7 +177,7 @@ impl Konto {
             kontext,
             k.random_array().map_err(krypto("rand"))?,
         );
-        zeroize::Zeroize::zeroize(paar.signing_key.as_ref_mut());
+        paar.signing_key.as_ref_mut().zeroize();
         let ml = ml.map_err(krypto("ml-dsa sign"))?;
         Ok(ml.as_slice().to_vec())
     }

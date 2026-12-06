@@ -15,7 +15,8 @@
 
 use openmls::prelude::{OpenMlsProvider as _, OpenMlsRand as _};
 use tls_codec::{
-    DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
+    DeserializeBytes, SecretVLBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize,
+    VLBytes,
 };
 use zeroize::Zeroizing;
 
@@ -38,7 +39,7 @@ pub struct Kopplungscode {
 #[derive(TlsSerialize, TlsDeserializeBytes, TlsSize)]
 struct Kopplungspaket {
     version: u8,
-    konto: VLBytes,
+    konto: SecretVLBytes,
     nachweis: Geraetenachweis,
     daten: VLBytes,
 }
@@ -126,7 +127,7 @@ pub fn verschliessen(
     let nachweis = konto.geraet_bestaetigen(c.geraet_ed25519.as_slice())?;
     let p = Kopplungspaket {
         version: VERSION,
-        konto: konto.exportieren()?.to_vec().into(),
+        konto: konto.exportieren()?.as_slice().into(),
         nachweis,
         daten: daten.to_vec().into(),
     };

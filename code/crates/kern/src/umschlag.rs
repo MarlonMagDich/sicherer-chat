@@ -6,7 +6,8 @@
 use openmls::prelude::{OpenMlsCrypto, OpenMlsProvider as _, OpenMlsRand as _};
 use openmls_traits::types::{HpkeCiphertext, HpkePrivateKey};
 use tls_codec::{
-    DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
+    DeserializeBytes, SecretVLBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize,
+    VLBytes,
 };
 use zeroize::Zeroizing;
 
@@ -81,14 +82,14 @@ impl Postfachschluessel {
 
     pub fn exportieren(&self) -> Ergebnis<Zeroizing<Vec<u8>>> {
         let v = (
-            VLBytes::from(self.privat.to_vec()),
+            SecretVLBytes::from(self.privat.to_vec()),
             VLBytes::from(self.oeffentlich.clone()),
         );
         Ok(Zeroizing::new(v.tls_serialize_detached()?))
     }
 
     pub fn importieren(bytes: &[u8]) -> Ergebnis<Self> {
-        let (p, o) = <(VLBytes, VLBytes)>::tls_deserialize_exact_bytes(bytes)?;
+        let (p, o) = <(SecretVLBytes, VLBytes)>::tls_deserialize_exact_bytes(bytes)?;
         Ok(Self {
             privat: p.as_slice().into(),
             oeffentlich: o.into(),

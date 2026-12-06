@@ -5,7 +5,7 @@ use openmls_libcrux_crypto::CryptoProvider;
 use openmls_traits::signatures::{Signer, SignerError};
 use openmls_traits::types::SignatureScheme;
 use tls_codec::{
-    DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
+    DeserializeBytes, SecretVLBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize,
 };
 use zeroize::Zeroizing;
 
@@ -26,7 +26,7 @@ pub struct Geraet {
 struct GeraetExport {
     version: u8,
     nachweis: Geraetenachweis,
-    privat: VLBytes,
+    privat: SecretVLBytes,
 }
 
 impl Geraet {

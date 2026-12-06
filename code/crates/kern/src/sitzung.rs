@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use tls_codec::{
-    DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
+    DeserializeBytes, SecretVLBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize,
+    VLBytes,
 };
 use zeroize::Zeroizing;
 
@@ -31,10 +32,10 @@ pub use selbsttest::selbsttest;
 #[derive(TlsSerialize, TlsDeserializeBytes, TlsSize)]
 struct Abbild {
     version: u8,
-    konto: VLBytes,
-    geraet: VLBytes,
-    postfach: VLBytes,
-    anbieter: VLBytes,
+    konto: SecretVLBytes,
+    geraet: SecretVLBytes,
+    postfach: SecretVLBytes,
+    anbieter: SecretVLBytes,
     gruppen: Vec<VLBytes>,
 }
 
@@ -108,10 +109,10 @@ impl Sitzung {
     pub fn exportieren(&self) -> Ergebnis<Zeroizing<Vec<u8>>> {
         let a = Abbild {
             version: VERSION,
-            konto: self.konto.exportieren()?.to_vec().into(),
-            geraet: self.geraet.exportieren()?.to_vec().into(),
-            postfach: self.postfach.exportieren()?.to_vec().into(),
-            anbieter: self.anbieter.exportieren()?.to_vec().into(),
+            konto: self.konto.exportieren()?.as_slice().into(),
+            geraet: self.geraet.exportieren()?.as_slice().into(),
+            postfach: self.postfach.exportieren()?.as_slice().into(),
+            anbieter: self.anbieter.exportieren()?.as_slice().into(),
             gruppen: self.gruppen.keys().map(|k| k.clone().into()).collect(),
         };
         Ok(Zeroizing::new(a.tls_serialize_detached()?))

@@ -47,7 +47,7 @@ pub(crate) fn draht(m: &MlsMessageOut) -> Ergebnis<Vec<u8>> {
 }
 
 /// Own commit waiting for the server's ordering ack.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Ausgang {
     /// Commit for the delivery service (epoch [`Ausgang::epoche`]).
     pub commit: Vec<u8>,
@@ -58,6 +58,17 @@ pub struct Ausgang {
     /// Delivery token of the epoch this commit leads to (`neuer_token` for the server), taken
     /// from the staged commit so it can be registered before the merge.
     pub neuer_token: Zeroizing<[u8; 32]>,
+}
+
+impl std::fmt::Debug for Ausgang {
+    /// Without the delivery token (PA-08).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ausgang")
+            .field("commit", &self.commit.len())
+            .field("welcome", &self.welcome.as_ref().map(Vec::len))
+            .field("epoche", &self.epoche)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A chat group on one device.
