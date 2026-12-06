@@ -9,6 +9,7 @@
   import Kontakte from "./ansichten/Kontakte.svelte";
   import Registrieren from "./ansichten/Registrieren.svelte";
   import Geraete from "./ansichten/Geraete.svelte";
+  import Versionen from "./ansichten/Versionen.svelte";
   import Koppeln from "./ansichten/Koppeln.svelte";
   import { kernSelbsttest } from "./kern";
   import { Api } from "./lib/api";
@@ -28,6 +29,7 @@
   let offenerChat = $state("");
   let gruppeNeu = $state(false);
   let geraeteOffen = $state(false);
+  let versionenOffen = $state(false);
   let gruppenInfo = $state(false);
 
   void app.starten(location.hash).then(() => {
@@ -96,7 +98,7 @@
         <button class="nav" type="button" aria-current={$ansicht === "kontakte" ? "page" : undefined}
           onclick={() => { kontakteNeu++; app.zeigen("kontakte"); }}>Kontakte</button>
         <button class="nav" type="button" aria-current={$ansicht === "einstellungen" ? "page" : undefined}
-          onclick={() => { geraeteOffen = false; app.zeigen("einstellungen"); }}>Einstellungen</button>
+          onclick={() => { geraeteOffen = false; versionenOffen = false; app.zeigen("einstellungen"); }}>Einstellungen</button>
         <button class="knopf zweit klein" type="button" onclick={app.sperren}>Sperren</button>
       </nav>
     {/if}
@@ -144,9 +146,11 @@
   <main class="inhalt">
     {#if geraeteOffen}
       <Geraete {konto} zurueck={() => (geraeteOffen = false)} />
+    {:else if versionenOffen}
+      <Versionen zurueck={() => (versionenOffen = false)} />
     {:else}
       <Einstellungen {konto} sperrzeitGeaendert={app.sperrzeit} geloescht={app.zurueckgesetzt}
-        geraeteOeffnen={() => (geraeteOffen = true)} />
+        geraeteOeffnen={() => (geraeteOffen = true)} versionenOeffnen={() => (versionenOffen = true)} />
     {/if}
   </main>
 {:else}

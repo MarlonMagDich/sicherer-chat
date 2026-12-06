@@ -10,6 +10,24 @@ export interface Stand {
   aktiv?: string;
   notizen?: string[];
   bereit?: string;
+  /** SHA-256 (hex) of the pinned manifest as signed – compare with /versionen.json. */
+  manifest?: string;
+}
+
+/** Entry of the published version list (/versionen.json, werkzeuge/release.mjs). */
+export interface Veroeffentlicht {
+  version: string;
+  datum: string;
+  commit: string;
+  manifest: string;
+  notizen: string[];
+  release: string;
+}
+
+export async function veroeffentlicht(): Promise<Veroeffentlicht[]> {
+  const r = await fetch("/versionen.json", { cache: "no-store" });
+  if (!r.ok) throw new Error(`versionen ${r.status}`);
+  return (await r.json()) as Veroeffentlicht[];
 }
 
 /** Whether this build uses the pinning service worker (production web build, not native). */

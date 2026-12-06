@@ -13,8 +13,10 @@
     geloescht: () => void;
     /** Opens „Geräte“. */
     geraeteOeffnen: () => void;
+    /** Opens „Versionen“. */
+    versionenOeffnen: () => void;
   }
-  let { konto, sperrzeitGeaendert, geloescht, geraeteOeffnen }: Props = $props();
+  let { konto, sperrzeitGeaendert, geloescht, geraeteOeffnen, versionenOeffnen }: Props = $props();
 
   const fehlerText = (f: unknown, sonst: string) => (f instanceof ApiFehler ? f.message : sonst);
 
@@ -202,6 +204,13 @@
   </div>
 
   <h2>Sicherheit</h2>
+  <div class="karte">
+    <h3>App-Version</h3>
+    <p>Die App läuft nur in einer signierten, geprüften Version. Prüfwerte aller Versionen sind veröffentlicht.</p>
+    <div class="zeile">
+      <button class="knopf zweit" type="button" onclick={versionenOeffnen}>Versionen anzeigen</button>
+    </div>
+  </div>
   <div class="karte">
     <div class="feld">
       <label for="sperrzeit">Automatisch sperren nach</label>

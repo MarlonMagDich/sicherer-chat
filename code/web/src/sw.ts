@@ -36,7 +36,12 @@ const versionen = new Versionen({
   },
 });
 
-type Auftrag = { art: "pruefen" | "aktivieren" | "status" };
+async function sha256Hex(daten: Uint8Array<ArrayBuffer>): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", daten));
+  return Array.from(h, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+type Auftrag ={ art: "pruefen" | "aktivieren" | "status" };
 
 self.addEventListener("install", (ereignis) => {
   // First install pins the server's signed version (trust on first use); a failed check leaves
@@ -71,7 +76,8 @@ self.addEventListener("message", (ereignis) => {
     if (auftrag.art === "aktivieren") return { aktiviert: await versionen.aktivieren() };
     const z = await versionen.zustand();
     const aktiv = await versionen.aktiv();
-    return { aktiv: aktiv?.version, notizen: aktiv?.notizen, bereit: z.bereit?.version };
+    const hash = z.aktiv ? await sha256Hex(new TextEncoder().encode(z.aktiv.manifest)) : undefined;
+    return { aktiv: aktiv?.version, notizen: aktiv?.notizen, bereit: z.bereit?.version, manifest: hash };
   })().catch((e: unknown) => ({ stand: "fehler", meldung: String(e) }));
   ereignis.waitUntil(arbeit.then((a) => port.postMessage(a)));
 });

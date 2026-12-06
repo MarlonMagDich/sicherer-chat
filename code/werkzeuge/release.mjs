@@ -7,11 +7,14 @@
 //   node werkzeuge/release.mjs fingerabdruck    SHA-256 of the public key (hex)
 //   node werkzeuge/release.mjs signieren        manifest of web/dist, signed → dist/manifest.sig.json
 //   node werkzeuge/release.mjs pruefen          dist against its manifest and the compiled-in key
+//   node werkzeuge/release.mjs veroeffentlichen [--probe]  versionen.json + GitHub release
 //
 // The secret comes only from the environment: RELEASE_GEHEIM="$(werkstatt-zugang wert
 // release-signatur privat)". It is never printed or written to a file.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +23,8 @@ const WEB = join(CODE, "web");
 const PKG = join(WEB, "src/kern/pkg");
 const DIST = process.env.RELEASE_DIST ?? join(WEB, "dist");
 const MANIFEST_DATEI = "manifest.sig.json";
+const VERSIONSLISTE = join(CODE, "versionen.json");
+const REPO = "MarlonMagDich/sicherer-chat";
 // Not part of the signed set: the signature itself and the published version list (T06).
 const AUSGENOMMEN = new Set(["/" + MANIFEST_DATEI, "/versionen.json"]);
 
@@ -67,6 +72,36 @@ const befehle = {
     const ziel = join(DIST, MANIFEST_DATEI);
     writeFileSync(ziel, JSON.stringify({ manifest: text, signatur: Buffer.from(signatur).toString("base64") }) + "\n");
     console.log(`signed ${manifest.version}: ${Object.keys(manifest.dateien).length} files → ${ziel}`);
+    const liste = versionsliste(eintragErstellen(manifest, text));
+    writeFileSync(join(DIST, "versionen.json"), JSON.stringify(liste, null, 2) + "\n");
+  },
+  // Publishes the signed dist: records it in code/versionen.json (commit that afterwards) and
+  // creates the GitHub release v<version> with the signed manifest and the file hash list.
+  // `--probe` only checks and prints what would be done.
+  veroeffentlichen(argumente) {
+    const probe = argumente.includes("--probe");
+    const fehler = distPruefen();
+    if (fehler.length) throw new Error(`dist does not match its manifest:\n${fehler.join("\n")}`);
+    const { manifest: text } = JSON.parse(readFileSync(join(DIST, MANIFEST_DATEI), "utf8"));
+    const manifest = JSON.parse(text);
+    const eintrag = eintragErstellen(manifest, text);
+    const liste = versionsliste(eintrag);
+    const hashliste = join(mkdtempSync(join(tmpdir(), "release-")), `sha256-${manifest.version}.txt`);
+    writeFileSync(hashliste, Object.entries(manifest.dateien).map(([p, h]) => `${h}  ${p}`).join("\n") + "\n");
+    const gh = [
+      "release", "create", `v${manifest.version}`, join(DIST, MANIFEST_DATEI), hashliste,
+      "--target", eintrag.commit, "--title", `Sicherer Chat ${manifest.version}`,
+      "--notes", `${manifest.notizen.map((n) => `- ${n}`).join("\n")}\n\nManifest SHA-256: \`${eintrag.manifest}\`\n` +
+        `Release key SHA-256: \`${sha256(eingebauterSchluessel())}\``,
+    ];
+    if (probe) {
+      console.log(JSON.stringify(eintrag, null, 2));
+      console.log(`would run: gh ${gh.slice(0, 7).join(" ")} …`);
+      return;
+    }
+    writeFileSync(VERSIONSLISTE, JSON.stringify(liste, null, 2) + "\n");
+    execFileSync("gh", gh, { stdio: "inherit", cwd: CODE });
+    console.log(`published ${manifest.version}; commit code/versionen.json`);
   },
   pruefen() {
     const fehler = distPruefen();
@@ -104,6 +139,38 @@ function dateiHashes() {
   };
   gehen(DIST);
   return Object.fromEntries(Object.entries(dateien).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** Published record of a version: what users compare (manifest SHA-256 = hash over all file
+ *  hashes, as signed) plus where it came from. */
+function eintragErstellen(manifest, text) {
+  const git = (...a) => execFileSync("git", a, { cwd: CODE, encoding: "utf8" }).trim();
+  const epoche = Number(process.env.SOURCE_DATE_EPOCH ?? git("log", "-1", "--format=%ct"));
+  return {
+    version: manifest.version,
+    datum: new Date(epoche * 1000).toISOString().slice(0, 10),
+    commit: process.env.RELEASE_COMMIT ?? git("rev-parse", "HEAD"),
+    manifest: sha256(text),
+    notizen: manifest.notizen,
+    release: `https://github.com/${REPO}/releases/tag/v${manifest.version}`,
+  };
+}
+
+/** code/versionen.json plus `eintrag`, newest first. A version already published with another
+ *  manifest is an error: a version number is never reused. */
+function versionsliste(eintrag) {
+  let liste = [];
+  try {
+    liste = JSON.parse(readFileSync(VERSIONSLISTE, "utf8"));
+  } catch {
+    // first release
+  }
+  const alt = liste.find((e) => e.version === eintrag.version);
+  if (alt && alt.manifest !== eintrag.manifest) {
+    throw new Error(`version ${eintrag.version} was already published with another manifest`);
+  }
+  if (!alt) liste.unshift(eintrag);
+  return liste;
 }
 
 function eingebauterSchluessel() {
