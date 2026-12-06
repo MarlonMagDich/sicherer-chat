@@ -29,7 +29,7 @@ use crate::konto::{
     MAX_CREDENTIAL, NeuesGeraet, Sitzung, herausforderung_verbrauchen, signaturen_pruefen,
     sitzung_anlegen,
 };
-use crate::{Eingabe, Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, zufall};
+use crate::{Eingabe, Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, postfaecher, zufall};
 
 /// Maximum devices per account.
 pub const MAX_GERAETE: i64 = 10;
@@ -210,12 +210,16 @@ async fn entfernen(
     if id == s.geraet {
         return Err(Fehler::Ungueltig("eigenes_geraet"));
     }
-    let n = z.db().execute(
+    let mut conn = z.db();
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    postfaecher::postfaecher_entfernen(&tx, s.konto, Some(id))?;
+    let n = tx.execute(
         "DELETE FROM geraete WHERE id = ?1 AND konto = ?2",
         params![id, s.konto],
     )?;
     if n == 0 {
         return Err(Fehler::NichtGefunden);
     }
+    tx.commit()?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -175,6 +175,34 @@ CREATE TABLE push_wecker (
 ) WITHOUT ROWID;
 CREATE INDEX push_wecker_geraet ON push_wecker(geraet);
 "#,
+    r#"
+-- BA-13 PB-09: account and device ids are never reused (AUTOINCREMENT), so mailboxes and
+-- rate-limit keys derived from them cannot pass to a later account. Rebuilt with their data;
+-- runs with foreign keys off (see `migrieren`), references by name stay valid.
+-- gruppen_postfaecher.tag is from now on the last day with a deposit or fetch (PB-08).
+CREATE TABLE konten_neu (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    tag INTEGER NOT NULL
+) STRICT;
+INSERT INTO konten_neu (id, name, tag) SELECT id, name, tag FROM konten;
+DROP TABLE konten;
+ALTER TABLE konten_neu RENAME TO konten;
+
+CREATE TABLE geraete_neu (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    konto INTEGER NOT NULL REFERENCES konten(id) ON DELETE CASCADE,
+    ed25519 BLOB NOT NULL UNIQUE,
+    mldsa BLOB NOT NULL,
+    credential BLOB NOT NULL,
+    tag INTEGER NOT NULL
+) STRICT;
+INSERT INTO geraete_neu (id, konto, ed25519, mldsa, credential, tag)
+    SELECT id, konto, ed25519, mldsa, credential, tag FROM geraete;
+DROP TABLE geraete;
+ALTER TABLE geraete_neu RENAME TO geraete;
+CREATE INDEX geraete_konto ON geraete(konto);
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.
@@ -201,14 +229,41 @@ fn einrichten(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 fn migrieren(conn: &Connection) -> rusqlite::Result<()> {
+    migrieren_bis(conn, MIGRATIONEN.len())
+}
+
+/// Applies pending migrations up to number `bis` (tests build older schema versions with it).
+/// Foreign keys are off meanwhile (table rebuilds would otherwise cascade-delete); each step
+/// must leave no violation behind, checked before its commit.
+#[doc(hidden)]
+pub fn migrieren_bis(conn: &Connection, bis: usize) -> rusqlite::Result<()> {
     let stand: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    for (i, sql) in MIGRATIONEN.iter().enumerate().skip(stand as usize) {
-        let tx = conn.unchecked_transaction()?;
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", i as i64 + 1)?;
-        tx.commit()?;
+    if stand as usize >= bis {
+        return Ok(());
     }
-    Ok(())
+    conn.execute_batch("PRAGMA foreign_keys = OFF")?;
+    let ergebnis = (|| {
+        for (i, sql) in MIGRATIONEN
+            .iter()
+            .enumerate()
+            .take(bis)
+            .skip(stand as usize)
+        {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(sql)?;
+            if tx.prepare("PRAGMA foreign_key_check")?.exists([])? {
+                return Err(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+                    Some(format!("migration {} breaks foreign keys", i + 1)),
+                ));
+            }
+            tx.pragma_update(None, "user_version", i as i64 + 1)?;
+            tx.commit()?;
+        }
+        Ok(())
+    })();
+    conn.execute_batch("PRAGMA foreign_keys = ON")?;
+    ergebnis
 }
 
 /// Reads a setting from `einstellungen`.

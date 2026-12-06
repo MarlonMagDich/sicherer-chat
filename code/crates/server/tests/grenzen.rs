@@ -631,3 +631,114 @@ async fn gruppen_postfaecher_begrenzt_und_ablaufend() {
     assert_eq!(u.anzahl("SELECT COUNT(*) FROM gruppen_token"), 1);
     assert_eq!(u.anzahl("SELECT COUNT(*) FROM lesemarken WHERE art = 1"), 0);
 }
+
+/// PB-09: migration to AUTOINCREMENT keeps the data; deleted ids are not handed out again.
+#[test]
+fn migration_ids_nicht_wiederverwendet() {
+    let d = tempfile::tempdir().unwrap();
+    let pfad = d.path().join("chat.db");
+    {
+        let c = rusqlite::Connection::open(&pfad).unwrap();
+        server::db::migrieren_bis(&c, 3).unwrap();
+        c.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             INSERT INTO konten (id, name, tag) VALUES (1, 'alice', 0), (2, 'bob', 0);
+             INSERT INTO geraete (id, konto, ed25519, mldsa, credential, tag)
+                 VALUES (1, 1, x'01', x'00', x'00', 0), (2, 2, x'02', x'00', x'00', 0);
+             INSERT INTO sitzungen (token_hash, geraet, ablauf_tag) VALUES (x'aa', 1, 99), (x'bb', 2, 99);
+             INSERT INTO geraete_postfaecher (token_hash, geraet) VALUES (x'a1', 1), (x'b2', 2);
+             INSERT INTO anfrage_postfaecher (konto) VALUES (1), (2);
+             INSERT INTO schluesselpakete (geraet, paket, tag) VALUES (2, x'01', 0);",
+        )
+        .unwrap();
+    }
+    let c = server::db::oeffnen(&pfad).unwrap();
+    let zahl = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(zahl("SELECT COUNT(*) FROM sitzungen"), 2, "data kept");
+    assert_eq!(zahl("SELECT COUNT(*) FROM schluesselpakete"), 1);
+    assert_eq!(zahl("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
+    assert_eq!(zahl("SELECT foreign_keys FROM pragma_foreign_keys"), 1);
+    // Cascades still work against the rebuilt tables.
+    c.execute("DELETE FROM konten WHERE id = 2", []).unwrap();
+    assert_eq!(zahl("SELECT COUNT(*) FROM geraete"), 1);
+    assert_eq!(zahl("SELECT COUNT(*) FROM sitzungen"), 1);
+    assert_eq!(zahl("SELECT COUNT(*) FROM schluesselpakete"), 0);
+    // The highest ids were deleted; new rows get fresh ones.
+    c.execute("INSERT INTO konten (name, tag) VALUES ('neu', 0)", [])
+        .unwrap();
+    assert_eq!(c.last_insert_rowid(), 3);
+    c.execute("DELETE FROM geraete WHERE id = 1", []).unwrap();
+    c.execute(
+        "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag) VALUES (3, x'03', x'00', x'00', 0)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(c.last_insert_rowid(), 3);
+}
+
+/// PB-09: deleting an account or device removes its inbox and contact-request items.
+#[tokio::test]
+async fn loeschen_entfernt_postfaecher() {
+    let u = umgebung();
+    let (a, c) = (u.sitzung(1), u.sitzung(3));
+    // A second device of alice (4) with its own inbox.
+    u.z.db()
+        .execute_batch(
+            "INSERT INTO geraete (id, konto, ed25519, mldsa, credential, tag)
+                 VALUES (4, 1, x'04', x'00', x'00', 0);
+             INSERT INTO geraete_postfaecher (token_hash, geraet) VALUES (randomblob(32), 4);",
+        )
+        .unwrap();
+    let inbox4: Vec<u8> =
+        u.z.db()
+            .query_row(
+                "SELECT token_hash FROM geraete_postfaecher WHERE geraet = 4",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+    let inbox4: [u8; 32] = inbox4.try_into().unwrap();
+    for ziel in [
+        an_geraet(&inbox4, 10),
+        an_geraet(&[0x41; 32], 10),
+        anfrage("alice", 10),
+    ] {
+        assert_eq!(u.rufen(&c, ziel)["ok"], true);
+    }
+    // Alice's device 1 acknowledges the request item (read mark in the request mailbox).
+    let r = u.rufen(
+        &a,
+        json!({ "typ": "quittieren", "ziel": "anfrage", "bis": 0 }),
+    );
+    assert_eq!(r["ok"], true, "{r}");
+    let r = u.rufen(
+        &u.sitzung(4),
+        json!({ "typ": "quittieren", "ziel": "anfrage", "bis": 0 }),
+    );
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(u.anzahl("SELECT COUNT(*) FROM nachrichten"), 3);
+    assert_eq!(u.anzahl("SELECT COUNT(*) FROM lesemarken WHERE art = 3"), 2);
+
+    let (s, _) = u.http("DELETE", "/api/geraete/4", &a, Body::empty()).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(
+        u.anzahl("SELECT COUNT(*) FROM nachrichten"),
+        2,
+        "device 4 inbox emptied"
+    );
+    assert_eq!(u.anzahl("SELECT COUNT(*) FROM lesemarken WHERE art = 3"), 1);
+
+    let (s, _) = u.http("DELETE", "/api/konto", &a, Body::empty()).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(
+        u.anzahl("SELECT COUNT(*) FROM nachrichten"),
+        0,
+        "inbox and requests gone"
+    );
+    assert_eq!(u.anzahl("SELECT COUNT(*) FROM lesemarken"), 0);
+    // A new account does not get alice's id.
+    u.z.db()
+        .execute("INSERT INTO konten (name, tag) VALUES ('dora', 0)", [])
+        .unwrap();
+    assert_eq!(u.z.db().last_insert_rowid(), 4);
+}

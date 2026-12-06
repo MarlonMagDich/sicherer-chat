@@ -31,7 +31,7 @@ pub(crate) use crate::sitzung::sitzung_anlegen;
 pub use crate::sitzung::{SITZUNG_TAGE, Sitzung};
 use crate::{
     Eingabe, Fehler, Registrierung, Zustand, aus_b64, aus_b64_fest, b64, db, einladungen, hash,
-    zufall,
+    postfaecher, zufall,
 };
 
 /// Maximum size of the opaque MLS credential.
@@ -218,8 +218,12 @@ async fn name_frei(
 }
 
 async fn loeschen(State(z): State<Zustand>, s: Sitzung) -> Result<StatusCode, Fehler> {
-    z.db()
-        .execute("DELETE FROM konten WHERE id = ?1", [s.konto])?;
+    let mut conn = z.db();
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Mailbox items are keyed by inbox address / account id, not linked by foreign key (PB-09).
+    postfaecher::postfaecher_entfernen(&tx, s.konto, None)?;
+    tx.execute("DELETE FROM konten WHERE id = ?1", [s.konto])?;
+    tx.commit()?;
     Ok(StatusCode::NO_CONTENT)
 }
 

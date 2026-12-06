@@ -67,6 +67,43 @@ pub fn anfrage_einwerfen(
     Ok((konto, seq))
 }
 
+/// Deletes items and read marks of the device inboxes of account `konto` (only device `geraet`
+/// if given) before the account or device row goes (PB-09). Whole account: also its
+/// contact-request mailbox; single device: only its read mark there. Caller's transaction.
+pub fn postfaecher_entfernen(
+    conn: &Connection,
+    konto: i64,
+    geraet: Option<i64>,
+) -> Result<(), Fehler> {
+    let eingaenge =
+        "SELECT p.token_hash FROM geraete_postfaecher p JOIN geraete g ON g.id = p.geraet
+                     WHERE g.konto = ?2 AND (?3 IS NULL OR g.id = ?3)";
+    for tabelle in ["nachrichten", "lesemarken"] {
+        conn.execute(
+            &format!("DELETE FROM {tabelle} WHERE art = ?1 AND postfach IN ({eingaenge})"),
+            params![art::GERAET, konto, geraet],
+        )?;
+    }
+    let anfrage = konto.to_be_bytes();
+    match geraet {
+        None => {
+            for tabelle in ["nachrichten", "lesemarken"] {
+                conn.execute(
+                    &format!("DELETE FROM {tabelle} WHERE art = ?1 AND postfach = ?2"),
+                    params![art::ANFRAGE, anfrage],
+                )?;
+            }
+        }
+        Some(g) => {
+            conn.execute(
+                "DELETE FROM lesemarken WHERE art = ?1 AND postfach = ?2 AND leser = ?3",
+                params![art::ANFRAGE, anfrage, g.to_be_bytes()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn einfuegen(
     conn: &Connection,
     art: i64,
