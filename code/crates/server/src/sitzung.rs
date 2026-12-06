@@ -5,12 +5,16 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use rusqlite::{OptionalExtension, params};
 
-use crate::{Fehler, Zustand, aus_b64_fest, b64, hash};
+use crate::{Fehler, Zustand, aus_b64_fest, hash};
 
 /// Sessions last 30 days (day granularity); then the device logs in again.
 pub const SITZUNG_TAGE: i64 = 30;
 
-pub(crate) fn sitzung_anlegen(
+/// Open sessions per device (PB-02); a new login ends the oldest one beyond this.
+pub const MAX_SITZUNGEN: i64 = 5;
+
+/// Stores a new session; the device keeps only its newest [`MAX_SITZUNGEN`] sessions.
+pub fn sitzung_anlegen(
     conn: &rusqlite::Connection,
     token: &[u8; 32],
     geraet: i64,
@@ -19,6 +23,11 @@ pub(crate) fn sitzung_anlegen(
     conn.execute(
         "INSERT INTO sitzungen (token_hash, geraet, ablauf_tag) VALUES (?1, ?2, ?3)",
         params![hash(token), geraet, heute + SITZUNG_TAGE],
+    )?;
+    conn.execute(
+        "DELETE FROM sitzungen WHERE geraet = ?1 AND rowid NOT IN
+         (SELECT rowid FROM sitzungen WHERE geraet = ?1 ORDER BY rowid DESC LIMIT ?2)",
+        params![geraet, MAX_SITZUNGEN],
     )?;
     Ok(())
 }
@@ -53,9 +62,16 @@ impl Sitzung {
         })
     }
 
-    /// Rate-limit key for this session.
+    /// Rate-limit key for this device (PB-02: not per session, so new logins do not multiply
+    /// the limit).
     pub fn schluessel(&self, zweck: &str) -> String {
-        format!("sitzung:{}:{zweck}", b64(&self.token_hash[..12]))
+        format!("geraet:{}:{zweck}", self.geraet)
+    }
+
+    /// Rate-limit key for the whole account (lookups of other accounts, contact codes, device
+    /// tickets, contact requests: up to 10 devices must not multiply these limits).
+    pub fn konto_schluessel(&self, zweck: &str) -> String {
+        format!("konto:{}:{zweck}", self.konto)
     }
 }
 

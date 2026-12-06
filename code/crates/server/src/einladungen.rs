@@ -108,8 +108,11 @@ async fn kontaktcode_einloesen(
     Eingabe(a): Eingabe<Einloesen>,
 ) -> Result<Json<Value>, Fehler> {
     let jetzt = z.jetzt();
-    z.begrenzer
-        .zaehlen(s.schluessel("kontaktcode"), grenze::KONTAKTCODE, jetzt)?;
+    z.begrenzer.zaehlen(
+        s.konto_schluessel("kontaktcode"),
+        grenze::KONTAKTCODE,
+        jetzt,
+    )?;
     let ungueltig = || Fehler::Abgelehnt("code_ungueltig");
     let h = pruefen(&a.code, jetzt).ok_or_else(ungueltig)?;
     let name: Option<String> = z

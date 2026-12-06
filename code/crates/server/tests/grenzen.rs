@@ -1,12 +1,210 @@
 //! Resource limits (BA-13 T08, findings PB-02 … PB-12 of the security review).
 
 use std::net::IpAddr;
+use std::sync::Arc;
 
-use server::Fehler;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use rusqlite::params;
+use serde_json::{Value, json};
 use server::begrenzung::{Begrenzer, ClientIp};
+use server::relais::befehl;
+use server::sitzung::{MAX_SITZUNGEN, Sitzung, sitzung_anlegen};
+use server::{Fehler, Konfig, TestUhr, Zustand, b64, zufall};
+use tower::ServiceExt;
+
+const START: u64 = 1_798_804_800;
 
 fn ip(text: &str) -> ClientIp {
     ClientIp(Some(text.parse::<IpAddr>().unwrap()))
+}
+
+/// Server with accounts `alice` (1), `bob` (2), `carol` (3), one device each (same id).
+struct Umgebung {
+    z: Zustand,
+    app: axum::Router,
+    uhr: Arc<TestUhr>,
+    _verzeichnis: tempfile::TempDir,
+}
+
+fn umgebung() -> Umgebung {
+    umgebung_mit(|_| {})
+}
+
+fn umgebung_mit(anpassen: impl FnOnce(&mut Konfig)) -> Umgebung {
+    let verzeichnis = tempfile::tempdir().unwrap();
+    let mut konfig = Konfig {
+        daten: verzeichnis.path().join("daten"),
+        web: verzeichnis.path().join("web"),
+        ..Konfig::default()
+    };
+    anpassen(&mut konfig);
+    let uhr = Arc::new(TestUhr::neu(START));
+    let z = Zustand::oeffnen(konfig.clone(), uhr.clone()).unwrap();
+    {
+        let db = z.db();
+        for (id, name) in [(1i64, "alice"), (2, "bob"), (3, "carol")] {
+            db.execute(
+                "INSERT INTO konten (id, name, tag) VALUES (?1, ?2, 0)",
+                params![id, name],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO geraete (id, konto, ed25519, mldsa, credential, tag)
+                 VALUES (?1, ?1, ?2, x'00', x'00', 0)",
+                params![id, vec![id as u8; 32]],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO geraete_postfaecher (token_hash, geraet) VALUES (?1, ?2)",
+                params![vec![0x40 + id as u8; 32], id],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO anfrage_postfaecher (konto) VALUES (?1)",
+                params![id],
+            )
+            .unwrap();
+        }
+    }
+    let app = server::app(z.clone(), &konfig.web);
+    Umgebung {
+        z,
+        app,
+        uhr,
+        _verzeichnis: verzeichnis,
+    }
+}
+
+impl Umgebung {
+    /// A new session (base64url token) for device `geraet`.
+    fn sitzung(&self, geraet: i64) -> String {
+        let token = zufall::<32>();
+        sitzung_anlegen(&self.z.db(), &token, geraet, self.z.heute()).unwrap();
+        b64(&token)
+    }
+
+    fn rufen(&self, sitzung: &str, b: Value) -> Value {
+        befehl(&self.z, Some(sitzung), &b.to_string())
+    }
+
+    async fn http(
+        &self,
+        methode: &str,
+        pfad: &str,
+        sitzung: &str,
+        body: Body,
+    ) -> (StatusCode, Value) {
+        let a = Request::builder()
+            .method(methode)
+            .uri(pfad)
+            .header("authorization", format!("Bearer {sitzung}"))
+            .header("content-type", "application/json")
+            .body(body)
+            .unwrap();
+        let r = self.app.clone().oneshot(a).await.unwrap();
+        let s = r.status();
+        let b = r.into_body().collect().await.unwrap().to_bytes();
+        (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    fn anzahl(&self, sql: &str) -> i64 {
+        self.z.db().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+}
+
+/// PB-02: limits count per device/account, not per session; sessions per device are capped;
+/// one name's key packages cannot be drained by many callers.
+#[tokio::test]
+async fn grenzen_pro_geraet_nicht_pro_sitzung() {
+    let u = umgebung();
+    // Sessions: only the newest MAX_SITZUNGEN of a device stay valid.
+    let sitzungen: Vec<String> = (0..MAX_SITZUNGEN + 3).map(|_| u.sitzung(1)).collect();
+    assert_eq!(
+        u.anzahl("SELECT COUNT(*) FROM sitzungen WHERE geraet = 1"),
+        MAX_SITZUNGEN
+    );
+    assert!(Sitzung::pruefen(&u.z, &sitzungen[0]).is_err());
+    assert!(Sitzung::pruefen(&u.z, sitzungen.last().unwrap()).is_ok());
+
+    // Key-package lookups: 60 per account; a fresh session does not reset the budget.
+    let a = u.sitzung(1);
+    for i in 0..60 {
+        let (s, _) = u
+            .http(
+                "GET",
+                &format!("/api/schluesselpakete/nix{i}"),
+                &a,
+                Body::empty(),
+            )
+            .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+    let frisch = u.sitzung(1);
+    let (s, v) = u
+        .http(
+            "GET",
+            "/api/schluesselpakete/nixmehr",
+            &frisch,
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("zu_viele_anfragen"))
+    );
+
+    // Contact-request deposits by name: 100 per sending account.
+    let b = u.sitzung(2);
+    let anfrage =
+        |name: &str| json!({ "typ": "einwerfen", "ziel": "anfrage", "name": name, "daten": "AQ" });
+    for i in 0..100 {
+        assert_eq!(
+            u.rufen(&b, anfrage(&format!("raten{i}")))["fehler"],
+            "nicht_gefunden"
+        );
+    }
+    assert_eq!(
+        u.rufen(&u.sitzung(2), anfrage("raten"))["fehler"],
+        "zu_viele_anfragen"
+    );
+
+    // Draining: carol's packages are handed out at most 30 times per hour, whoever asks.
+    {
+        let db = u.z.db();
+        for _ in 0..50 {
+            db.execute(
+                "INSERT INTO schluesselpakete (geraet, paket, tag) VALUES (3, x'01', ?1)",
+                [u.z.heute()],
+            )
+            .unwrap();
+        }
+    }
+    let c = u.sitzung(3);
+    let mut abgewiesen = 0;
+    for i in 0..40 {
+        // Alternate between bob and carol herself (own lookups count for the name too).
+        let wer = if i % 2 == 0 { &b } else { &c };
+        let (s, _) = u
+            .http("GET", "/api/schluesselpakete/carol", wer, Body::empty())
+            .await;
+        if s == StatusCode::TOO_MANY_REQUESTS {
+            abgewiesen += 1;
+        }
+    }
+    assert_eq!(abgewiesen, 10);
+    // Only bob's 15 accepted lookups consumed a package (carol has no other device).
+    assert_eq!(
+        u.anzahl("SELECT COUNT(*) FROM schluesselpakete WHERE geraet = 3"),
+        50 - 15
+    );
+    // An hour later the budget is back.
+    u.uhr.vorstellen(3600);
+    let (s, _) = u
+        .http("GET", "/api/schluesselpakete/carol", &b, Body::empty())
+        .await;
+    assert_eq!(s, StatusCode::OK);
 }
 
 /// PB-03: IPv6 clients are limited per /64, the counter map is bounded.

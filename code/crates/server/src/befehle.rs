@@ -236,6 +236,10 @@ fn einwerfen(z: &Zustand, s: &Sitzung, b: &Befehl, heute: i64) -> Result<Value, 
             (p, json!({ "seq": seq }))
         }
         "anfrage" => {
+            // Per sending account (PB-02): deposits by name must not probe names at the
+            // relay's high deposit rate.
+            z.begrenzer
+                .zaehlen(s.konto_schluessel("anfrage"), grenze::ANFRAGE, z.jetzt())?;
             let (konto, seq) =
                 anfrage_einwerfen(&mut z.db(), feld(&b.name, "name")?, &daten, heute)?;
             let p = Postfach {

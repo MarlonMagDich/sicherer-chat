@@ -69,8 +69,11 @@ fn anzahl(conn: &rusqlite::Connection, konto: i64) -> Result<i64, Fehler> {
 
 async fn ticket(State(z): State<Zustand>, s: Sitzung) -> Result<Json<Value>, Fehler> {
     let jetzt = z.jetzt();
-    z.begrenzer
-        .zaehlen(s.schluessel("geraeteticket"), grenze::GERAETETICKET, jetzt)?;
+    z.begrenzer.zaehlen(
+        s.konto_schluessel("geraeteticket"),
+        grenze::GERAETETICKET,
+        jetzt,
+    )?;
     if anzahl(&z.db(), s.konto)? >= MAX_GERAETE {
         return Err(Fehler::Grenze("geraete_max"));
     }

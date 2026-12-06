@@ -6,7 +6,8 @@
 //! - `GET /api/schluesselpakete/{name}` exact username only: one key package per device of
 //!   that account (normal ones are consumed, the last-resort one never), plus each device's
 //!   credential and inbox address. Unknown name, malformed name and „no packages“ all answer
-//!   the same `nicht_gefunden`; there is no listing or search. Rate-limited per session token.
+//!   the same `nicht_gefunden`; there is no listing or search. Rate-limited per calling account
+//!   and per looked-up name.
 
 use axum::extract::{Path, State};
 use axum::routing::get;
@@ -122,14 +123,22 @@ async fn abrufen(
     s: Sitzung,
     Path(name): Path<String>,
 ) -> Result<Json<Value>, Fehler> {
+    let jetzt = z.jetzt();
     z.begrenzer.zaehlen(
-        s.schluessel("schluesselpakete"),
+        s.konto_schluessel("schluesselpakete"),
         grenze::SCHLUESSELPAKETE,
-        z.jetzt(),
+        jetzt,
     )?;
     if !name_gueltig(&name) {
         return Err(Fehler::NichtGefunden);
     }
+    // Per looked-up name (PB-02), counted whether the account exists or not (no oracle): many
+    // callers together cannot drain one account's one-time key packages.
+    z.begrenzer.zaehlen(
+        format!("name:{name}:schluesselpakete"),
+        grenze::SCHLUESSELPAKETE_ZIEL,
+        jetzt,
+    )?;
     let mut conn = z.db();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let geraete: Vec<(i64, Vec<u8>, Vec<u8>)> = tx

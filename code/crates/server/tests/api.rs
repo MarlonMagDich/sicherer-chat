@@ -472,11 +472,12 @@ async fn verzeichnis_ratenbegrenzung_pro_sitzung() {
     let (alice, _) = u.konto("alice").await;
     let (carol, _) = u.konto("carol").await;
     let (max, _) = server::begrenzung::grenze::SCHLUESSELPAKETE;
-    for _ in 0..max {
+    // Distinct names: one name alone has a lower limit over all callers (PB-02).
+    for i in 0..max {
         let (s, _) = u
             .json(
                 Method::GET,
-                "/api/schluesselpakete/niemand",
+                &format!("/api/schluesselpakete/niemand{i}"),
                 Some(&alice),
                 None,
             )

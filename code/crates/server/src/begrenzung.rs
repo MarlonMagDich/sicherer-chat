@@ -19,8 +19,12 @@ pub mod grenze {
     pub const ANMELDUNG: (u32, u64) = (60, 3600);
     /// Username availability checks (need a valid invite in invite mode).
     pub const NAMENSPRUEFUNG: (u32, u64) = (60, 3600);
-    /// Key-package lookups per session token.
+    /// Key-package lookups per account (PB-02).
     pub const SCHLUESSELPAKETE: (u32, u64) = (60, 3600);
+    /// Key-package lookups of one name by all callers together (PB-02: draining).
+    pub const SCHLUESSELPAKETE_ZIEL: (u32, u64) = (30, 3600);
+    /// Contact-request deposits per sending account (PB-02: name probing by deposit).
+    pub const ANFRAGE: (u32, u64) = (100, 3600);
     pub const KONTAKTCODE: (u32, u64) = (20, 3600);
     pub const EINWURF: (u32, u64) = (3000, 3600);
     pub const DATEI: (u32, u64) = (200, 3600);
