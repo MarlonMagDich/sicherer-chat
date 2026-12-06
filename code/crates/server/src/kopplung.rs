@@ -3,7 +3,8 @@
 //! - `PUT /api/kopplung/{kanal}` (session of an existing device): stores the sealed linking
 //!   package (opaque envelope, ≤ 2 MiB) for the 16-byte random channel id from the QR code.
 //! - `GET /api/kopplung/{kanal}` (no session – the new device has no account yet): returns the
-//!   package once and deletes it; `nicht_gefunden` while nothing is there (the client polls).
+//!   package once and deletes it; `204 No Content` while nothing is there (the client polls,
+//!   an empty channel is the normal case, not an error).
 //!
 //! The server cannot read the package (HPKE to the QR's ephemeral X-Wing key) and learns only
 //! that some device of the account answered some channel.
@@ -12,6 +13,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::routing::put;
 
 use crate::begrenzung::{ClientIp, grenze};
@@ -66,14 +68,14 @@ async fn abholen(
     State(z): State<Zustand>,
     ip: ClientIp,
     Path(kanal): Path<String>,
-) -> Result<Vec<u8>, Fehler> {
+) -> Result<Response, Fehler> {
     let jetzt = z.jetzt();
     z.begrenzer
         .zaehlen(ip.schluessel("kopplung"), grenze::KOPPLUNG_ABHOLEN, jetzt)?;
     let kanal: [u8; 16] = aus_b64_fest(&kanal)?;
     let mut offen = z.kopplungen.lock().unwrap_or_else(|e| e.into_inner());
     match offen.remove(&kanal) {
-        Some((ablauf, paket)) if ablauf > jetzt => Ok(paket),
-        _ => Err(Fehler::NichtGefunden),
+        Some((ablauf, paket)) if ablauf > jetzt => Ok(paket.into_response()),
+        _ => Ok(StatusCode::NO_CONTENT.into_response()),
     }
 }

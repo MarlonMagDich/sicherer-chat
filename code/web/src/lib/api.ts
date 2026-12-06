@@ -370,7 +370,7 @@ export class Api {
     } catch {
       throw new ApiFehler("netzwerk", 0);
     }
-    if (r.status === 404) return undefined;
+    if (r.status === 204 || r.status === 404) return undefined;
     if (!r.ok) throw new ApiFehler(r.status === 429 ? "zu_viele_anfragen" : r.status >= 500 ? "intern" : "ungueltig", r.status);
     return new Uint8Array(await r.arrayBuffer());
   }

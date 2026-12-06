@@ -1511,7 +1511,7 @@ async fn kopplungskanal_einmalig_und_befristet() {
     );
     assert_eq!(
         u.roh(Method::GET, &pfad, None, Body::empty()).await.0,
-        StatusCode::NOT_FOUND
+        StatusCode::NO_CONTENT
     );
     assert_eq!(
         u.roh(Method::PUT, &pfad, Some(&s1), paket()).await.0,
@@ -1526,7 +1526,7 @@ async fn kopplungskanal_einmalig_und_befristet() {
     assert_eq!(b, vec![7u8; 5000]);
     assert_eq!(
         u.roh(Method::GET, &pfad, None, Body::empty()).await.0,
-        StatusCode::NOT_FOUND
+        StatusCode::NO_CONTENT
     );
     // Expiry; malformed channel; size limit.
     assert_eq!(
@@ -1536,7 +1536,7 @@ async fn kopplungskanal_einmalig_und_befristet() {
     u.uhr.vorstellen(server::kopplung::KOPPLUNG_SEKUNDEN + 1);
     assert_eq!(
         u.roh(Method::GET, &pfad, None, Body::empty()).await.0,
-        StatusCode::NOT_FOUND
+        StatusCode::NO_CONTENT
     );
     assert_eq!(
         u.roh(Method::PUT, "/api/kopplung/kurz", Some(&s1), paket())

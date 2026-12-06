@@ -5,7 +5,7 @@ import { get, writable, type Readable, type Writable } from "svelte/store";
 import type { Konto } from "./konto";
 import { Inaktivitaet } from "./sperre";
 
-export type Ansicht = "laden" | "start" | "registrieren" | "gesperrt" | "uebersicht" | "kontakte" | "einstellungen";
+export type Ansicht = "laden" | "start" | "registrieren" | "koppeln" | "gesperrt" | "uebersicht" | "kontakte" | "einstellungen";
 
 export const ENTSPERRT: readonly Ansicht[] = ["uebersicht", "kontakte", "einstellungen"];
 
@@ -18,7 +18,7 @@ export interface AppZustand {
   /** Contact invite code from a `#kontakt=…` link, redeemed after unlock. */
   kontaktcode: Writable<string>;
   starten(hash?: string): Promise<void>;
-  zeigen(a: "start" | "registrieren" | "uebersicht" | "kontakte" | "einstellungen"): void;
+  zeigen(a: "start" | "registrieren" | "koppeln" | "uebersicht" | "kontakte" | "einstellungen"): void;
   entsperrt(): void;
   sperren(): void;
   sperrzeit(minuten: number): void;

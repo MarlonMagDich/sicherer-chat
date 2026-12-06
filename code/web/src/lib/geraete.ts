@@ -73,4 +73,6 @@ export async function abfragen<T>(
 }
 
 /** Errors of the linking flow shown to the user (German). */
-export class KopplungsFehler extends Error {}
+export class KopplungsFehler extends Error {
+  override name = "KopplungsFehler";
+}

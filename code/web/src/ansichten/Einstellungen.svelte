@@ -11,8 +11,10 @@
     sperrzeitGeaendert: (minuten: number) => void;
     /** After the account was deleted. */
     geloescht: () => void;
+    /** Opens „Geräte“. */
+    geraeteOeffnen: () => void;
   }
-  let { konto, sperrzeitGeaendert, geloescht }: Props = $props();
+  let { konto, sperrzeitGeaendert, geloescht, geraeteOeffnen }: Props = $props();
 
   const fehlerText = (f: unknown, sonst: string) => (f instanceof ApiFehler ? f.message : sonst);
 
@@ -129,6 +131,15 @@
     <h3>Benutzername</h3>
     <p class="name">{konto.daten?.name}</p>
     <p>Unter diesem Namen finden dich deine Kontakte. Er lässt sich nicht ändern.</p>
+  </div>
+
+  <h2>Geräte</h2>
+  <div class="karte">
+    <h3>Meine Geräte</h3>
+    <p>Nutze dein Konto auf mehreren Geräten. Kontakte, Gruppen und Einstellungen bleiben überall gleich.</p>
+    <div class="zeile">
+      <button class="knopf zweit" type="button" onclick={geraeteOeffnen}>Geräte verwalten</button>
+    </div>
   </div>
 
   <h2>Einladungen</h2>
