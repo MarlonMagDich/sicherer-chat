@@ -36,6 +36,7 @@ schritt "cargo build server" cargo build -p server --locked -q
 schritt "npm test" npm --prefix web test --silent
 schritt "npm run check" npm --prefix web run check --silent
 schritt "npm run build" npm --prefix web run build --silent
-schritt "dist ohne Inline-Script" bash -c '! grep -Eq "<script(>| [^>]*>[^<])" web/dist/index.html'
+# CSP headers, no inline script/style, no eval in dist (BA-10; replaces the inline-script grep).
+schritt "csp" bash tests/csp.sh
 
 exit "$fehler"
