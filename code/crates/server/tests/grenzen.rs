@@ -290,3 +290,55 @@ async fn herausforderungen_ohne_speicher() {
     let wert: [u8; 32] = server::aus_b64_fest(v["herausforderung"].as_str().unwrap()).unwrap();
     assert!(u.z.herausforderungen.verbrauchen(&wert, u.z.jetzt()));
 }
+
+/// PB-05: linking packages are capped per account (2 channels) and in total (64 MiB).
+#[tokio::test]
+async fn kopplung_speicher_begrenzt() {
+    use server::kopplung::{MAX_BYTES_GESAMT, MAX_PAKET};
+    let u = umgebung();
+    let a = u.sitzung(1);
+    let paket = || Body::from(vec![7u8; MAX_PAKET]);
+    let kanal = |i: u8| format!("/api/kopplung/{}", b64(&[i; 16]));
+    for i in 0..2 {
+        let (s, _) = u.http("PUT", &kanal(i), &a, paket()).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+    let (s, v) = u.http("PUT", &kanal(2), &a, paket()).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("zu_viele_anfragen"))
+    );
+    // Fetching one frees the slot.
+    let (s, _) = u.http("GET", &kanal(0), &a, Body::empty()).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = u.http("PUT", &kanal(2), &a, paket()).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+
+    // Other accounts filled the budget up to just below 64 MiB: no room for another 2 MiB.
+    {
+        let mut offen = u.z.kopplungen.lock().unwrap();
+        let belegt: usize = offen.values().map(|k| k.paket.len()).sum();
+        let mut rest = MAX_BYTES_GESAMT - belegt - MAX_PAKET / 2;
+        let mut i = 100u8;
+        while rest > 0 {
+            let n = rest.min(MAX_PAKET);
+            offen.insert(
+                [i; 16],
+                server::Kopplungspaket {
+                    ablauf: u64::MAX,
+                    konto: 1000 + i as i64,
+                    paket: vec![0; n],
+                },
+            );
+            rest -= n;
+            i += 1;
+        }
+    }
+    let b = u.sitzung(2);
+    let (s, _) = u.http("PUT", &kanal(50), &b, paket()).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    let (s, _) = u
+        .http("PUT", &kanal(50), &b, Body::from(vec![1u8; 1024]))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "small packages still fit");
+}

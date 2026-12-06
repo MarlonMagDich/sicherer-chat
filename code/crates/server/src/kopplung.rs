@@ -18,7 +18,7 @@ use axum::routing::put;
 
 use crate::begrenzung::{ClientIp, grenze};
 use crate::konto::Sitzung;
-use crate::{Fehler, Zustand, aus_b64_fest};
+use crate::{Fehler, Kopplungspaket, Zustand, aus_b64_fest};
 
 /// Lifetime of a stored package.
 pub const KOPPLUNG_SEKUNDEN: u64 = 600;
@@ -26,6 +26,10 @@ pub const KOPPLUNG_SEKUNDEN: u64 = 600;
 pub const MAX_PAKET: usize = 2 * 1024 * 1024;
 /// Maximum number of open channels (memory bound).
 const MAX_KANAELE: usize = 1000;
+/// All stored packages together (PB-05): bounds memory to 64 MiB.
+pub const MAX_BYTES_GESAMT: usize = 64 * 1024 * 1024;
+/// Open channels per account (PB-05): linking is one device at a time, one retry.
+pub const MAX_KANAELE_KONTO: usize = 2;
 
 pub fn routen() -> Router<Zustand> {
     Router::new().route(
@@ -53,14 +57,26 @@ async fn ablegen(
         return Err(Fehler::ZuGross);
     }
     let mut offen = z.kopplungen.lock().unwrap_or_else(|e| e.into_inner());
-    offen.retain(|_, (ablauf, _)| *ablauf > jetzt);
+    offen.retain(|_, k| k.ablauf > jetzt);
     if offen.contains_key(&kanal) {
         return Err(Fehler::Grenze("kanal_belegt"));
     }
-    if offen.len() >= MAX_KANAELE {
+    let eigene = offen.values().filter(|k| k.konto == s.konto).count();
+    let bytes: usize = offen.values().map(|k| k.paket.len()).sum();
+    if offen.len() >= MAX_KANAELE
+        || eigene >= MAX_KANAELE_KONTO
+        || bytes + paket.len() > MAX_BYTES_GESAMT
+    {
         return Err(Fehler::ZuViele);
     }
-    offen.insert(kanal, (jetzt + KOPPLUNG_SEKUNDEN, paket.to_vec()));
+    offen.insert(
+        kanal,
+        Kopplungspaket {
+            ablauf: jetzt + KOPPLUNG_SEKUNDEN,
+            konto: s.konto,
+            paket: paket.to_vec(),
+        },
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -75,7 +91,7 @@ async fn abholen(
     let kanal: [u8; 16] = aus_b64_fest(&kanal)?;
     let mut offen = z.kopplungen.lock().unwrap_or_else(|e| e.into_inner());
     match offen.remove(&kanal) {
-        Some((ablauf, paket)) if ablauf > jetzt => Ok(paket.into_response()),
+        Some(k) if k.ablauf > jetzt => Ok(k.paket.into_response()),
         _ => Ok(StatusCode::NO_CONTENT.into_response()),
     }
 }

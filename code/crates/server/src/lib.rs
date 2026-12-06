@@ -151,8 +151,15 @@ impl Konfig {
     }
 }
 
-/// Stored device linking package: (expiry in unix seconds, sealed package).
-pub type Kopplungspaket = (u64, Vec<u8>);
+/// Stored device linking package.
+pub struct Kopplungspaket {
+    /// Expiry in unix seconds.
+    pub ablauf: u64,
+    /// Account that stored it (cap of open channels per account, PB-05).
+    pub konto: i64,
+    /// Sealed package.
+    pub paket: Vec<u8>,
+}
 
 /// Shared server state.
 pub struct Innen {
@@ -161,7 +168,7 @@ pub struct Innen {
     pub uhr: Arc<dyn Uhr>,
     /// Login/registration challenges: HMAC key and replay cache (PB-04). Memory only.
     pub herausforderungen: herausforderung::Herausforderungen,
-    /// Device linking packages: channel → (expiry, sealed package). Memory only.
+    /// Device linking packages by channel. Memory only.
     pub kopplungen: Mutex<HashMap<[u8; 16], Kopplungspaket>>,
     /// Device tickets: SHA-256(ticket) → (account, expiry). Memory only.
     pub geraete_tickets: Mutex<HashMap<[u8; 32], (i64, u64)>>,
