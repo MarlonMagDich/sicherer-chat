@@ -99,11 +99,17 @@ impl Verteiler {
     }
 
     fn ist_online(&self, geraet: i64) -> bool {
+        self.online_anzahl(geraet) > 0
+    }
+
+    /// Logged-in WebSockets of `geraet`.
+    pub fn online_anzahl(&self, geraet: i64) -> u32 {
         self.online
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&geraet)
-            .is_some_and(|n| *n > 0)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// True if `geraet` may be woken now (and records it).

@@ -4,6 +4,11 @@
 //! echoes. The first request must be `anmelden`. Deposits carry no sender identity and the
 //! server stores none; items are opaque padded ciphertext.
 //!
+//! Connection limits (PB-07): `anmelden` within 10 s, frames before it ≤ 4 KiB, otherwise the
+//! socket is closed; server pings every 30 s, a connection silent for 75 s is closed; at most
+//! 64 sockets per IPv4 address / IPv6 /64 (429 before the upgrade) and 16 logged-in sockets per
+//! device (`anmelden` → `zu_viele_anfragen`).
+//!
 //! Mailboxes (`ziel`):
 //! - `gruppe`: `postfach` (32-byte random id) + delivery `token`; deposit/fetch/ack need the
 //!   token. Ordering of commits: see `ordnung.rs`.
@@ -34,13 +39,15 @@ use std::collections::HashSet;
 use axum::Router;
 use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::time::Instant;
 
 use crate::befehle::{Befehl, ausfuehren};
+use crate::begrenzung::ClientIp;
 use crate::db::art;
 use crate::konto::Sitzung;
 use crate::{Fehler, Zustand, b64, push};
@@ -55,15 +62,68 @@ pub const MAX_ANFRAGE: usize = 512 * 1024 + 4 * 1024;
 /// Max WebSocket message: base64 of the largest item plus JSON.
 pub const MAX_WS: usize = MAX_STEUERUNG * 4 / 3 + 64 * 1024;
 
+/// Largest request before `anmelden` succeeded (PB-07); a bigger one closes the connection.
+pub const MAX_VOR_ANMELDUNG: usize = 4 * 1024;
+/// Open WebSockets per IPv4 address / IPv6 /64 (PB-07; generous for shared NAT).
+pub const MAX_WS_PRAEFIX: u32 = 64;
+/// Open WebSockets in total (PB-07).
+pub const MAX_WS_GESAMT: u32 = 10_000;
+/// Logged-in WebSockets per device (PB-07; tabs and reconnects overlapping briefly).
+pub const MAX_WS_GERAET: u32 = 16;
+
 pub fn routen() -> Router<Zustand> {
     Router::new().route("/api/ws", get(ws))
 }
 
-async fn ws(State(z): State<Zustand>, upgrade: WebSocketUpgrade) -> Response {
+async fn ws(State(z): State<Zustand>, ip: ClientIp, upgrade: WebSocketUpgrade) -> Response {
+    let Some(platz) = Platz::belegen(&z, ip.praefix()) else {
+        return Fehler::ZuViele.into_response();
+    };
     upgrade
         .max_message_size(MAX_WS)
         .max_frame_size(MAX_WS)
-        .on_upgrade(move |socket| verbindung(z, socket))
+        .on_upgrade(move |socket| verbindung(z, socket, platz))
+}
+
+/// One counted WebSocket of an address block; released on drop.
+struct Platz {
+    z: Zustand,
+    praefix: String,
+}
+
+impl Platz {
+    fn belegen(z: &Zustand, praefix: String) -> Option<Self> {
+        let mut m = z.ws_verbindungen.lock().unwrap_or_else(|e| e.into_inner());
+        let gesamt: u32 = m.values().sum();
+        let n = m.entry(praefix.clone()).or_default();
+        if *n >= MAX_WS_PRAEFIX || gesamt >= MAX_WS_GESAMT {
+            if *n == 0 {
+                m.remove(&praefix);
+            }
+            return None;
+        }
+        *n += 1;
+        Some(Self {
+            z: z.clone(),
+            praefix,
+        })
+    }
+}
+
+impl Drop for Platz {
+    fn drop(&mut self) {
+        let mut m = self
+            .z
+            .ws_verbindungen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = m.get_mut(&self.praefix) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                m.remove(&self.praefix);
+            }
+        }
+    }
 }
 
 /// One mailbox from a reader's point of view.
@@ -80,7 +140,7 @@ pub(crate) struct Verbindung {
     pub(crate) anwesend: Option<push::Anwesenheit>,
 }
 
-async fn verbindung(z: Zustand, socket: WebSocket) {
+async fn verbindung(z: Zustand, socket: WebSocket, _platz: Platz) {
     let (mut senden, mut empfangen) = socket.split();
     let mut neu = z.neu.subscribe();
     let mut v = Verbindung {
@@ -88,13 +148,36 @@ async fn verbindung(z: Zustand, socket: WebSocket) {
         abos: HashSet::new(),
         anwesend: None,
     };
+    // PB-07: login deadline, pings and an idle timeout (any frame, pongs included, counts).
+    let frist = Instant::now() + z.konfig.ws_anmeldefrist;
+    let ruhe = z.konfig.ws_ping * 5 / 2;
+    let mut zuletzt = Instant::now();
+    let mut ping = tokio::time::interval_at(Instant::now() + z.konfig.ws_ping, z.konfig.ws_ping);
     loop {
         let antwort = tokio::select! {
-            m = empfangen.next() => match m {
-                Some(Ok(Message::Text(t))) => Some(bearbeiten(&z, &mut v, t.as_str())),
-                Some(Ok(Message::Binary(_))) => Some(Fehler::Ungueltig("text").json()),
-                Some(Ok(_)) => None,
-                Some(Err(_)) | None => break,
+            m = empfangen.next() => {
+                zuletzt = Instant::now();
+                let angemeldet = v.sitzung.is_some();
+                match m {
+                    Some(Ok(Message::Text(t))) if angemeldet || t.len() <= MAX_VOR_ANMELDUNG => {
+                        Some(bearbeiten(&z, &mut v, t.as_str()))
+                    }
+                    Some(Ok(Message::Binary(_))) if angemeldet => {
+                        Some(Fehler::Ungueltig("text").json())
+                    }
+                    Some(Ok(Message::Text(_) | Message::Binary(_))) => break,
+                    Some(Ok(_)) => None,
+                    Some(Err(_)) | None => break,
+                }
+            },
+            _ = tokio::time::sleep_until(frist), if v.sitzung.is_none() => break,
+            _ = ping.tick() => {
+                if zuletzt.elapsed() > ruhe
+                    || senden.send(Message::Ping(Default::default())).await.is_err()
+                {
+                    break;
+                }
+                None
             },
             n = neu.recv() => match n {
                 Ok(p) if v.abos.contains(&p) => {

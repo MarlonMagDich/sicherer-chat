@@ -13,7 +13,9 @@ use crate::ordnung::{self, Einwurf, Fenster};
 use crate::postfaecher::{
     abholen, anfrage_einwerfen, cursor, geraet_einwerfen, quittieren, zugestellt_bis,
 };
-use crate::relais::{MAX_ANFRAGE, MAX_ANWENDUNG, MAX_STEUERUNG, Postfach, Verbindung};
+use crate::relais::{
+    MAX_ANFRAGE, MAX_ANWENDUNG, MAX_STEUERUNG, MAX_WS_GERAET, Postfach, Verbindung,
+};
 use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, kontingent, push};
 
 /// Request frame (flat; fields are checked per `typ` / `ziel`).
@@ -44,8 +46,13 @@ pub(crate) fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<
     if b.typ == "anmelden" {
         let token = feld(&b.sitzung, "sitzung")?;
         let s = Sitzung::pruefen(z, token)?;
-        v.sitzung = Some(token.to_string());
         v.anwesend = None;
+        // PB-07: a device cannot hold an unbounded number of connections.
+        if z.push.online_anzahl(s.geraet) >= MAX_WS_GERAET {
+            v.sitzung = None;
+            return Err(Fehler::ZuViele);
+        }
+        v.sitzung = Some(token.to_string());
         v.anwesend = Some(push::Verteiler::anwesend(z, s.geraet));
         return Ok(json!({}));
     }

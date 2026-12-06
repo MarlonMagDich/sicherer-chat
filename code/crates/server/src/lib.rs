@@ -94,6 +94,10 @@ pub struct Konfig {
     pub quote_einwurf: u64,
     /// Bytes of blobs an account may upload per day (PB-06, default 1 GiB).
     pub quote_dateien: u64,
+    /// WebSocket: `anmelden` must succeed within this time (PB-07, default 10 s).
+    pub ws_anmeldefrist: std::time::Duration,
+    /// WebSocket ping interval; silent for 2.5 intervals → closed (PB-07, default 30 s).
+    pub ws_ping: std::time::Duration,
 }
 
 impl Default for Konfig {
@@ -111,6 +115,8 @@ impl Default for Konfig {
             min_frei: 1024 * 1024 * 1024,
             quote_einwurf: 256 * 1024 * 1024,
             quote_dateien: 1024 * 1024 * 1024,
+            ws_anmeldefrist: std::time::Duration::from_secs(10),
+            ws_ping: std::time::Duration::from_secs(30),
         }
     }
 }
@@ -193,6 +199,8 @@ pub struct Innen {
     pub neu: tokio::sync::broadcast::Sender<relais::Postfach>,
     /// Push providers, online devices, wake-up throttle (BA-09).
     pub push: push::Verteiler,
+    /// Open WebSockets per address block (PB-07). Memory only.
+    pub ws_verbindungen: Mutex<HashMap<String, u32>>,
 }
 
 #[derive(Clone)]
@@ -216,6 +224,7 @@ impl Zustand {
             herausforderungen: herausforderung::Herausforderungen::default(),
             kopplungen: Mutex::default(),
             geraete_tickets: Mutex::default(),
+            ws_verbindungen: Mutex::default(),
             begrenzer: begrenzung::Begrenzer::default(),
             neu: tokio::sync::broadcast::channel(1024).0,
         }))

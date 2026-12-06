@@ -443,3 +443,132 @@ async fn speicher_kontingente() {
     );
     assert_eq!(voll.anzahl("SELECT COUNT(*) FROM nachrichten"), 0);
 }
+
+// ---------------------------------------------------------------- WebSocket (PB-07)
+
+use futures_util::{SinkExt, StreamExt};
+use std::time::Duration;
+use tokio_tungstenite::tungstenite::Message;
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+impl Umgebung {
+    async fn starten(&self) -> std::net::SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = listener.local_addr().unwrap();
+        let app = self
+            .app
+            .clone()
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        adresse
+    }
+}
+
+async fn verbinden(adresse: std::net::SocketAddr) -> Ws {
+    tokio_tungstenite::connect_async(format!("ws://{adresse}/api/ws"))
+        .await
+        .unwrap()
+        .0
+}
+
+async fn senden(ws: &mut Ws, v: Value) -> Value {
+    ws.send(Message::text(v.to_string())).await.unwrap();
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await
+            .unwrap()
+        {
+            Some(Ok(Message::Text(t))) => return serde_json::from_str(&t).unwrap(),
+            Some(Ok(_)) => continue,
+            anderes => panic!("no reply: {anderes:?}"),
+        }
+    }
+}
+
+/// True once the server closed the connection (reads until close, at most 5 s).
+async fn geschlossen(ws: &mut Ws) -> bool {
+    let ende = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match tokio::time::timeout_at(ende, ws.next()).await {
+            Err(_) => return false,
+            Ok(Some(Ok(Message::Close(_))) | None | Some(Err(_))) => return true,
+            Ok(Some(Ok(_))) => continue,
+        }
+    }
+}
+
+/// PB-07: login deadline, small frames before login, idle timeout, connection caps.
+#[tokio::test]
+async fn websocket_grenzen() {
+    use server::relais::{MAX_VOR_ANMELDUNG, MAX_WS_GERAET, MAX_WS_PRAEFIX};
+    let u = umgebung_mit(|k| {
+        k.ws_anmeldefrist = Duration::from_millis(300);
+        k.ws_ping = Duration::from_millis(200);
+    });
+    let adresse = u.starten().await;
+
+    // No login within the deadline → closed.
+    let mut ws = verbinden(adresse).await;
+    assert!(geschlossen(&mut ws).await, "login deadline");
+    // Large frame before login → closed at once (no reply).
+    let mut ws = verbinden(adresse).await;
+    let gross = json!({ "typ": "anmelden", "sitzung": "x".repeat(MAX_VOR_ANMELDUNG) });
+    ws.send(Message::text(gross.to_string())).await.unwrap();
+    assert!(geschlossen(&mut ws).await, "large frame before login");
+
+    // Logged in and reading (pongs answered by the client) → stays open past the idle time.
+    let a = u.sitzung(1);
+    let mut ws = verbinden(adresse).await;
+    assert_eq!(
+        senden(&mut ws, json!({ "typ": "anmelden", "sitzung": a })).await["ok"],
+        true
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1200), geschlossen(&mut ws))
+            .await
+            .is_err(),
+        "an active client stays connected"
+    );
+    let r = senden(
+        &mut ws,
+        json!({ "typ": "abholen", "ziel": "anfrage", "id": 1 }),
+    )
+    .await;
+    assert_eq!(r["ok"], true, "{r}");
+    // A client that stops answering pings is dropped.
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert!(geschlossen(&mut ws).await, "idle timeout");
+
+    // Per device: at most MAX_WS_GERAET logged-in connections.
+    let mut offen = Vec::new();
+    for _ in 0..MAX_WS_GERAET {
+        let mut ws = verbinden(adresse).await;
+        assert_eq!(
+            senden(&mut ws, json!({ "typ": "anmelden", "sitzung": a })).await["ok"],
+            true
+        );
+        offen.push(ws);
+    }
+    let mut ws = verbinden(adresse).await;
+    let r = senden(&mut ws, json!({ "typ": "anmelden", "sitzung": a })).await;
+    assert_eq!(r["fehler"], "zu_viele_anfragen");
+    drop(offen);
+    drop(ws);
+
+    // Per address block: the connection after MAX_WS_PRAEFIX is refused before the upgrade.
+    let u = umgebung();
+    let adresse = u.starten().await;
+    let mut offen = Vec::new();
+    for _ in 0..MAX_WS_PRAEFIX {
+        offen.push(verbinden(adresse).await);
+    }
+    let fehler = tokio_tungstenite::connect_async(format!("ws://{adresse}/api/ws"))
+        .await
+        .unwrap_err();
+    assert!(fehler.to_string().contains("429"), "{fehler}");
+    drop(offen.pop());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    verbinden(adresse).await;
+}
