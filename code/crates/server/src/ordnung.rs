@@ -5,6 +5,15 @@
 //! drops its pending commit, fetches the winner and retries. Application messages are tagged
 //! with the epoch they were encrypted in. Check and insert run in one immediate SQLite
 //! transaction, so concurrent deposits cannot both win.
+//!
+//! What the server cannot check (PB-01, BA-13): commits are MLS `PrivateMessage`s, opaque
+//! ciphertext to the server, so it can neither verify that a deposit flagged `commit` is a valid
+//! commit of a current member nor that `neuer_token` belongs to the resulting epoch. Any holder
+//! of a current delivery token can therefore win the ordering with a bogus commit and rotate the
+//! token. The defence therefore lives in the clients (PB-01 fix in `kern`/`web`): they validate
+//! every commit with MLS (signatures, membership and confirmation tags) and must be able to
+//! recover from a bogus commit that won the ordering. The server only guarantees a total order
+//! and the token epoch windows; it never sees group membership or keys.
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
