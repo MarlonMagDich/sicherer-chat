@@ -6,17 +6,22 @@
 //   node werkzeuge/release.mjs oeffentlich      writes web/src/release-schluessel.ts from the key
 //   node werkzeuge/release.mjs fingerabdruck    SHA-256 of the public key (hex)
 //   node werkzeuge/release.mjs signieren        manifest of web/dist, signed → dist/manifest.sig.json
+//   node werkzeuge/release.mjs pruefen          dist against its manifest and the compiled-in key
 //
 // The secret comes only from the environment: RELEASE_GEHEIM="$(werkstatt-zugang wert
 // release-signatur privat)". It is never printed or written to a file.
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CODE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = join(CODE, "web");
 const PKG = join(WEB, "src/kern/pkg");
+const DIST = process.env.RELEASE_DIST ?? join(WEB, "dist");
+const MANIFEST_DATEI = "manifest.sig.json";
+// Not part of the signed set: the signature itself and the published version list (T06).
+const AUSGENOMMEN = new Set(["/" + MANIFEST_DATEI, "/versionen.json"]);
 
 const kern = await import(join(PKG, "kern.js"));
 kern.initSync({ module: readFileSync(join(PKG, "kern_bg.wasm")) });
@@ -52,7 +57,75 @@ const befehle = {
   fingerabdruck() {
     process.stdout.write(sha256(oeffentlich()));
   },
+  signieren() {
+    const manifest = manifestErstellen();
+    const text = JSON.stringify(manifest);
+    const signatur = kern.releaseSignieren(geheim(), new TextEncoder().encode(text));
+    if (!kern.releasePruefen(eingebauterSchluessel(), new TextEncoder().encode(text), signatur)) {
+      throw new Error("signature does not verify with web/src/release-schluessel.ts (wrong key?)");
+    }
+    const ziel = join(DIST, MANIFEST_DATEI);
+    writeFileSync(ziel, JSON.stringify({ manifest: text, signatur: Buffer.from(signatur).toString("base64") }) + "\n");
+    console.log(`signed ${manifest.version}: ${Object.keys(manifest.dateien).length} files → ${ziel}`);
+  },
+  pruefen() {
+    const fehler = distPruefen();
+    if (fehler.length) {
+      console.error(fehler.join("\n"));
+      process.exit(1);
+    }
+    console.log("dist matches its signed manifest");
+  },
 };
+
+/** Manifest of web/dist: version, change notes, every file (except the signature/version files)
+ *  with its SHA-256. Keys are sorted, so the same dist always yields the same manifest. */
+function manifestErstellen() {
+  const version = JSON.parse(readFileSync(join(WEB, "package.json"), "utf8")).version;
+  const hinweise = JSON.parse(readFileSync(join(WEB, "versionshinweise.json"), "utf8"));
+  const notizen = hinweise[version];
+  if (!Array.isArray(notizen) || notizen.length === 0) {
+    throw new Error(`no change notes for ${version} in web/versionshinweise.json`);
+  }
+  return { format: 1, app: "sicherer-chat", version, notizen, dateien: dateiHashes() };
+}
+
+function dateiHashes() {
+  const dateien = {};
+  const gehen = (ordner) => {
+    for (const e of readdirSync(ordner, { withFileTypes: true })) {
+      const pfad = join(ordner, e.name);
+      if (e.isDirectory()) gehen(pfad);
+      else {
+        const url = "/" + relative(DIST, pfad).split(sep).join("/");
+        if (!AUSGENOMMEN.has(url)) dateien[url] = sha256(readFileSync(pfad));
+      }
+    }
+  };
+  gehen(DIST);
+  return Object.fromEntries(Object.entries(dateien).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+function eingebauterSchluessel() {
+  const quelle = readFileSync(join(WEB, "src/release-schluessel.ts"), "utf8");
+  return new Uint8Array(Buffer.from(/"([A-Za-z0-9+/=]+)"/.exec(quelle)[1], "base64"));
+}
+
+/** Checks dist/manifest.sig.json: signature with the compiled-in key, and every file hash. */
+function distPruefen() {
+  const { manifest, signatur } = JSON.parse(readFileSync(join(DIST, MANIFEST_DATEI), "utf8"));
+  const sig = new Uint8Array(Buffer.from(signatur, "base64"));
+  if (!kern.releasePruefen(eingebauterSchluessel(), new TextEncoder().encode(manifest), sig)) {
+    return ["signature invalid"];
+  }
+  const soll = JSON.parse(manifest).dateien;
+  const ist = dateiHashes();
+  const fehler = [];
+  for (const url of new Set([...Object.keys(soll), ...Object.keys(ist)])) {
+    if (soll[url] !== ist[url]) fehler.push(`${url}: ${ist[url] ? "hash differs" : "missing"}${soll[url] ? "" : " (not in manifest)"}`);
+  }
+  return fehler;
+}
 
 const befehl = process.argv[2] ?? "signieren";
 if (!befehle[befehl]) {
