@@ -4,18 +4,15 @@
 
 use std::collections::BTreeMap;
 
-use openmls::prelude::{HashType, OpenMlsCrypto as _, OpenMlsProvider as _};
-use openmls_traits::signatures::Signer as _;
-
 use tls_codec::{
     DeserializeBytes, Serialize as _, TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes,
 };
 use zeroize::Zeroizing;
 
-use crate::anbieter::{Anbieter, SUITE_ID, VERSION};
+use crate::anbieter::{Anbieter, VERSION};
 use crate::fehler::{Ergebnis, Fehler};
 use crate::gruppe::{Ausgang, Gruppe};
-use crate::gruppeninfo::{self, Gruppeninfo};
+use crate::gruppeninfo;
 use crate::identitaet::{Geraet, Konto, KontoIdentitaet};
 use crate::nachricht::{self, Empfangen};
 use crate::postfach;
@@ -25,6 +22,11 @@ use crate::umschlag::{self, Art, Postfachausweis, Postfachschluessel};
 
 /// ML-DSA context string of server proofs (server `konto::MLDSA_KONTEXT`).
 pub const SERVER_KONTEXT: &[u8] = b"sicherer-chat/server/v1";
+
+mod echte_gruppen;
+mod selbsttest;
+mod server;
+pub use selbsttest::selbsttest;
 
 #[derive(TlsSerialize, TlsDeserializeBytes, TlsSize)]
 struct Abbild {
@@ -301,76 +303,6 @@ impl Sitzung {
             .collect()
     }
 
-    /// Creates a real group named `name` with this account as the only admin.
-    pub fn gruppe_erstellen_mit_name(&mut self, name: &str) -> Ergebnis<Vec<u8>> {
-        let a = &self.anbieter;
-        let info = Gruppeninfo {
-            name: name.into(),
-            admins: vec![gruppeninfo::konto_hash(
-                a,
-                &self.geraet.nachweis().inhalt.konto,
-            )?],
-        };
-        let g = Gruppe::erstellen_mit_info(a, &self.geraet, &info)?;
-        let id = g.id().to_vec();
-        self.gruppen.insert(id.clone(), g);
-        Ok(id)
-    }
-
-    /// Name of a real group; `None` for a 1:1 chat.
-    pub fn gruppenname(&mut self, id: &[u8]) -> Ergebnis<Option<String>> {
-        Ok(self.gruppe(id)?.info()?.map(|i| i.name))
-    }
-
-    /// Sets name and admin accounts (given as leaf indices of their devices). Pending.
-    pub fn info_setzen(
-        &mut self,
-        id: &[u8],
-        name: &str,
-        admin_leaves: &[u32],
-    ) -> Ergebnis<Ausgang> {
-        let (a, g) = (&self.anbieter, &self.geraet);
-        let gr = self
-            .gruppen
-            .get_mut(id)
-            .ok_or(Fehler::Regel("unknown group"))?;
-        let mut admins = Vec::new();
-        for (i, n) in gr.mitglieder()? {
-            if admin_leaves.contains(&i) {
-                let h = gruppeninfo::konto_hash(a, &n.inhalt.konto)?;
-                if !admins.contains(&h) {
-                    admins.push(h);
-                }
-            }
-        }
-        gr.info_setzen(
-            a,
-            g,
-            &Gruppeninfo {
-                name: name.into(),
-                admins,
-            },
-        )
-    }
-
-    pub fn verlassen(&mut self, id: &[u8]) -> Ergebnis<Vec<Vec<u8>>> {
-        let (a, g) = (&self.anbieter, &self.geraet);
-        let gr = self
-            .gruppen
-            .get_mut(id)
-            .ok_or(Fehler::Regel("unknown group"))?;
-        gr.verlassen(a, g)
-    }
-
-    pub fn vorschlaege_festschreiben(&mut self, id: &[u8]) -> Ergebnis<Option<Ausgang>> {
-        let (a, g) = (&self.anbieter, &self.geraet);
-        let gr = self
-            .gruppen
-            .get_mut(id)
-            .ok_or(Fehler::Regel("unknown group"))?;
-        gr.vorschlaege_festschreiben(a, g)
-    }
-
     pub fn postfach(&mut self, id: &[u8]) -> Ergebnis<PostfachDaten> {
         let a = &self.anbieter;
         let gr = self.gruppen.get(id).ok_or(Fehler::Regel("unknown group"))?;
@@ -408,131 +340,9 @@ impl Sitzung {
         umschlag::oeffnen(&self.anbieter, &self.postfach, bytes)
     }
 
-    /// Keys the server checks for this device: device Ed25519 (MLS leaf key) and account
-    /// ML-DSA-65 (server `konto.rs`).
-    pub fn serverschluessel(&self) -> (Vec<u8>, Vec<u8>) {
-        (
-            self.geraet
-                .nachweis()
-                .inhalt
-                .geraet_ed25519
-                .as_slice()
-                .to_vec(),
-            self.konto.identitaet().mldsa65.as_slice().to_vec(),
-        )
-    }
-
-    /// Hybrid signature over a server message: Ed25519 by the device key, ML-DSA-65 by the
-    /// account key with context [`SERVER_KONTEXT`]. Only the two fixed, domain-separated
-    /// message forms below are signed, so the leaf key is no general-purpose oracle.
-    fn server_signieren(&self, nachricht: &[u8]) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
-        let ed = self
-            .geraet
-            .sign(nachricht)
-            .map_err(|_| Fehler::Regel("ed25519 sign"))?;
-        Ok((ed, self.konto.mldsa_signieren(SERVER_KONTEXT, nachricht)?))
-    }
-
-    /// Registration proof: `"sicherer-chat/konto/v1\0" ‖ challenge ‖ inbox ‖
-    /// SHA-256(credential) ‖ name`.
-    pub fn registrierung_signieren(
-        &self,
-        herausforderung: &[u8; 32],
-        postfach: &[u8; 32],
-        credential: &[u8],
-    ) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
-        let h = self
-            .anbieter
-            .crypto()
-            .hash(HashType::Sha2_256, credential)
-            .map_err(|_| Fehler::Regel("sha-256"))?;
-        let n = [
-            b"sicherer-chat/konto/v1\0".as_slice(),
-            herausforderung,
-            postfach,
-            &h,
-            self.benutzername().as_bytes(),
-        ]
-        .concat();
-        self.server_signieren(&n)
-    }
-
-    /// Proof of a newly linked device (server `geraete.rs`): `"sicherer-chat/geraet/v1\0" ‖
-    /// challenge ‖ inbox ‖ SHA-256(credential) ‖ ticket`.
-    pub fn geraet_signieren(
-        &self,
-        herausforderung: &[u8; 32],
-        postfach: &[u8; 32],
-        credential: &[u8],
-        ticket: &[u8; 32],
-    ) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
-        let h = self
-            .anbieter
-            .crypto()
-            .hash(HashType::Sha2_256, credential)
-            .map_err(|_| Fehler::Regel("sha-256"))?;
-        let n = [
-            b"sicherer-chat/geraet/v1\0".as_slice(),
-            herausforderung,
-            postfach,
-            &h,
-            ticket,
-        ]
-        .concat();
-        self.server_signieren(&n)
-    }
-
-    /// Login proof: `"sicherer-chat/anmeldung/v1\0" ‖ challenge`.
-    pub fn anmeldung_signieren(&self, herausforderung: &[u8; 32]) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
-        self.server_signieren(
-            &[b"sicherer-chat/anmeldung/v1\0".as_slice(), herausforderung].concat(),
-        )
-    }
-
     /// Safety number with the account `fremd` (TLS identity).
     pub fn sicherheitsnummer(&self, fremd: &[u8]) -> Ergebnis<Sicherheitsnummer> {
         let f = KontoIdentitaet::tls_deserialize_exact_bytes(fremd)?;
         sicherheitsnummer::berechnen(&self.konto.identitaet(), &f)
     }
-}
-
-/// Self-test for the start page: two sessions, Welcome in an envelope, messages both ways,
-/// Update commit, equal mailboxes and safety numbers, state export/import.
-pub fn selbsttest() -> Ergebnis<String> {
-    let mut a = Sitzung::neu("alice")?;
-    let mut b = Sitzung::neu("bob")?;
-    let id = a.gruppe_erstellen()?;
-    let paket = b.schluesselpakete(1)?.remove(0);
-    let aus = a.hinzufuegen(&id, &[&paket])?;
-    a.bestaetigt(&id)?;
-    let welcome = aus.welcome.ok_or(Fehler::Regel("no welcome"))?;
-    let u = a.verschliessen(
-        &b.postfachausweis()?,
-        &b.identitaet()?,
-        Art::Welcome,
-        &welcome,
-    )?;
-    let (_, w) = b.oeffnen(&u)?;
-    b.beitreten(&w)?;
-    let m = a.senden(&id, "Hallo Bob".as_bytes())?;
-    let erwartet = |e: Empfangen, t: &[u8]| match e {
-        Empfangen::Nachricht { daten, .. } if daten == t => Ok(()),
-        _ => Err(Fehler::Regel("self-test message")),
-    };
-    erwartet(b.empfangen(&id, &m)?, b"Hallo Bob")?;
-    let up = b.aktualisieren(&id)?;
-    b.bestaetigt(&id)?;
-    a.empfangen(&id, &up.commit)?;
-    let mut b = Sitzung::importieren(&b.exportieren()?)?;
-    let m = b.senden(&id, "Hallo Alice".as_bytes())?;
-    erwartet(a.empfangen(&id, &m)?, b"Hallo Alice")?;
-    if a.postfach(&id)?.id != b.postfach(&id)?.id
-        || a.sicherheitsnummer(&b.identitaet()?)? != b.sicherheitsnummer(&a.identitaet()?)?
-    {
-        return Err(Fehler::Regel("self-test mailbox or safety number"));
-    }
-    Ok(format!(
-        "ok: suite 0x{SUITE_ID:04X}, epoch {}, 2 members, envelope, safety number",
-        a.epoche(&id)?
-    ))
 }
