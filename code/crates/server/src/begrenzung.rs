@@ -32,13 +32,39 @@ pub mod grenze {
     pub const PUSH_ABO: (u32, u64) = (30, 3600);
 }
 
-/// Fixed-window counters keyed by a string (e.g. `ip:…:anmeldung`, `sitzung:…:pakete`).
-#[derive(Default)]
+/// Max counters in memory (PB-03). When full, ended windows are dropped first; if it is still
+/// full, requests with a *new* key are refused (existing keys keep counting), so a flood of
+/// fresh addresses cannot grow memory without bound.
+pub const MAX_SCHLUESSEL: usize = 100_000;
+
+/// One fixed window: start, length, amount counted so far.
+struct Fenster {
+    start: u64,
+    dauer: u64,
+    menge: u64,
+}
+
+/// Fixed-window counters keyed by a string (e.g. `ip:…:anmeldung`, `geraet:…:einwurf`).
 pub struct Begrenzer {
-    fenster: Mutex<HashMap<String, (u64, u32)>>,
+    fenster: Mutex<HashMap<String, Fenster>>,
+    kapazitaet: usize,
+}
+
+impl Default for Begrenzer {
+    fn default() -> Self {
+        Self::mit_kapazitaet(MAX_SCHLUESSEL)
+    }
 }
 
 impl Begrenzer {
+    /// Limiter holding at most `kapazitaet` counters (tests use a small one).
+    pub fn mit_kapazitaet(kapazitaet: usize) -> Self {
+        Self {
+            fenster: Mutex::default(),
+            kapazitaet,
+        }
+    }
+
     /// Counts one request; `Err(ZuViele)` once `max` is exceeded within the window.
     pub fn zaehlen(
         &self,
@@ -46,24 +72,53 @@ impl Begrenzer {
         (max, dauer): (u32, u64),
         jetzt: u64,
     ) -> Result<(), Fehler> {
+        self.menge(schluessel, 1, (max as u64, dauer), jetzt)
+    }
+
+    /// Adds `menge` (e.g. bytes) to the window; `Err(ZuViele)` if that would exceed `max`.
+    pub fn menge(
+        &self,
+        schluessel: String,
+        menge: u64,
+        (max, dauer): (u64, u64),
+        jetzt: u64,
+    ) -> Result<(), Fehler> {
         let mut f = self.fenster.lock().unwrap_or_else(|e| e.into_inner());
-        let start = jetzt - jetzt % dauer;
-        let eintrag = f.entry(schluessel).or_insert((start, 0));
-        if eintrag.0 != start {
-            *eintrag = (start, 0);
+        if !f.contains_key(&schluessel) && f.len() >= self.kapazitaet {
+            f.retain(|_, w| w.start + w.dauer > jetzt);
+            if f.len() >= self.kapazitaet {
+                return Err(Fehler::ZuViele);
+            }
         }
-        if eintrag.1 >= max {
+        let start = jetzt - jetzt % dauer;
+        let w = f.entry(schluessel).or_insert(Fenster {
+            start,
+            dauer,
+            menge: 0,
+        });
+        if w.start != start {
+            *w = Fenster {
+                start,
+                dauer,
+                menge: 0,
+            };
+        }
+        if w.menge.saturating_add(menge) > max {
             return Err(Fehler::ZuViele);
         }
-        eintrag.1 += 1;
+        w.menge += menge;
         Ok(())
     }
 
     /// Drops windows that ended (called by the hourly expiry task).
     pub fn aufraeumen(&self, jetzt: u64) {
         let mut f = self.fenster.lock().unwrap_or_else(|e| e.into_inner());
-        // Longest window is one hour.
-        f.retain(|_, (start, _)| *start + 3600 > jetzt);
+        f.retain(|_, w| w.start + w.dauer > jetzt);
+    }
+
+    /// Number of counters in memory.
+    pub fn anzahl(&self) -> usize {
+        self.fenster.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 }
 
@@ -71,12 +126,22 @@ impl Begrenzer {
 pub struct ClientIp(pub Option<IpAddr>);
 
 impl ClientIp {
+    /// The address block one client controls (PB-03): IPv4 address, IPv6 /64 (an end user
+    /// usually gets at least a /64, so single IPv6 addresses are free to rotate).
+    pub fn praefix(&self) -> String {
+        match self.0.map(|ip| ip.to_canonical()) {
+            Some(IpAddr::V4(v4)) => v4.to_string(),
+            Some(IpAddr::V6(v6)) => {
+                let s = v6.segments();
+                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+            }
+            None => "-".into(),
+        }
+    }
+
     /// Rate-limit key for this client and purpose.
     pub fn schluessel(&self, zweck: &str) -> String {
-        match self.0 {
-            Some(ip) => format!("ip:{ip}:{zweck}"),
-            None => format!("ip:-:{zweck}"),
-        }
+        format!("ip:{}:{zweck}", self.praefix())
     }
 }
 
@@ -122,7 +187,7 @@ mod tests {
         assert_eq!(b.zaehlen("k".into(), (3, 60), 150), Err(Fehler::ZuViele));
         b.zaehlen("k".into(), (3, 60), 180).unwrap();
         b.aufraeumen(180 + 3600);
-        assert!(b.fenster.lock().unwrap().is_empty());
+        assert_eq!(b.anzahl(), 0);
     }
 
     #[test]
