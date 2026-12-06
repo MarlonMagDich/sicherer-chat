@@ -8,12 +8,13 @@ use serde_json::{Value, json};
 use crate::begrenzung::grenze;
 use crate::db::art;
 use crate::konto::Sitzung;
+use crate::konto::name_gueltig;
 use crate::ordnung::{self, Einwurf, Fenster};
 use crate::postfaecher::{
     abholen, anfrage_einwerfen, cursor, geraet_einwerfen, quittieren, zugestellt_bis,
 };
-use crate::relais::{MAX_ANWENDUNG, MAX_STEUERUNG, Postfach, Verbindung};
-use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, hash, push};
+use crate::relais::{MAX_ANFRAGE, MAX_ANWENDUNG, MAX_STEUERUNG, Postfach, Verbindung};
+use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, kontingent, push};
 
 /// Request frame (flat; fields are checked per `typ` / `ziel`).
 #[derive(Deserialize, Default)]
@@ -194,14 +195,16 @@ fn einwerfen(z: &Zustand, s: &Sitzung, b: &Befehl, heute: i64) -> Result<Value, 
     }
     let commit = b.commit.unwrap_or(false);
     let ziel = feld(&b.ziel, "ziel")?;
-    let max = if ziel == "gruppe" && !commit {
-        MAX_ANWENDUNG
-    } else {
-        MAX_STEUERUNG
+    let max = match ziel {
+        "gruppe" if !commit => MAX_ANWENDUNG,
+        "anfrage" => MAX_ANFRAGE,
+        _ => MAX_STEUERUNG,
     };
     if daten.len() > max {
         return Err(Fehler::ZuGross);
     }
+    kontingent::platz_pruefen(z)?;
+    kontingent::einwurf(z, s, daten.len())?;
     let (postfach, antwort) = match ziel {
         "gruppe" => {
             let postfach: [u8; 32] = aus_b64_fest(feld(&b.postfach, "postfach")?)?;
@@ -228,6 +231,12 @@ fn einwerfen(z: &Zustand, s: &Sitzung, b: &Befehl, heute: i64) -> Result<Value, 
         }
         "geraet" => {
             let adresse: [u8; 32] = aus_b64_fest(feld(&b.postfach, "postfach")?)?;
+            // Per target inbox (PB-06), counted for unknown addresses too.
+            z.begrenzer.zaehlen(
+                format!("postfach:{}:einwurf", b64(&adresse)),
+                grenze::GERAET_ZIEL,
+                z.jetzt(),
+            )?;
             let seq = geraet_einwerfen(&mut z.db(), &adresse, &daten, heute)?;
             let p = Postfach {
                 art: art::GERAET,
@@ -240,8 +249,17 @@ fn einwerfen(z: &Zustand, s: &Sitzung, b: &Befehl, heute: i64) -> Result<Value, 
             // relay's high deposit rate.
             z.begrenzer
                 .zaehlen(s.konto_schluessel("anfrage"), grenze::ANFRAGE, z.jetzt())?;
-            let (konto, seq) =
-                anfrage_einwerfen(&mut z.db(), feld(&b.name, "name")?, &daten, heute)?;
+            let name = feld(&b.name, "name")?;
+            if !name_gueltig(name) {
+                return Err(Fehler::NichtGefunden);
+            }
+            // Per target account (PB-06), counted whether it exists or not (no oracle).
+            z.begrenzer.zaehlen(
+                format!("name:{name}:anfrage"),
+                grenze::ANFRAGE_ZIEL,
+                z.jetzt(),
+            )?;
+            let (konto, seq) = anfrage_einwerfen(&mut z.db(), name, &daten, heute)?;
             let p = Postfach {
                 art: art::ANFRAGE,
                 schluessel: konto.to_be_bytes().to_vec(),

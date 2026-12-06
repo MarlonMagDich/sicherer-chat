@@ -342,3 +342,104 @@ async fn kopplung_speicher_begrenzt() {
         .await;
     assert_eq!(s, StatusCode::NO_CONTENT, "small packages still fit");
 }
+
+fn anfrage(name: &str, n: usize) -> Value {
+    json!({ "typ": "einwerfen", "ziel": "anfrage", "name": name, "daten": b64(&vec![1u8; n]) })
+}
+
+fn an_geraet(adresse: &[u8; 32], n: usize) -> Value {
+    json!({ "typ": "einwerfen", "ziel": "geraet", "postfach": b64(adresse), "daten": b64(&vec![1u8; n]) })
+}
+
+/// PB-06: smaller contact requests, per-target limits, daily byte quotas, free-space guard.
+#[tokio::test]
+async fn speicher_kontingente() {
+    use server::relais::MAX_ANFRAGE;
+    let u = umgebung_mit(|k| {
+        k.quote_einwurf = 2 * 1024 * 1024;
+        k.quote_dateien = 1024 * 1024;
+    });
+    let (a, c) = (u.sitzung(1), u.sitzung(3));
+    assert_eq!(
+        u.rufen(&a, anfrage("bob", MAX_ANFRAGE + 1))["fehler"],
+        "zu_gross"
+    );
+    assert_eq!(u.rufen(&a, anfrage("bob", MAX_ANFRAGE))["ok"], true);
+
+    // Contact requests into bob: 100 per hour over all senders.
+    for i in 0..99 {
+        let wer = if i % 2 == 0 { &a } else { &c };
+        assert_eq!(u.rufen(wer, anfrage("bob", 10))["ok"], true);
+    }
+    assert_eq!(
+        u.rufen(&c, anfrage("bob", 10))["fehler"],
+        "zu_viele_anfragen"
+    );
+    assert_eq!(
+        u.rufen(&c, anfrage("alice", 10))["ok"],
+        true,
+        "other targets unaffected"
+    );
+
+    // Daily deposit quota per account (2 MiB here; alice used ~0.5 MiB above).
+    let bob_inbox = [0x42u8; 32];
+    for _ in 0..3 {
+        assert_eq!(u.rufen(&a, an_geraet(&bob_inbox, 400 * 1024))["ok"], true);
+    }
+    assert_eq!(
+        u.rufen(&a, an_geraet(&bob_inbox, 400 * 1024))["fehler"],
+        "zu_viele_anfragen"
+    );
+    // Another session or device of the account does not help; the next day does.
+    assert_eq!(
+        u.rufen(&u.sitzung(1), an_geraet(&bob_inbox, 400 * 1024))["fehler"],
+        "zu_viele_anfragen"
+    );
+    u.uhr.vorstellen(86_400);
+    assert_eq!(u.rufen(&a, an_geraet(&bob_inbox, 400 * 1024))["ok"], true);
+
+    // Daily blob quota (1 MiB here): the second upload is refused and leaves no file.
+    let (s, _) = u
+        .http(
+            "POST",
+            "/api/dateien?erwartet=1",
+            &a,
+            Body::from(vec![0u8; 600 * 1024]),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, v) = u
+        .http(
+            "POST",
+            "/api/dateien?erwartet=1",
+            &a,
+            Body::from(vec![0u8; 600 * 1024]),
+        )
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("zu_viele_anfragen"))
+    );
+    assert_eq!(std::fs::read_dir(u.z.konfig.dateien()).unwrap().count(), 1);
+
+    // Free-space guard: nothing new is accepted while the disk is (configured as) too full.
+    let voll = umgebung_mit(|k| k.min_frei = u64::MAX);
+    let b = voll.sitzung(2);
+    assert_eq!(
+        voll.rufen(&b, an_geraet(&[0x41; 32], 10))["fehler"],
+        "speicher_voll"
+    );
+    let (s, v) = voll
+        .http(
+            "POST",
+            "/api/dateien?erwartet=1",
+            &b,
+            Body::from(vec![0u8; 10]),
+        )
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::CONFLICT, Some("speicher_voll"))
+    );
+    assert_eq!(voll.anzahl("SELECT COUNT(*) FROM nachrichten"), 0);
+}

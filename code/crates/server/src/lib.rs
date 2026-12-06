@@ -12,6 +12,7 @@ pub mod einladungen;
 pub mod fehler;
 pub mod geraete;
 pub mod herausforderung;
+pub mod kontingent;
 pub mod konto;
 pub mod kopplung;
 pub mod ordnung;
@@ -86,6 +87,13 @@ pub struct Konfig {
     pub vapid: Option<Arc<push::Vapid>>,
     /// Tests only (no env var): accept `http://127.0.0.1` Web Push endpoints.
     pub push_lokal: bool,
+    /// `CHAT_MIN_FREI_MB`: free space the data directory keeps; below it new deposits and
+    /// uploads are refused (PB-06, default 1024 MiB, 0 = off). Stored in bytes.
+    pub min_frei: u64,
+    /// Bytes an account may deposit per day (PB-06, default 256 MiB).
+    pub quote_einwurf: u64,
+    /// Bytes of blobs an account may upload per day (PB-06, default 1 GiB).
+    pub quote_dateien: u64,
 }
 
 impl Default for Konfig {
@@ -100,6 +108,9 @@ impl Default for Konfig {
             einladungen_pro_konto: 5,
             vapid: None,
             push_lokal: false,
+            min_frei: 1024 * 1024 * 1024,
+            quote_einwurf: 256 * 1024 * 1024,
+            quote_dateien: 1024 * 1024 * 1024,
         }
     }
 }
@@ -133,6 +144,10 @@ impl Konfig {
         }
         if let Some(v) = var("CHAT_EINLADUNGEN_PRO_KONTO") {
             k.einladungen_pro_konto = v.parse().map_err(|_| "CHAT_EINLADUNGEN_PRO_KONTO")?;
+        }
+        if let Some(v) = var("CHAT_MIN_FREI_MB") {
+            let mb: u64 = v.parse().map_err(|_| "CHAT_MIN_FREI_MB")?;
+            k.min_frei = mb.saturating_mul(1024 * 1024);
         }
         if let Some(v) = var("CHAT_VAPID_PRIVAT") {
             let kontakt =

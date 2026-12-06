@@ -25,6 +25,10 @@ pub mod grenze {
     pub const SCHLUESSELPAKETE_ZIEL: (u32, u64) = (30, 3600);
     /// Contact-request deposits per sending account (PB-02: name probing by deposit).
     pub const ANFRAGE: (u32, u64) = (100, 3600);
+    /// Contact requests into one account by all senders (PB-06).
+    pub const ANFRAGE_ZIEL: (u32, u64) = (100, 3600);
+    /// Deposits into one device inbox by all senders (PB-06).
+    pub const GERAET_ZIEL: (u32, u64) = (600, 3600);
     pub const KONTAKTCODE: (u32, u64) = (20, 3600);
     pub const EINWURF: (u32, u64) = (3000, 3600);
     pub const DATEI: (u32, u64) = (200, 3600);

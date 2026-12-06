@@ -49,6 +49,9 @@ use crate::{Fehler, Zustand, b64, push};
 pub const MAX_ANWENDUNG: usize = 256 * 1024 + 4 * 1024;
 /// Commits, Welcome envelopes and contact requests (ratchet trees of large groups).
 pub const MAX_STEUERUNG: usize = 2 * 1024 * 1024;
+/// Contact requests (PB-06): an envelope with the Welcome of a new 1:1 chat (≤ 2 × 10 device
+/// leaves, ~8 KB each) fits the 256 KiB bucket; one more bucket as headroom.
+pub const MAX_ANFRAGE: usize = 512 * 1024 + 4 * 1024;
 /// Max WebSocket message: base64 of the largest item plus JSON.
 pub const MAX_WS: usize = MAX_STEUERUNG * 4 / 3 + 64 * 1024;
 

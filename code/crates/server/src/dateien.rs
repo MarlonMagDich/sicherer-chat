@@ -26,7 +26,7 @@ use tokio::io::AsyncWriteExt;
 use crate::begrenzung::grenze;
 use crate::konto::Sitzung;
 use crate::ordnung::MAX_ERWARTET;
-use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, zufall};
+use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, kontingent, zufall};
 
 /// 25 MiB of content plus room for padding and per-chunk AEAD overhead.
 pub const MAX_DATEI: u64 = 25 * 1024 * 1024 + 512 * 1024;
@@ -66,11 +66,15 @@ async fn hochladen(
     if !(1..=MAX_ERWARTET).contains(&q.erwartet) {
         return Err(Fehler::Ungueltig("erwartet"));
     }
+    kontingent::platz_pruefen(&z)?;
     let temp = z
         .konfig
         .dateien()
         .join(format!(".hochladen-{}", hex(&zufall::<16>())));
-    let groesse = match schreiben(&temp, body).await {
+    let groesse = match schreiben(&temp, body)
+        .await
+        .and_then(|g| kontingent::datei(&z, &s, g).map(|()| g))
+    {
         Ok(g) if g > 0 => g,
         anderes => {
             let _ = tokio::fs::remove_file(&temp).await;
