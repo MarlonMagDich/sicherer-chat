@@ -13,6 +13,7 @@ pub mod geraete;
 pub mod konto;
 pub mod kopplung;
 pub mod ordnung;
+pub mod push;
 pub mod relais;
 pub mod statisch;
 pub mod verzeichnis;
@@ -75,6 +76,9 @@ pub struct Konfig {
     pub vertrauter_proxy: Option<IpAddr>,
     /// `CHAT_EINLADUNGEN_PRO_KONTO`, open registration invites per account (default 5).
     pub einladungen_pro_konto: u32,
+    /// `CHAT_VAPID_PRIVAT` (access entry `vapid`, field `privat`) + `CHAT_VAPID_KONTAKT`
+    /// (default `https://chat.marlonmagdich.de`); push is off without it (BA-09).
+    pub vapid: Option<Arc<push::Vapid>>,
 }
 
 impl Default for Konfig {
@@ -87,6 +91,7 @@ impl Default for Konfig {
             aufbewahrung_tage: 4,
             vertrauter_proxy: None,
             einladungen_pro_konto: 5,
+            vapid: None,
         }
     }
 }
@@ -120,6 +125,11 @@ impl Konfig {
         }
         if let Some(v) = var("CHAT_EINLADUNGEN_PRO_KONTO") {
             k.einladungen_pro_konto = v.parse().map_err(|_| "CHAT_EINLADUNGEN_PRO_KONTO")?;
+        }
+        if let Some(v) = var("CHAT_VAPID_PRIVAT") {
+            let kontakt =
+                var("CHAT_VAPID_KONTAKT").unwrap_or_else(|| "https://chat.marlonmagdich.de".into());
+            k.vapid = Some(Arc::new(push::Vapid::lesen(&v, kontakt)?));
         }
         Ok(k)
     }
