@@ -84,6 +84,9 @@ export function befehleErstellen() {
     vorschlaegeFestschreiben: (gruppe: Uint8Array): Ausgang | null =>
       (k().vorschlaegeFestschreiben(gruppe) as Ausgang | null) ?? null,
     beitreten: (welcome: Uint8Array): Uint8Array => k().beitreten(welcome),
+    /** Joined group id and the leaf index of the member who created the Welcome (PA-04). */
+    beitretenMitAbsender: (welcome: Uint8Array): { gruppe: Uint8Array; absender: number } =>
+      k().beitretenMitAbsender(welcome) as { gruppe: Uint8Array; absender: number },
     hinzufuegen: (gruppe: Uint8Array, pakete: Uint8Array[]): Ausgang => k().hinzufuegen(gruppe, pakete) as Ausgang,
     entfernen: (gruppe: Uint8Array, leaves: number[]): Ausgang =>
       k().entfernen(gruppe, Uint32Array.from(leaves)) as Ausgang,

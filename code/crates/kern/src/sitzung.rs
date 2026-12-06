@@ -183,10 +183,15 @@ impl Sitzung {
     }
 
     pub fn beitreten(&mut self, welcome: &[u8]) -> Ergebnis<Vec<u8>> {
-        let g = Gruppe::beitreten(&self.anbieter, welcome)?;
+        Ok(self.beitreten_mit_absender(welcome)?.0)
+    }
+
+    /// Joins; returns the group id and the leaf index of the member who sent the Welcome.
+    pub fn beitreten_mit_absender(&mut self, welcome: &[u8]) -> Ergebnis<(Vec<u8>, u32)> {
+        let (g, absender) = Gruppe::beitreten_mit_absender(&self.anbieter, welcome)?;
         let id = g.id().to_vec();
         self.gruppen.insert(id.clone(), g);
-        Ok(id)
+        Ok((id, absender))
     }
 
     /// Forgets a group: all its MLS state leaves the provider storage.

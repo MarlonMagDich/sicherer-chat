@@ -93,8 +93,9 @@ export function mitgliederGruppieren(m: Mitglied[], selbst: Uint8Array): Gruppen
 
 /**
  * Joins a group from a Welcome (envelope frame `gruppe`, secret = mailbox id). Accepted only
- * for a real group of ≤ 50 accounts with an admin who is a known contact or this account;
- * anything else is dropped (no group spam from strangers).
+ * for a real group of ≤ 50 accounts whose Welcome was created (Add committed) by an admin who is
+ * a known contact – by account identity – or this account; anything else is dropped (no group
+ * spam from strangers, PA-04: the admin list itself is chosen by the group's creator).
  */
 export async function welcomeAnnehmen(
   u: { k: KernZugriff; kontakte: Kontakte; gruppen: Gruppen; speichern: () => Promise<void> },
@@ -103,7 +104,7 @@ export async function welcomeAnnehmen(
   jetzt = Date.now(),
 ): Promise<Gruppeneintrag | undefined> {
   if (postfachId.length !== 32) return undefined;
-  const g = await u.k.rufen("beitreten", welcome);
+  const { gruppe: g, absender } = await u.k.rufen("beitretenMitAbsender", welcome);
   const id = b64(g);
   const verwerfen = async () => {
     await u.k.rufen("gruppeLoeschen", g).catch(() => undefined);
@@ -117,9 +118,9 @@ export async function welcomeAnnehmen(
   const mitglieder = mitgliederGruppieren(await u.k.rufen("mitglieder", g), await u.k.rufen("identitaet"));
   if (mitglieder.length > MAX_MITGLIEDER) return verwerfen();
   const kontakte = await u.kontakte.alle();
-  const vertraut = mitglieder.some(
-    (m) => m.admin && (m.eigen || kontakte.some((k) => k.identitaet === m.identitaet && k.name === m.name)),
-  );
+  const einlader = mitglieder.find((m) => m.leaves.includes(absender));
+  const vertraut =
+    !!einlader?.admin && (einlader.eigen || kontakte.some((k) => k.identitaet === einlader.identitaet));
   if (!vertraut) return verwerfen();
   const p = await u.k.rufen("postfach", g);
   const e = await u.gruppen.speichern({

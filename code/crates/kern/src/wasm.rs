@@ -243,6 +243,13 @@ impl Kern {
         Ok(Uint8Array::from(&self.s.beitreten(welcome).map_err(f)?[..]))
     }
 
+    /// `{ gruppe, absender }`: joined group id and the leaf index of the Welcome's sender.
+    #[wasm_bindgen(js_name = beitretenMitAbsender)]
+    pub fn beitreten_mit_absender(&mut self, welcome: &[u8]) -> Result<JsValue, JsError> {
+        let (id, absender) = self.s.beitreten_mit_absender(welcome).map_err(f)?;
+        Ok(obj(&[("gruppe", b(&id)), ("absender", absender.into())]))
+    }
+
     /// Deletes a group's local MLS state.
     #[wasm_bindgen(js_name = gruppeLoeschen)]
     pub fn gruppe_loeschen(&mut self, gruppe: &[u8]) -> Result<(), JsError> {

@@ -98,6 +98,12 @@ impl Gruppe {
     /// Joins from a Welcome (TLS `MlsMessage`). Rejects the Welcome if the suite differs or
     /// any member credential lacks a valid co-signature.
     pub fn beitreten(a: &Anbieter, welcome: &[u8]) -> Ergebnis<Self> {
+        Ok(Self::beitreten_mit_absender(a, welcome)?.0)
+    }
+
+    /// [`Gruppe::beitreten`], also returning the leaf index of the member who created the
+    /// Welcome (the GroupInfo signer, i.e. the committer of the Add; PA-04).
+    pub fn beitreten_mit_absender(a: &Anbieter, welcome: &[u8]) -> Ergebnis<(Self, u32)> {
         let w = match MlsMessageIn::tls_deserialize_exact_bytes(welcome)?.extract() {
             MlsMessageBodyIn::Welcome(w) => w,
             _ => return Err(Fehler::Format("expected Welcome")),
@@ -112,8 +118,9 @@ impl Gruppe {
             nachweise.push(nachweis_pruefen(&m.credential, Some(&m.signature_key))?);
         }
         gruppeninfo::namen_einheitlich(nachweise)?;
+        let absender = staged.welcome_sender_index().u32();
         let mls = staged.into_group(a).map_err(krypto("join"))?;
-        Ok(Self { mls })
+        Ok((Self { mls }, absender))
     }
 
     /// Loads a group from the provider's storage.
