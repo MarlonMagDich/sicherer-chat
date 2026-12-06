@@ -13,6 +13,7 @@ pub mod geraete;
 pub mod konto;
 pub mod kopplung;
 pub mod ordnung;
+pub mod postfaecher;
 pub mod push;
 pub mod relais;
 pub mod statisch;

@@ -1,0 +1,57 @@
+[package]
+name = "kern-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "Apache-2.0"
+
+# BA-13 T06: fuzzing of wire parsing (envelope, frame, credentials, key packages, MLS).
+# Run: cargo +nightly fuzz run -O <target> (from crates/kern); seeds: cargo run --bin saat.
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+kern = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "rahmen"
+path = "fuzz_targets/rahmen.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "umschlag"
+path = "fuzz_targets/umschlag.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nachweise"
+path = "fuzz_targets/nachweise.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mls"
+path = "fuzz_targets/mls.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "saat"
+path = "src/bin/saat.rs"
+test = false
+doc = false
+bench = false

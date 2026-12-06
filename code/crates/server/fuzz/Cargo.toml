@@ -1,0 +1,30 @@
+[package]
+name = "server-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "Apache-2.0"
+
+# BA-13 T06: fuzzing of the WebSocket command / deposit decoding of the relay.
+# Run: cargo +nightly fuzz run -O befehl (from crates/server); seeds in corpus/befehl.
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+server = { path = ".." }
+rusqlite = "0.41"
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "befehl"
+path = "fuzz_targets/befehl.rs"
+test = false
+doc = false
+bench = false
