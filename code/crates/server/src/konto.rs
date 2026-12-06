@@ -15,27 +15,25 @@
 //! - registration: `"sicherer-chat/konto/v1\0" ‖ challenge ‖ inbox ‖ SHA-256(credential) ‖ name`
 //! - login: `"sicherer-chat/anmeldung/v1\0" ‖ challenge`
 
-use axum::extract::{FromRequestParts, State};
+use axum::extract::State;
 use axum::http::StatusCode;
-use axum::http::request::Parts;
 use axum::routing::post;
 use axum::{Json, Router};
-use libcrux_ml_dsa::ml_dsa_65 as mldsa;
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::begrenzung::{ClientIp, grenze};
+use crate::herausforderung::herausforderung;
+pub(crate) use crate::herausforderung::herausforderung_verbrauchen;
+pub use crate::herausforderung::{MLDSA_KONTEXT, signaturen_pruefen};
+pub(crate) use crate::sitzung::sitzung_anlegen;
+pub use crate::sitzung::{SITZUNG_TAGE, Sitzung};
 use crate::{
     Eingabe, Fehler, Registrierung, Zustand, aus_b64, aus_b64_fest, b64, db, einladungen, hash,
     zufall,
 };
 
-pub const MLDSA_KONTEXT: &[u8] = b"sicherer-chat/server/v1";
-const HERAUSFORDERUNG_SEKUNDEN: u64 = 300;
-const MAX_HERAUSFORDERUNGEN: usize = 10_000;
-/// Sessions last 30 days (day granularity); then the device logs in again.
-pub const SITZUNG_TAGE: i64 = 30;
 /// Maximum size of the opaque MLS credential.
 pub const MAX_CREDENTIAL: usize = 16 * 1024;
 
@@ -63,60 +61,6 @@ pub fn registrierung(z: &Zustand) -> Result<Registrierung, Fehler> {
         .as_deref()
         .and_then(Registrierung::lesen)
         .unwrap_or(z.konfig.registrierung))
-}
-
-async fn herausforderung(State(z): State<Zustand>, ip: ClientIp) -> Result<Json<Value>, Fehler> {
-    let jetzt = z.jetzt();
-    z.begrenzer.zaehlen(
-        ip.schluessel("herausforderung"),
-        grenze::HERAUSFORDERUNG,
-        jetzt,
-    )?;
-    let wert = zufall::<32>();
-    let mut offen = z
-        .herausforderungen
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    offen.retain(|_, ablauf| *ablauf > jetzt);
-    if offen.len() >= MAX_HERAUSFORDERUNGEN {
-        return Err(Fehler::ZuViele);
-    }
-    offen.insert(wert, jetzt + HERAUSFORDERUNG_SEKUNDEN);
-    Ok(Json(json!({ "herausforderung": b64(&wert) })))
-}
-
-/// Takes a challenge out of the store (single use); false if unknown or expired.
-pub(crate) fn herausforderung_verbrauchen(z: &Zustand, wert: &[u8; 32]) -> bool {
-    let mut offen = z
-        .herausforderungen
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    offen.remove(wert).is_some_and(|ablauf| ablauf > z.jetzt())
-}
-
-/// Verifies the hybrid signature: both Ed25519 and ML-DSA-65 must be valid.
-pub fn signaturen_pruefen(
-    ed25519: &[u8; 32],
-    mldsa_schluessel: &[u8],
-    nachricht: &[u8],
-    sig_ed25519: &[u8],
-    sig_mldsa: &[u8],
-) -> bool {
-    let (Ok(sig_ed), Ok(vk), Ok(sig_ml)) = (
-        <[u8; 64]>::try_from(sig_ed25519),
-        <[u8; mldsa::MLDSA65VerificationKey::len()]>::try_from(mldsa_schluessel),
-        <[u8; mldsa::MLDSA65Signature::len()]>::try_from(sig_mldsa),
-    ) else {
-        return false;
-    };
-    libcrux_ed25519::verify(nachricht, ed25519, &sig_ed).is_ok()
-        && mldsa::verify(
-            &mldsa::MLDSA65VerificationKey::new(vk),
-            nachricht,
-            MLDSA_KONTEXT,
-            &mldsa::MLDSA65Signature::new(sig_ml),
-        )
-        .is_ok()
 }
 
 /// Message a new device signs at registration.
@@ -241,19 +185,6 @@ async fn registrieren(
     ))
 }
 
-pub(crate) fn sitzung_anlegen(
-    conn: &rusqlite::Connection,
-    token: &[u8; 32],
-    geraet: i64,
-    heute: i64,
-) -> Result<(), Fehler> {
-    conn.execute(
-        "INSERT INTO sitzungen (token_hash, geraet, ablauf_tag) VALUES (?1, ?2, ?3)",
-        params![hash(token), geraet, heute + SITZUNG_TAGE],
-    )?;
-    Ok(())
-}
-
 #[derive(Deserialize)]
 struct Namensanfrage {
     name: String,
@@ -346,56 +277,6 @@ async fn abmelden(State(z): State<Zustand>, s: Sitzung) -> Result<StatusCode, Fe
         [s.token_hash],
     )?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Authenticated device (from `Authorization: Bearer <session token>`).
-#[derive(Clone, Debug)]
-pub struct Sitzung {
-    pub geraet: i64,
-    pub konto: i64,
-    pub token_hash: [u8; 32],
-}
-
-impl Sitzung {
-    /// Looks up a session token (base64url).
-    pub fn pruefen(z: &Zustand, token: &str) -> Result<Self, Fehler> {
-        let token: [u8; 32] = aus_b64_fest(token).map_err(|_| Fehler::NichtAngemeldet)?;
-        let token_hash = hash(&token);
-        let (geraet, konto) = z
-            .db()
-            .query_row(
-                "SELECT s.geraet, g.konto FROM sitzungen s JOIN geraete g ON g.id = s.geraet
-                 WHERE s.token_hash = ?1 AND s.ablauf_tag >= ?2",
-                params![token_hash, z.heute()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?
-            .ok_or(Fehler::NichtAngemeldet)?;
-        Ok(Self {
-            geraet,
-            konto,
-            token_hash,
-        })
-    }
-
-    /// Rate-limit key for this session.
-    pub fn schluessel(&self, zweck: &str) -> String {
-        format!("sitzung:{}:{zweck}", b64(&self.token_hash[..12]))
-    }
-}
-
-impl FromRequestParts<Zustand> for Sitzung {
-    type Rejection = Fehler;
-
-    async fn from_request_parts(parts: &mut Parts, z: &Zustand) -> Result<Self, Fehler> {
-        let token = parts
-            .headers
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or(Fehler::NichtAngemeldet)?;
-        Self::pruefen(z, token)
-    }
 }
 
 #[cfg(test)]

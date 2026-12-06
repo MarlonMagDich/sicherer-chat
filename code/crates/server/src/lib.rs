@@ -3,6 +3,7 @@
 //! opaque padded ciphertext (BA-04).
 
 pub mod ablauf;
+pub mod befehle;
 pub mod begrenzung;
 pub mod cli;
 pub mod dateien;
@@ -10,14 +11,17 @@ pub mod db;
 pub mod einladungen;
 pub mod fehler;
 pub mod geraete;
+pub mod herausforderung;
 pub mod konto;
 pub mod kopplung;
 pub mod ordnung;
 pub mod postfaecher;
 pub mod push;
 pub mod relais;
+pub mod sitzung;
 pub mod statisch;
 pub mod verzeichnis;
+pub mod webpush;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
