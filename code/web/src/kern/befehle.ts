@@ -1,11 +1,12 @@
 // Command table of the crypto worker. Holds the one device session; every method runs inside
 // the worker (worker.ts) – or directly in tests after initSync.
-import { Kern, argon2id, selbsttest } from "./pkg/kern.js";
+import { Kern, Kopplung, argon2id, selbsttest } from "./pkg/kern.js";
 import type {
   Ausgang,
   Empfang,
   Geoeffnet,
   Hybrid,
+  Kopplungscode,
   Mitglied,
   PostfachDaten,
   Sicherheitsnummer,
@@ -18,6 +19,7 @@ import type {
  */
 export function befehleErstellen() {
   let sitzung: Kern | undefined;
+  let kopplung: Kopplung | undefined;
 
   function k(): Kern {
     if (!sitzung) throw new Error("keine Sitzung");
@@ -35,6 +37,26 @@ export function befehleErstellen() {
       argon2id(passwort, salz, speicherKib, durchlaeufe),
     neu: (name: string): void => setzen(Kern.neu(name)),
     laden: (zustand: Uint8Array): void => setzen(Kern.laden(zustand)),
+    /** New device: starts a link (ephemeral X-Wing key + device key); QR payload and channel. */
+    kopplungStarten: (): Kopplungscode => {
+      kopplung?.free();
+      kopplung = Kopplung.neu();
+      return kopplung.code() as Kopplungscode;
+    },
+    /** New device: opens the package, becomes the session; returns the sync snapshot. */
+    kopplungAbschliessen: (umschlag: Uint8Array): Uint8Array => {
+      if (!kopplung) throw new Error("keine Kopplung");
+      try {
+        const daten = kopplung.abschliessen(umschlag);
+        setzen(Kern.ausKopplung(kopplung));
+        return daten;
+      } finally {
+        kopplung.free();
+        kopplung = undefined;
+      }
+    },
+    /** Existing device: answers a linking QR code with a sealed package. */
+    kopplungVerschliessen: (code: Uint8Array, daten: Uint8Array): Uint8Array => k().kopplungVerschliessen(code, daten),
     schliessen: (): void => {
       sitzung?.free();
       sitzung = undefined;
@@ -48,6 +70,8 @@ export function befehleErstellen() {
     registrierungSignieren: (herausforderung: Uint8Array, postfach: Uint8Array, credential: Uint8Array): Hybrid =>
       k().registrierungSignieren(herausforderung, postfach, credential) as Hybrid,
     anmeldungSignieren: (herausforderung: Uint8Array): Hybrid => k().anmeldungSignieren(herausforderung) as Hybrid,
+    geraetSignieren: (herausforderung: Uint8Array, postfach: Uint8Array, credential: Uint8Array, ticket: Uint8Array): Hybrid =>
+      k().geraetSignieren(herausforderung, postfach, credential, ticket) as Hybrid,
     schluesselpakete: (anzahl: number): Uint8Array[] => k().schluesselpakete(anzahl) as Uint8Array[],
     letzteZuflucht: (): Uint8Array => k().letzteZuflucht(),
     gruppen: (): Uint8Array[] => k().gruppen() as Uint8Array[],
@@ -73,6 +97,7 @@ export function befehleErstellen() {
     postfach: (gruppe: Uint8Array): PostfachDaten => k().postfach(gruppe) as PostfachDaten,
     verschliessen: (ausweis: Uint8Array, identitaet: Uint8Array, art: UmschlagArt, nutzlast: Uint8Array): Uint8Array =>
       k().verschliessen(ausweis, identitaet, art, nutzlast),
+    ausweisGeraet: (ausweis: Uint8Array): Uint8Array => k().ausweisGeraet(ausweis),
     oeffnen: (umschlag: Uint8Array): Geoeffnet => k().oeffnen(umschlag) as Geoeffnet,
     sicherheitsnummer: (fremd: Uint8Array): Sicherheitsnummer => k().sicherheitsnummer(fremd) as Sicherheitsnummer,
     gruppeLoeschen: (gruppe: Uint8Array): void => k().gruppeLoeschen(gruppe),

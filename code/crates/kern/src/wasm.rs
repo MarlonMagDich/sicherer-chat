@@ -84,6 +84,24 @@ impl Kern {
         Ok(Kern { s: s.map_err(f)? })
     }
 
+    /// Session of a newly linked device; `k` must have been completed with
+    /// [`Kopplung::abschliessen`].
+    #[wasm_bindgen(js_name = ausKopplung)]
+    pub fn aus_kopplung(k: &mut Kopplung) -> Result<Kern, JsError> {
+        let s = k
+            .fertig
+            .take()
+            .ok_or_else(|| JsError::new("linking not completed"))?;
+        Ok(Kern { s })
+    }
+
+    /// Answer to a new device's linking QR code (envelope for the server channel).
+    #[wasm_bindgen(js_name = kopplungVerschliessen)]
+    pub fn kopplung_verschliessen(&self, code: &[u8], daten: &[u8]) -> Result<Uint8Array, JsError> {
+        let u = self.s.kopplung_verschliessen(code, daten).map_err(f)?;
+        Ok(Uint8Array::from(&u[..]))
+    }
+
     /// Complete state (contains secrets; store only encrypted).
     pub fn exportieren(&self) -> Result<Uint8Array, JsError> {
         Ok(Uint8Array::from(&self.s.exportieren().map_err(f)?[..]))
@@ -110,6 +128,27 @@ impl Kern {
     pub fn serverschluessel(&self) -> JsValue {
         let (ed, ml) = self.s.serverschluessel();
         obj(&[("ed25519", b(&ed)), ("mldsa", b(&ml))])
+    }
+
+    /// `{ ed25519, mldsa }` signatures over the device-linking message (server `geraete.rs`).
+    #[wasm_bindgen(js_name = geraetSignieren)]
+    pub fn geraet_signieren(
+        &self,
+        herausforderung: &[u8],
+        postfach: &[u8],
+        credential: &[u8],
+        ticket: &[u8],
+    ) -> Result<JsValue, JsError> {
+        let (ed, ml) = self
+            .s
+            .geraet_signieren(
+                fest(herausforderung)?,
+                fest(postfach)?,
+                credential,
+                fest(ticket)?,
+            )
+            .map_err(f)?;
+        Ok(obj(&[("ed25519", b(&ed)), ("mldsa", b(&ml))]))
     }
 
     /// `{ ed25519, mldsa }` signatures over the server registration message.
@@ -301,8 +340,21 @@ impl Kern {
         nutzlast: &[u8],
     ) -> Result<Uint8Array, JsError> {
         let art = Art::try_from(art).map_err(f)?;
+        if art == Art::Kopplung {
+            return Err(JsError::new(
+                "linking envelopes only via kopplungVerschliessen",
+            ));
+        }
         let u = self.s.verschliessen(ausweis, identitaet, art, nutzlast);
         Ok(Uint8Array::from(&u.map_err(f)?[..]))
+    }
+
+    /// MLS device id (16 bytes) of an own device's inbox certificate (BA-09).
+    #[wasm_bindgen(js_name = ausweisGeraet)]
+    pub fn ausweis_geraet(&self, ausweis: &[u8]) -> Result<Uint8Array, JsError> {
+        Ok(Uint8Array::from(
+            &self.s.ausweis_geraet(ausweis).map_err(f)?[..],
+        ))
     }
 
     /// `{ art, nutzlast }`.
@@ -320,6 +372,43 @@ impl Kern {
             ("bloecke", bloecke.into()),
             ("qr", b(&n.qr)),
         ]))
+    }
+}
+
+/// Pending device link on the new device (BA-09).
+#[wasm_bindgen]
+pub struct Kopplung {
+    k: Option<crate::kopplung::Kopplung>,
+    fertig: Option<Sitzung>,
+}
+
+#[wasm_bindgen]
+impl Kopplung {
+    pub fn neu() -> Result<Kopplung, JsError> {
+        Ok(Kopplung {
+            k: Some(crate::kopplung::Kopplung::neu().map_err(f)?),
+            fertig: None,
+        })
+    }
+
+    /// `{ code, kanal }`: QR payload and the 16-byte server channel id.
+    pub fn code(&self) -> Result<JsValue, JsError> {
+        let k = self
+            .k
+            .as_ref()
+            .ok_or_else(|| JsError::new("linking used"))?;
+        Ok(obj(&[
+            ("code", b(&k.code().map_err(f)?)),
+            ("kanal", b(&k.kanal())),
+        ]))
+    }
+
+    /// Opens the package (single use); returns the sync snapshot. Then [`Kern::aus_kopplung`].
+    pub fn abschliessen(&mut self, umschlag: &[u8]) -> Result<Uint8Array, JsError> {
+        let k = self.k.take().ok_or_else(|| JsError::new("linking used"))?;
+        let (s, daten) = k.abschliessen(umschlag).map_err(f)?;
+        self.fertig = Some(s);
+        Ok(Uint8Array::from(&daten[..]))
     }
 }
 

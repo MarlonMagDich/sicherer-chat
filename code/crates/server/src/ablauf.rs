@@ -38,6 +38,10 @@ pub async fn aufraeumen(z: &Zustand) -> Result<Bericht, Fehler> {
         b.nachrichten = tx.execute("DELETE FROM nachrichten WHERE tag <= ?1", [grenze])?;
         tx.execute("DELETE FROM lesemarken WHERE tag <= ?1", [grenze])?;
         tx.execute(
+            "DELETE FROM push_wecker WHERE tag <= ?1",
+            [heute - crate::push::WECKER_TAGE],
+        )?;
+        tx.execute(
             "DELETE FROM gruppen_token WHERE abgeloest_tag <= ?1",
             [grenze],
         )?;

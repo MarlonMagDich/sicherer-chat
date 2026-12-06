@@ -7,6 +7,8 @@
   import Entsperren from "./ansichten/Entsperren.svelte";
   import Kontakte from "./ansichten/Kontakte.svelte";
   import Registrieren from "./ansichten/Registrieren.svelte";
+  import Geraete from "./ansichten/Geraete.svelte";
+  import Koppeln from "./ansichten/Koppeln.svelte";
   import { kernSelbsttest } from "./kern";
   import { Api } from "./lib/api";
   import { Konto } from "./lib/konto";
@@ -24,6 +26,7 @@
   /** Open chat (group id) inside „Chats“. */
   let offenerChat = $state("");
   let gruppeNeu = $state(false);
+  let geraeteOffen = $state(false);
   let gruppenInfo = $state(false);
 
   void app.starten(location.hash).then(() => {
@@ -92,7 +95,7 @@
         <button class="nav" type="button" aria-current={$ansicht === "kontakte" ? "page" : undefined}
           onclick={() => { kontakteNeu++; app.zeigen("kontakte"); }}>Kontakte</button>
         <button class="nav" type="button" aria-current={$ansicht === "einstellungen" ? "page" : undefined}
-          onclick={() => app.zeigen("einstellungen")}>Einstellungen</button>
+          onclick={() => { geraeteOffen = false; app.zeigen("einstellungen"); }}>Einstellungen</button>
         <button class="knopf zweit klein" type="button" onclick={app.sperren}>Sperren</button>
       </nav>
     {/if}
@@ -104,6 +107,10 @@
 {:else if $ansicht === "registrieren"}
   <main class="inhalt">
     <Registrieren {konto} einladungVorgabe={$einladung} fertig={app.entsperrt} zurueck={() => app.zeigen("start")} />
+  </main>
+{:else if $ansicht === "koppeln"}
+  <main class="inhalt">
+    <Koppeln {konto} fertig={app.entsperrt} zurueck={() => app.zeigen("start")} />
   </main>
 {:else if $ansicht === "gesperrt"}
   <main class="inhalt">
@@ -133,7 +140,12 @@
   </main>
 {:else if $ansicht === "einstellungen"}
   <main class="inhalt">
-    <Einstellungen {konto} sperrzeitGeaendert={app.sperrzeit} geloescht={app.zurueckgesetzt} />
+    {#if geraeteOffen}
+      <Geraete {konto} zurueck={() => (geraeteOffen = false)} />
+    {:else}
+      <Einstellungen {konto} sperrzeitGeaendert={app.sperrzeit} geloescht={app.zurueckgesetzt}
+        geraeteOeffnen={() => (geraeteOffen = true)} />
+    {/if}
   </main>
 {:else}
 <main class="start">
@@ -144,8 +156,9 @@
     </p>
     <div class="aktionen">
       <button class="knopf" type="button" onclick={() => app.zeigen("registrieren")}>Konto erstellen</button>
+      <button class="knopf zweit" type="button" onclick={() => app.zeigen("koppeln")}>Mit bestehendem Konto verbinden</button>
     </div>
-    <p class="hinweis">Für die Registrierung brauchst du einen Einladungscode. Ein weiteres Gerät verbinden folgt in Kürze.</p>
+    <p class="hinweis">Für ein neues Konto brauchst du einen Einladungscode. Hast du schon ein Konto, verbinde dieses Gerät mit einem deiner Geräte.</p>
   </section>
 
   <section class="merkmale" aria-labelledby="merkmale-titel">

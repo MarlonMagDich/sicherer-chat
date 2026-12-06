@@ -7,7 +7,7 @@
 // id, rule).
 import { pausiert } from "./kontakte";
 import { abgelaufen, FEGEN_MS, STANDARD_REGEL, type Regel } from "./selbstloeschen";
-import { Gruppenverwaltung } from "./gruppen";
+import { Kontogruppe } from "./kontogruppe";
 import { CHAT, DATEI, type Chat, type Chatzeile, type Nachricht } from "./inhalt";
 import { ApiFehler } from "./api";
 import { ausB64 } from "./bytes";
@@ -16,11 +16,12 @@ import { DateiFehler, entschluesseln } from "./dateien";
 export * from "./inhalt";
 export type { NachrichtenUmgebung } from "./empfangen";
 
-export class Nachrichten extends Gruppenverwaltung {
+export class Nachrichten extends Kontogruppe {
   private feger: ReturnType<typeof setInterval> | undefined;
 
   /** Forgets decrypted chats and stops retries (lock). */
-  vergessen(): void {
+  override vergessen(): void {
+    super.vergessen();
     this.gesperrt = true;
     clearInterval(this.feger);
     for (const w of this.wiederholung.values()) clearTimeout(w.timer);
@@ -77,14 +78,6 @@ export class Nachrichten extends Gruppenverwaltung {
       }
       if (neu) await this.sichern(c);
     });
-  }
-
-  /** Group ids of every chat: contacts (1:1) and groups. */
-  async alleChats(): Promise<string[]> {
-    return [
-      ...(await this.u.kontakte.alle()).map((k) => k.gruppe),
-      ...(await this.u.gruppen.alle()).map((g) => g.gruppe),
-    ];
   }
 
   /** Chat list: contacts and groups with last message, unread count; newest activity first. */

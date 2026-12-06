@@ -11,10 +11,46 @@
     sperrzeitGeaendert: (minuten: number) => void;
     /** After the account was deleted. */
     geloescht: () => void;
+    /** Opens „Geräte“. */
+    geraeteOeffnen: () => void;
   }
-  let { konto, sperrzeitGeaendert, geloescht }: Props = $props();
+  let { konto, sperrzeitGeaendert, geloescht, geraeteOeffnen }: Props = $props();
 
   const fehlerText = (f: unknown, sonst: string) => (f instanceof ApiFehler ? f.message : sonst);
+
+  // ---- push (BA-09)
+  // svelte-ignore state_referenced_locally
+  let pushAn = $state(konto.daten?.einstellungen.push === true && konto.p.push.erlaubnis() === "erlaubt");
+  let pushLaeuft = $state(false);
+  let pushHinweis = $state("");
+  // svelte-ignore state_referenced_locally
+  const pushMoeglich = konto.p.push.verfuegbar();
+
+  async function pushUmschalten(e: Event) {
+    const schalter = e.currentTarget as HTMLInputElement;
+    pushLaeuft = true;
+    pushHinweis = "";
+    try {
+      if (pushAn) {
+        await konto.pushAusschalten();
+        pushAn = false;
+      } else {
+        const r = await konto.pushEinschalten();
+        pushAn = r === "an";
+        if (r === "verweigert") {
+          pushHinweis = "Dein Browser hat Benachrichtigungen abgelehnt. Du kannst sie in den Website-Einstellungen erlauben.";
+        } else if (r === "nicht_verfuegbar") {
+          pushHinweis = "Benachrichtigungen sind hier gerade nicht verfügbar.";
+        }
+      }
+    } catch (f) {
+      pushHinweis = fehlerText(f, "Das hat nicht geklappt. Bitte versuche es noch einmal.");
+    } finally {
+      pushLaeuft = false;
+      // The native switch flips on click; show the real state (also after a refusal).
+      schalter.checked = pushAn;
+    }
+  }
 
   // ---- invite
   let einladung: Einladung | undefined = $state();
@@ -131,6 +167,15 @@
     <p>Unter diesem Namen finden dich deine Kontakte. Er lässt sich nicht ändern.</p>
   </div>
 
+  <h2>Geräte</h2>
+  <div class="karte">
+    <h3>Meine Geräte</h3>
+    <p>Nutze dein Konto auf mehreren Geräten. Kontakte, Gruppen und Einstellungen bleiben überall gleich.</p>
+    <div class="zeile">
+      <button class="knopf zweit" type="button" onclick={geraeteOeffnen}>Geräte verwalten</button>
+    </div>
+  </div>
+
   <h2>Einladungen</h2>
   <div class="karte">
     <h3>Einladung erstellen</h3>
@@ -165,6 +210,20 @@
       </select>
       <p class="info">Ohne Bedienung sperrt sich die App; zum Öffnen brauchst du die Passphrase.</p>
     </div>
+  </div>
+
+  <div class="karte">
+    <h3>Benachrichtigungen</h3>
+    {#if pushMoeglich}
+      <label class="schalter">
+        <input type="checkbox" role="switch" checked={pushAn} disabled={pushLaeuft} onchange={pushUmschalten} />
+        <span>Auf diesem Gerät benachrichtigen</span>
+      </label>
+      <p>Du siehst nur „Neue Nachricht“ – ohne Absender und Inhalt. Wer geschrieben hat, siehst du erst in der App.</p>
+    {:else}
+      <p>Dieser Browser unterstützt keine Benachrichtigungen. Auf dem iPhone geht es, wenn du die App zum Home-Bildschirm hinzufügst.</p>
+    {/if}
+    {#if pushHinweis}<p class="fehlertext" role="alert">{pushHinweis}</p>{/if}
   </div>
 
   <div class="karte">
@@ -241,6 +300,8 @@
 </section>
 
 <style>
+  .schalter { display: flex; gap: .6rem; align-items: center; cursor: pointer; min-height: 44px; }
+  .schalter input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--akzent); }
   .einstellungen { display: grid; gap: .75rem; max-width: 40rem; }
   .einstellungen h2 { margin: 1.5rem 0 0; }
   .einstellungen h1 { margin-bottom: .25rem; }

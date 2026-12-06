@@ -156,18 +156,29 @@ struct Geraet {
     ed_sk: [u8; 32],
     ed_pk: [u8; 32],
     ml: mldsa::MLDSA65KeyPair,
+    ml_saat: [u8; 32],
     postfach_token: [u8; 32],
 }
 
 impl Geraet {
     fn neu() -> Self {
+        Self::mit_konto(zufall::<32>())
+    }
+
+    /// A further device of the same account (same ML-DSA-65 account key, BA-09).
+    fn weiteres(&self) -> Self {
+        Self::mit_konto(self.ml_saat)
+    }
+
+    fn mit_konto(ml_saat: [u8; 32]) -> Self {
         let ed_sk = zufall::<32>();
         let mut ed_pk = [0u8; 32];
         libcrux_ed25519::secret_to_public(&mut ed_pk, &ed_sk);
         Self {
             ed_sk,
             ed_pk,
-            ml: mldsa::generate_key_pair(zufall::<32>()),
+            ml: mldsa::generate_key_pair(ml_saat),
+            ml_saat,
             postfach_token: zufall::<32>(),
         }
     }
@@ -1352,4 +1363,365 @@ async fn gruppe_token_fenster_neue_und_entfernte_mitglieder() {
     assert_eq!(daten(&r), vec![b64(b"neu")]);
     assert_eq!(a.rufen(quittieren(&t2, &x, 3)).await["geloescht"], 1);
     assert_eq!(anzahl_nachrichten(&u), 0);
+}
+
+// ---------------------------------------------------------------- devices and linking (BA-09)
+
+impl Umgebung {
+    /// Registers `g` as a further device with `ticket`; returns (status, body).
+    async fn geraet_hinzufuegen(&self, g: &Geraet, ticket: &[u8; 32]) -> (StatusCode, Value) {
+        let h = self.herausforderung().await;
+        let credential = b"credential:weiteres".to_vec();
+        let n = server::geraete::geraet_nachricht(&h, &g.postfach(), &credential, ticket);
+        self.json(
+            Method::POST,
+            "/api/geraete",
+            None,
+            Some(json!({
+                "ticket": b64(ticket),
+                "herausforderung": b64(&h),
+                "geraet": {
+                    "ed25519": b64(&g.ed_pk),
+                    "mldsa": b64(g.ml.verification_key.as_slice()),
+                    "credential": b64(&credential),
+                    "postfach": b64(&g.postfach()),
+                    "signatur_ed25519": b64(&g.ed(&n)),
+                    "signatur_mldsa": b64(&g.mldsa(&n)),
+                }
+            })),
+        )
+        .await
+    }
+
+    async fn ticket(&self, sitzung: &str) -> [u8; 32] {
+        let (s, v) = self
+            .json(Method::POST, "/api/geraete/ticket", Some(sitzung), None)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        server::aus_b64_fest(v["ticket"].as_str().unwrap()).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn geraet_hinzufuegen_liste_entfernen() {
+    let u = Umgebung::neu();
+    let (s1, g1) = u.konto("alice").await;
+    let (sb, _) = u.konto("bert").await;
+    let g2 = g1.weiteres();
+
+    // Without a ticket, with a foreign account key or a reused ticket: refused.
+    let (s, _) = u.geraet_hinzufuegen(&g2, &zufall::<32>()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let t = u.ticket(&s1).await;
+    let (s, _) = u.geraet_hinzufuegen(&Geraet::neu(), &t).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = u.geraet_hinzufuegen(&g2, &t).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "ticket is single use");
+    // A ticket expires after 10 minutes.
+    let t = u.ticket(&s1).await;
+    u.uhr.vorstellen(server::geraete::TICKET_SEKUNDEN + 1);
+    let (s, _) = u.geraet_hinzufuegen(&g2, &t).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let t = u.ticket(&s1).await;
+    let (s, v) = u.geraet_hinzufuegen(&g2, &t).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["name"], "alice");
+    let s2 = v["sitzung"].as_str().unwrap().to_string();
+    // The new device logs in with its own device key and the shared account key.
+    assert_eq!(anmelden(&u, &g2).await.0, StatusCode::OK);
+
+    let (s, v) = u.json(Method::GET, "/api/geraete", Some(&s2), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let liste = v["geraete"].as_array().unwrap();
+    assert_eq!(liste.len(), 2);
+    assert_eq!(liste[0]["dieses"], false);
+    assert_eq!(liste[1]["dieses"], true);
+    assert_eq!(liste[1]["ausweis"], b64(b"credential:weiteres"));
+
+    // The directory returns one key package per device of the account.
+    pakete_hochladen(&u, &s1, 2, false).await;
+    pakete_hochladen(&u, &s2, 2, false).await;
+    let (s, v) = u
+        .json(Method::GET, "/api/schluesselpakete/alice", Some(&sb), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["geraete"].as_array().unwrap().len(), 2);
+    // Own account: the other devices only.
+    let (_, v) = u
+        .json(Method::GET, "/api/schluesselpakete/alice", Some(&s1), None)
+        .await;
+    assert_eq!(v["geraete"].as_array().unwrap().len(), 1);
+
+    // Removing: not the own device, not a foreign one; afterwards the session is gone.
+    let id1 = liste[0]["id"].as_i64().unwrap();
+    let id2 = liste[1]["id"].as_i64().unwrap();
+    let pfad = |id: i64| format!("/api/geraete/{id}");
+    assert_eq!(
+        u.json(Method::DELETE, &pfad(id1), Some(&s1), None).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        u.json(Method::DELETE, &pfad(id2), Some(&sb), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        u.json(Method::DELETE, &pfad(id2), Some(&s1), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        u.json(Method::GET, "/api/geraete", Some(&s2), None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(anmelden(&u, &g2).await.0, StatusCode::FORBIDDEN);
+    let (_, v) = u
+        .json(Method::GET, "/api/schluesselpakete/alice", Some(&sb), None)
+        .await;
+    assert_eq!(v["geraete"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn geraete_hoechstzahl() {
+    let u = Umgebung::neu();
+    let (s1, g1) = u.konto("alice").await;
+    for _ in 1..server::geraete::MAX_GERAETE {
+        let t = u.ticket(&s1).await;
+        assert_eq!(
+            u.geraet_hinzufuegen(&g1.weiteres(), &t).await.0,
+            StatusCode::CREATED
+        );
+    }
+    let (s, v) = u
+        .json(Method::POST, "/api/geraete/ticket", Some(&s1), None)
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(v["fehler"], "geraete_max");
+}
+
+#[tokio::test]
+async fn kopplungskanal_einmalig_und_befristet() {
+    let u = Umgebung::neu();
+    let (s1, _) = u.konto("alice").await;
+    let kanal = b64(&zufall::<16>());
+    let pfad = format!("/api/kopplung/{kanal}");
+    let paket = || Body::from(vec![7u8; 5000]);
+    assert_eq!(
+        u.roh(Method::PUT, &pfad, None, paket()).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        u.roh(Method::GET, &pfad, None, Body::empty()).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        u.roh(Method::PUT, &pfad, Some(&s1), paket()).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        u.roh(Method::PUT, &pfad, Some(&s1), paket()).await.0,
+        StatusCode::CONFLICT
+    );
+    let (s, b) = u.roh(Method::GET, &pfad, None, Body::empty()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(b, vec![7u8; 5000]);
+    assert_eq!(
+        u.roh(Method::GET, &pfad, None, Body::empty()).await.0,
+        StatusCode::NO_CONTENT
+    );
+    // Expiry; malformed channel; size limit.
+    assert_eq!(
+        u.roh(Method::PUT, &pfad, Some(&s1), paket()).await.0,
+        StatusCode::NO_CONTENT
+    );
+    u.uhr.vorstellen(server::kopplung::KOPPLUNG_SEKUNDEN + 1);
+    assert_eq!(
+        u.roh(Method::GET, &pfad, None, Body::empty()).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        u.roh(Method::PUT, "/api/kopplung/kurz", Some(&s1), paket())
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    let gross = Body::from(vec![0u8; server::kopplung::MAX_PAKET + 1]);
+    assert_eq!(
+        u.roh(Method::PUT, &pfad, Some(&s1), gross).await.0,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+}
+
+// ---------------------------------------------------------------- push (BA-09)
+
+/// Requests received by the mock push service: (path, authorization, ttl, body length).
+type Empfangen = Arc<std::sync::Mutex<Vec<(String, String, String, usize)>>>;
+
+/// Local push service: `/weg…` answers 410 (subscription gone), everything else 201.
+async fn pushdienst() -> (String, Empfangen) {
+    use axum::http::HeaderMap;
+    let liste: Empfangen = Arc::default();
+    let l = liste.clone();
+    let app = Router::new().fallback(
+        move |uri: axum::http::Uri, kopf: HeaderMap, body: axum::body::Bytes| {
+            let l = l.clone();
+            async move {
+                let k = |n: &str| {
+                    kopf.get(n)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let pfad = uri.path().to_string();
+                let status = if pfad.starts_with("/weg") {
+                    StatusCode::GONE
+                } else {
+                    StatusCode::CREATED
+                };
+                l.lock()
+                    .unwrap()
+                    .push((pfad, k("authorization"), k("ttl"), body.len()));
+                status
+            }
+        },
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let adresse = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{adresse}"), liste)
+}
+
+async fn warten_auf(liste: &Empfangen, n: usize) {
+    for _ in 0..100 {
+        if liste.lock().unwrap().len() >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("expected {n} pushes, got {:?}", liste.lock().unwrap());
+}
+
+#[tokio::test]
+async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
+    let u = Umgebung::mit(|k| {
+        k.vapid = Some(Arc::new(
+            server::push::Vapid::lesen(
+                "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+                "https://chat.example".into(),
+            )
+            .unwrap(),
+        ));
+        k.push_lokal = true;
+    });
+    let adresse = u.starten().await;
+    let (dienst, empfangen) = pushdienst().await;
+    let (s1, g1) = u.konto("alice").await;
+    let (sb, _) = u.konto("bert").await;
+    let t = u.ticket(&s1).await;
+    let (s, v) = u.geraet_hinzufuegen(&g1.weiteres(), &t).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let s2 = v["sitzung"].as_str().unwrap().to_string();
+
+    let (s, v) = u.json(Method::GET, "/api/push", None, None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["vapid"].as_str().unwrap().len(), 87);
+    // Only endpoints of known push services (here: the local test service).
+    let abo = |ziel: String| Some(json!({ "art": "webpush", "ziel": ziel }));
+    for falsch in [
+        "https://evil.example/x",
+        "https://fcm.googleapis.com.evil.example/x",
+        "file:///etc/passwd",
+    ] {
+        let (s, _) = u
+            .json(Method::PUT, "/api/push", Some(&s1), abo(falsch.into()))
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{falsch}");
+    }
+    for (sitzung, pfad) in [(&s1, "/weg1"), (&s2, "/g2")] {
+        let (s, _) = u
+            .json(
+                Method::PUT,
+                "/api/push",
+                Some(sitzung),
+                abo(format!("{dienst}{pfad}")),
+            )
+            .await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+
+    // Both devices of alice read the group once (that registers the wake-up), then go offline.
+    let (p, tk, anlegen) = gruppe(1);
+    let abholen = json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&tk), "leser": b64(&zufall::<16>()) });
+    {
+        let mut a1 = Ws::neu(adresse, &s1).await;
+        let mut a2 = Ws::neu(adresse, &s2).await;
+        assert_eq!(a1.rufen(anlegen).await["ok"], true);
+        assert_eq!(a1.rufen(abholen.clone()).await["ok"], true);
+        assert_eq!(a2.rufen(abholen.clone()).await["ok"], true);
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let mut b = Ws::neu(adresse, &sb).await;
+    let einwurf = json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&tk),
+                          "epoche": 1, "commit": false, "erwartet": 3, "daten": b64(b"geheimer Inhalt") });
+    assert_eq!(b.rufen(einwurf.clone()).await["ok"], true);
+    warten_auf(&empfangen, 2).await;
+    {
+        let l = empfangen.lock().unwrap();
+        let g2 = l.iter().find(|e| e.0 == "/g2").expect("device 2 woken");
+        assert_eq!(g2.3, 0, "push body must be empty");
+        assert!(g2.1.starts_with("vapid t="), "{}", g2.1);
+        assert_eq!(g2.2, "345600");
+    }
+    // 410 from the push service: the subscription of device 1 is gone.
+    let abos = |u: &Umgebung| -> i64 {
+        u.z.db()
+            .query_row("SELECT COUNT(*) FROM push_abos", [], |r| r.get(0))
+            .unwrap()
+    };
+    for _ in 0..50 {
+        if abos(&u) == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(abos(&u), 1);
+
+    // Throttled: a second deposit right away wakes nobody.
+    assert_eq!(b.rufen(einwurf.clone()).await["ok"], true);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(empfangen.lock().unwrap().len(), 2);
+
+    // Online on a WebSocket: no push (the `neu` hint suffices).
+    u.uhr.vorstellen(server::push::MINDESTABSTAND + 1);
+    {
+        let _a2 = Ws::neu(adresse, &s2).await;
+        assert_eq!(b.rufen(einwurf.clone()).await["ok"], true);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(empfangen.lock().unwrap().len(), 2);
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+    // Removed device: subscription and wake-ups are gone, nothing is sent any more.
+    u.uhr.vorstellen(server::push::MINDESTABSTAND + 1);
+    let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
+    let id2 = v["geraete"][1]["id"].as_i64().unwrap();
+    assert_eq!(
+        u.json(
+            Method::DELETE,
+            &format!("/api/geraete/{id2}"),
+            Some(&s1),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(abos(&u), 0);
+    assert_eq!(b.rufen(einwurf).await["ok"], true);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(empfangen.lock().unwrap().len(), 2);
+    let wecker: i64 =
+        u.z.db()
+            .query_row("SELECT COUNT(*) FROM push_wecker", [], |r| r.get(0))
+            .unwrap();
+    assert_eq!(wecker, 0);
 }

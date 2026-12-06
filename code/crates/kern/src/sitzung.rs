@@ -81,6 +81,28 @@ impl Sitzung {
         })
     }
 
+    /// Session of a newly linked device (see `kopplung.rs`): no groups yet.
+    pub(crate) fn aus_teilen(
+        anbieter: Anbieter,
+        konto: Konto,
+        geraet: Geraet,
+        postfach: Postfachschluessel,
+    ) -> Self {
+        Self {
+            anbieter,
+            konto,
+            geraet,
+            postfach,
+            gruppen: BTreeMap::new(),
+        }
+    }
+
+    /// Existing device: answers the linking QR `code` of a new device (co-signed credential,
+    /// account identity and the sync snapshot `daten`, sealed to the code's key).
+    pub fn kopplung_verschliessen(&self, code: &[u8], daten: &[u8]) -> Ergebnis<Vec<u8>> {
+        crate::kopplung::verschliessen(&self.anbieter, &self.konto, code, daten)
+    }
+
     pub fn exportieren(&self) -> Ergebnis<Zeroizing<Vec<u8>>> {
         let a = Abbild {
             version: VERSION,
@@ -374,6 +396,14 @@ impl Sitzung {
         umschlag::verschliessen(&self.anbieter, aw.pruefen(&id)?, art, nutzlast)
     }
 
+    /// MLS device id from an inbox certificate of one of this account's devices (server device
+    /// list, BA-09); the certificate must be signed by this account.
+    pub fn ausweis_geraet(&self, ausweis: &[u8]) -> Ergebnis<[u8; 16]> {
+        let aw = Postfachausweis::tls_deserialize_exact_bytes(ausweis)?;
+        aw.pruefen(&self.konto.identitaet())?;
+        Ok(aw.inhalt.geraet_id)
+    }
+
     pub fn oeffnen(&self, bytes: &[u8]) -> Ergebnis<(Art, Vec<u8>)> {
         umschlag::oeffnen(&self.anbieter, &self.postfach, bytes)
     }
@@ -422,6 +452,31 @@ impl Sitzung {
             postfach,
             &h,
             self.benutzername().as_bytes(),
+        ]
+        .concat();
+        self.server_signieren(&n)
+    }
+
+    /// Proof of a newly linked device (server `geraete.rs`): `"sicherer-chat/geraet/v1\0" ‖
+    /// challenge ‖ inbox ‖ SHA-256(credential) ‖ ticket`.
+    pub fn geraet_signieren(
+        &self,
+        herausforderung: &[u8; 32],
+        postfach: &[u8; 32],
+        credential: &[u8],
+        ticket: &[u8; 32],
+    ) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
+        let h = self
+            .anbieter
+            .crypto()
+            .hash(HashType::Sha2_256, credential)
+            .map_err(|_| Fehler::Regel("sha-256"))?;
+        let n = [
+            b"sicherer-chat/geraet/v1\0".as_slice(),
+            herausforderung,
+            postfach,
+            &h,
+            ticket,
         ]
         .concat();
         self.server_signieren(&n)

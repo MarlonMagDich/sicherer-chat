@@ -77,7 +77,12 @@ export type Inhalt =
   /** Image or file: key, hash and capability of the encrypted blob, optional caption. */
   | { v: 1; art: "datei"; id: string; zeit: number; text: string; datei: Dateiinfo }
   /** Per-chat self-destruct rule for both sides; `null` = back to each side's default. */
-  | { v: 1; art: "regel"; id: string; zeit: number; regel: Regel | null };
+  | { v: 1; art: "regel"; id: string; zeit: number; regel: Regel | null }
+  /** Own-device sync items, only inside the „Konto-Gruppe“ (BA-09, abgleich.ts). */
+  | { v: 1; art: "abgleich"; id: string; zeit: number; eintraege: unknown[] };
+
+/** Maximum sync items per message. */
+export const MAX_ABGLEICH = 5000;
 
 /** Per-chat rule with its origin (last writer wins: later `zeit`, then larger `id`). */
 export interface Chatregel {
@@ -116,6 +121,9 @@ export function inhaltLesen(d: Uint8Array): Inhalt | undefined {
     const datei = dateiinfoLesen(o.datei);
     if (datei) return { v: 1, art: "datei", id: o.id, zeit: o.zeit, text: o.text, datei };
   }
+  if (o.art === "abgleich" && Array.isArray(o.eintraege) && o.eintraege.length <= MAX_ABGLEICH) {
+    return { v: 1, art: "abgleich", id: o.id, zeit: o.zeit, eintraege: o.eintraege as unknown[] };
+  }
   if (o.art === "regel") {
     if (o.regel === null) return { v: 1, art: "regel", id: o.id, zeit: o.zeit, regel: null };
     const r = o.regel as Record<string, unknown> | undefined;
@@ -147,4 +155,6 @@ export interface Teilnahme {
   pausiert: boolean;
   kontakt?: Kontakt;
   gruppe?: Gruppeneintrag;
+  /** The „Konto-Gruppe“ of the own devices (BA-09). */
+  konto?: true;
 }

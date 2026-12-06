@@ -43,11 +43,21 @@ export interface Schluesselablage {
   loeschen(): Promise<void>;
 }
 
+/** A push subscription as the server stores it: provider and opaque target. */
+export interface PushAbo {
+  /** `webpush` (now), `fcm` / `apns` (apps, BA-14/15). */
+  art: string;
+  /** Web Push endpoint URL or native device token. */
+  ziel: string;
+}
+
 /** Push subscription; payload-free by design (D-22). */
 export interface Push {
   verfuegbar(): boolean;
-  /** Subscribes and returns the opaque subscription for the server, or null. */
-  abonnieren(): Promise<string | null>;
+  /** Current permission: granted, denied or not asked yet. */
+  erlaubnis(): "erlaubt" | "verweigert" | "offen";
+  /** Asks for permission if needed, subscribes with the server key; null if refused. */
+  abonnieren(serverSchluessel: Uint8Array<ArrayBuffer>): Promise<PushAbo | null>;
   abbestellen(): Promise<void>;
 }
 

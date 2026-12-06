@@ -9,8 +9,11 @@ pub mod dateien;
 pub mod db;
 pub mod einladungen;
 pub mod fehler;
+pub mod geraete;
 pub mod konto;
+pub mod kopplung;
 pub mod ordnung;
+pub mod push;
 pub mod relais;
 pub mod statisch;
 pub mod verzeichnis;
@@ -73,6 +76,11 @@ pub struct Konfig {
     pub vertrauter_proxy: Option<IpAddr>,
     /// `CHAT_EINLADUNGEN_PRO_KONTO`, open registration invites per account (default 5).
     pub einladungen_pro_konto: u32,
+    /// `CHAT_VAPID_PRIVAT` (access entry `vapid`, field `privat`) + `CHAT_VAPID_KONTAKT`
+    /// (default `https://chat.marlonmagdich.de`); push is off without it (BA-09).
+    pub vapid: Option<Arc<push::Vapid>>,
+    /// Tests only (no env var): accept `http://127.0.0.1` Web Push endpoints.
+    pub push_lokal: bool,
 }
 
 impl Default for Konfig {
@@ -85,6 +93,8 @@ impl Default for Konfig {
             aufbewahrung_tage: 4,
             vertrauter_proxy: None,
             einladungen_pro_konto: 5,
+            vapid: None,
+            push_lokal: false,
         }
     }
 }
@@ -119,6 +129,11 @@ impl Konfig {
         if let Some(v) = var("CHAT_EINLADUNGEN_PRO_KONTO") {
             k.einladungen_pro_konto = v.parse().map_err(|_| "CHAT_EINLADUNGEN_PRO_KONTO")?;
         }
+        if let Some(v) = var("CHAT_VAPID_PRIVAT") {
+            let kontakt =
+                var("CHAT_VAPID_KONTAKT").unwrap_or_else(|| "https://chat.marlonmagdich.de".into());
+            k.vapid = Some(Arc::new(push::Vapid::lesen(&v, kontakt)?));
+        }
         Ok(k)
     }
 
@@ -131,6 +146,9 @@ impl Konfig {
     }
 }
 
+/// Stored device linking package: (expiry in unix seconds, sealed package).
+pub type Kopplungspaket = (u64, Vec<u8>);
+
 /// Shared server state.
 pub struct Innen {
     pub konfig: Konfig,
@@ -138,10 +156,16 @@ pub struct Innen {
     pub uhr: Arc<dyn Uhr>,
     /// Open login/registration challenges: challenge → expiry (unix seconds). Memory only.
     pub herausforderungen: Mutex<HashMap<[u8; 32], u64>>,
+    /// Device linking packages: channel → (expiry, sealed package). Memory only.
+    pub kopplungen: Mutex<HashMap<[u8; 16], Kopplungspaket>>,
+    /// Device tickets: SHA-256(ticket) → (account, expiry). Memory only.
+    pub geraete_tickets: Mutex<HashMap<[u8; 32], (i64, u64)>>,
     /// Rate-limit counters (memory only).
     pub begrenzer: begrenzung::Begrenzer,
     /// „New item“ notifications for WebSocket subscribers (no content).
     pub neu: tokio::sync::broadcast::Sender<relais::Postfach>,
+    /// Push providers, online devices, wake-up throttle (BA-09).
+    pub push: push::Verteiler,
 }
 
 #[derive(Clone)]
@@ -156,11 +180,15 @@ impl std::ops::Deref for Zustand {
 
 impl Zustand {
     pub fn neu(konfig: Konfig, conn: Connection, uhr: Arc<dyn Uhr>) -> Self {
+        let push = push::Verteiler::neu(konfig.vapid.clone(), konfig.push_lokal);
         Self(Arc::new(Innen {
+            push,
             konfig,
             db: Mutex::new(conn),
             uhr,
             herausforderungen: Mutex::default(),
+            kopplungen: Mutex::default(),
+            geraete_tickets: Mutex::default(),
             begrenzer: begrenzung::Begrenzer::default(),
             neu: tokio::sync::broadcast::channel(1024).0,
         }))
@@ -244,6 +272,9 @@ pub fn app(zustand: Zustand, web: &Path) -> Router {
     let api = Router::new()
         .route("/api/gesundheit", get(gesundheit))
         .merge(konto::routen())
+        .merge(kopplung::routen())
+        .merge(push::routen())
+        .merge(geraete::routen())
         .merge(einladungen::routen())
         .merge(verzeichnis::routen())
         .merge(relais::routen())

@@ -157,6 +157,24 @@ ALTER TABLE gruppen_token ADD COLUMN bis_epoche INTEGER;
 ALTER TABLE lesemarken ADD COLUMN von_epoche INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE lesemarken ADD COLUMN bis_epoche INTEGER;
 "#,
+    r#"
+-- BA-09: push subscription per device and wake-up registrations (which mailbox wakes which
+-- device; only for devices with push on, from their own fetches, dropped after 30 days unused).
+CREATE TABLE push_abos (
+    geraet INTEGER PRIMARY KEY REFERENCES geraete(id) ON DELETE CASCADE,
+    art TEXT NOT NULL,
+    ziel TEXT NOT NULL,
+    tag INTEGER NOT NULL
+);
+CREATE TABLE push_wecker (
+    art INTEGER NOT NULL,
+    schluessel BLOB NOT NULL,
+    geraet INTEGER NOT NULL REFERENCES push_abos(geraet) ON DELETE CASCADE,
+    tag INTEGER NOT NULL,
+    PRIMARY KEY (art, schluessel, geraet)
+) WITHOUT ROWID;
+CREATE INDEX push_wecker_geraet ON push_wecker(geraet);
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.

@@ -121,6 +121,8 @@ const DATENSATZ = "gruppen";
 
 export class Gruppen {
   private liste: Gruppeneintrag[] | undefined;
+  /** Called after every stored change (own-device sync, BA-09). */
+  beiAenderung: (() => void) | undefined;
 
   constructor(private readonly ablage: JsonAblage) {}
 
@@ -131,6 +133,7 @@ export class Gruppen {
 
   private async sichern(): Promise<void> {
     await this.ablage.schreibenJson(DATENSATZ, { v: 1, gruppen: this.liste ?? [] } satisfies Datensatz);
+    this.beiAenderung?.();
   }
 
   /** Forgets the decrypted list (lock). */

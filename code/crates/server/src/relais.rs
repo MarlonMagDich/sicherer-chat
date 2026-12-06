@@ -46,7 +46,7 @@ use crate::begrenzung::grenze;
 use crate::db::art;
 use crate::konto::Sitzung;
 use crate::ordnung::{self, Einwurf, Fenster};
-use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, einladungen, hash};
+use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, einladungen, hash, push};
 
 /// Application messages: largest padding bucket (256 KiB) plus MLS framing overhead.
 pub const MAX_ANWENDUNG: usize = 256 * 1024 + 4 * 1024;
@@ -98,6 +98,8 @@ struct Befehl {
 struct Verbindung {
     sitzung: Option<String>,
     abos: HashSet<Postfach>,
+    /// Logged-in device is online: no push wake-ups meanwhile (BA-09).
+    anwesend: Option<push::Anwesenheit>,
 }
 
 async fn verbindung(z: Zustand, socket: WebSocket) {
@@ -106,6 +108,7 @@ async fn verbindung(z: Zustand, socket: WebSocket) {
     let mut v = Verbindung {
         sitzung: None,
         abos: HashSet::new(),
+        anwesend: None,
     };
     loop {
         let antwort = tokio::select! {
@@ -116,7 +119,17 @@ async fn verbindung(z: Zustand, socket: WebSocket) {
                 Some(Err(_)) | None => break,
             },
             n = neu.recv() => match n {
-                Ok(p) if v.abos.contains(&p) => Some(hinweis(&p)),
+                Ok(p) if v.abos.contains(&p) => {
+                    // A removed device or ended session gets no further hints (BA-09).
+                    let gueltig = v
+                        .sitzung
+                        .as_deref()
+                        .is_some_and(|t| Sitzung::pruefen(&z, t).is_ok());
+                    if !gueltig {
+                        break;
+                    }
+                    Some(hinweis(&p))
+                }
                 Ok(_) => None,
                 // Missed notifications: tell the client to re-check every subscription.
                 Err(RecvError::Lagged(_)) => {
@@ -177,8 +190,10 @@ fn feld<'a>(wert: &'a Option<String>, name: &'static str) -> Result<&'a str, Feh
 fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehler> {
     if b.typ == "anmelden" {
         let token = feld(&b.sitzung, "sitzung")?;
-        Sitzung::pruefen(z, token)?;
+        let s = Sitzung::pruefen(z, token)?;
         v.sitzung = Some(token.to_string());
+        v.anwesend = None;
+        v.anwesend = Some(push::Verteiler::anwesend(z, s.geraet));
         return Ok(json!({}));
     }
     // Re-checked per request, so logout and expiry take effect on open connections.
@@ -201,7 +216,7 @@ fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehl
         "einwerfen" => {
             z.begrenzer
                 .zaehlen(s.schluessel("einwurf"), grenze::EINWURF, z.jetzt())?;
-            einwerfen(z, b, heute)
+            einwerfen(z, &s, b, heute)
         }
         "abholen" => {
             let (p, leser, fenster) = leser_postfach(z, &s, b)?;
@@ -218,6 +233,7 @@ fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<Value, Fehl
                 a["zugestellt_bis"] = json!(zugestellt_bis(&conn, &p)?);
             }
             drop(conn);
+            push::merken(z, s.geraet, &p)?;
             v.abos.insert(p);
             Ok(a)
         }
@@ -319,7 +335,7 @@ fn leser_postfach(z: &Zustand, s: &Sitzung, b: &Befehl) -> Result<Lesezugriff, F
     }
 }
 
-fn einwerfen(z: &Zustand, b: &Befehl, heute: i64) -> Result<Value, Fehler> {
+fn einwerfen(z: &Zustand, s: &Sitzung, b: &Befehl, heute: i64) -> Result<Value, Fehler> {
     let daten = aus_b64(feld(&b.daten, "daten")?)?;
     if daten.is_empty() {
         return Err(Fehler::Ungueltig("daten"));
@@ -378,6 +394,7 @@ fn einwerfen(z: &Zustand, b: &Befehl, heute: i64) -> Result<Value, Fehler> {
         }
         _ => return Err(Fehler::Ungueltig("ziel")),
     };
+    push::wecken(z, &postfach, s.geraet);
     // No receivers is fine (nobody subscribed right now).
     let _ = z.neu.send(postfach);
     Ok(antwort)

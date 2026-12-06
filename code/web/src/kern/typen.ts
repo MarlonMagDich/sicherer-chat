@@ -47,6 +47,12 @@ export interface Sicherheitsnummer {
 }
 
 /** Hybrid proof for the server: device Ed25519 + account ML-DSA-65 (keys or signatures). */
+/** Linking QR payload of a new device and its 16-byte server channel (BA-09). */
+export interface Kopplungscode {
+  code: Uint8Array;
+  kanal: Uint8Array;
+}
+
 export interface Hybrid {
   ed25519: Uint8Array;
   mldsa: Uint8Array;

@@ -8,7 +8,7 @@ import { ausB64, b64, zufall } from "./bytes";
 import { gleich } from "./beziehung";
 import type { Relais } from "./beziehung";
 import type { KernZugriff } from "./konto";
-import { pausiert, type JsonAblage, type Kontakte } from "./kontakte";
+import { pausiert, type Gruppenpostfach, type JsonAblage, type Kontakte } from "./kontakte";
 import { schluesselPruefen } from "./schluesselwechsel";
 import type { Regel } from "./selbstloeschen";
 import { updateErfolgt } from "./epochen";
@@ -50,6 +50,14 @@ export interface NachrichtenUmgebung {
   };
   /** Own username (groups: own other devices). */
   eigenerName?: () => string;
+  /** MLS device ids (base64url) of all devices of this account on the server (BA-09). */
+  eigeneGeraete?: () => Promise<string[]>;
+  /** Sync (BA-09): self-destruct default changed on another device. */
+  einstellungUebernehmen?: (regel: Regel) => Promise<void>;
+  /** Sync (BA-09): a contact request accepted on another device. */
+  anfrageAnnehmen?: (gruppe: string) => Promise<unknown>;
+  /** Sync (BA-09): contacts, groups or device names changed. */
+  geaendert?: () => void;
 }
 
 export class Empfang {
@@ -206,11 +214,13 @@ export class Empfang {
     // Groups: every current member may send (the kern checked leaf and co-signature).
     const inhalt = inhaltLesen(r.daten);
     if (!inhalt) return false;
-    return this.inhaltAnwenden(c, inhalt, eigen, t.gruppe && !eigen ? m.benutzername : undefined);
+    return await this.inhaltAnwenden(c, inhalt, eigen, t.gruppe && !eigen ? m.benutzername : undefined);
   }
 
-  protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: string): boolean {
+  protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: string): boolean | Promise<boolean> {
     if (i.art === "regel") return regelUebernehmen(c, { regel: i.regel, zeit: i.zeit, id: i.id });
+    // Sync items count only inside the „Konto-Gruppe“ (kontogruppe.ts).
+    if (i.art === "abgleich") return false;
     if (c.nachrichten.some((n) => n.id === i.id)) return false;
     const jetzt = this.jetzt();
     const n: Nachricht = { id: i.id, eigen, text: i.text, zeit: i.zeit, empfangen: jetzt };
@@ -260,9 +270,13 @@ export class Empfang {
     const g = ausB64(gruppe);
     if ((await this.u.k.rufen("epoche", g)) <= t.postfach.epoche) return;
     const p = await this.u.k.rufen("postfach", g);
-    const postfach = { id: t.postfach.id, token: b64(p.token), epoche: p.epoche };
-    if (t.kontakt) await this.u.kontakte.aendern(gruppe, (k) => ({ ...k, postfach }));
-    else await this.u.gruppen.aendern(gruppe, (e) => ({ ...e, postfach }));
+    await this.postfachSetzen(t, { id: t.postfach.id, token: b64(p.token), epoche: p.epoche });
+  }
+
+  /** Stores the mailbox token of a new epoch with the chat's contact or group record. */
+  protected async postfachSetzen(t: Teilnahme, postfach: Gruppenpostfach): Promise<void> {
+    if (t.kontakt) await this.u.kontakte.aendern(t.kontakt.gruppe, (k) => ({ ...k, postfach }));
+    else if (t.gruppe) await this.u.gruppen.aendern(t.gruppe.gruppe, (e) => ({ ...e, postfach }));
   }
 
   /** After a merged commit: new epoch token, key-change check / group refresh, removal. */

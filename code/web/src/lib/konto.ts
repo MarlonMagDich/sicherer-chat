@@ -15,6 +15,29 @@ import { Gruppen } from "./gruppenliste";
 import { STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { schluesselPruefen } from "./schluesselwechsel";
 import { Tresor } from "./speicher";
+import { geraetenameLesen, standardGeraetename, type Kopplungsdaten } from "./abgleich";
+import {
+  ABFRAGE_MS,
+  abfragen,
+  KOPPLUNG_MS,
+  kopplungQrKodieren,
+  kopplungQrLesen,
+  KopplungsFehler,
+  warten,
+} from "./geraete";
+
+/** A device of this account as shown under „Geräte“. */
+export interface Geraeteeintrag {
+  /** Server device id. */
+  id: number;
+  /** MLS device id (base64url). */
+  geraet: string;
+  /** Synced name; empty if none was set. */
+  name: string;
+  /** Day added (days since the Unix epoch). */
+  tag: number;
+  dieses: boolean;
+}
 
 /** Non-secret-at-rest account data (stored encrypted all the same). */
 export interface Kontodaten {
@@ -30,6 +53,8 @@ export interface Einstellungen {
   sperrMinuten: number;
   /** Self-destruct default for chats without their own rule (R-08, D-02). */
   selbstloeschen: Regel;
+  /** „Neue Nachricht“ push on this device (BA-09; per device, not synced). */
+  push?: boolean;
 }
 
 export const STANDARD_EINSTELLUNGEN: Einstellungen = { sperrMinuten: 15, selbstloeschen: STANDARD_REGEL };
@@ -75,7 +100,19 @@ export class Konto {
       api: this.api,
       eigenerName: () => this.daten?.name ?? "",
       standardRegel: () => this.daten?.einstellungen.selbstloeschen ?? STANDARD_REGEL,
+      eigeneGeraete: () => this.eigeneGeraete(),
+      einstellungUebernehmen: (selbstloeschen) => this.einstellungenSetzen({ selbstloeschen }),
+      anfrageAnnehmen: async (gruppe) => {
+        if ((await this.beziehungen.anfragen()).some((a) => a.gruppe === gruppe)) await this.beziehungen.annehmen(gruppe);
+      },
+      geaendert: () => {
+        this.ereignisse.dispatchEvent(new Event("kontakte"));
+        this.ereignisse.dispatchEvent(new Event("geraete"));
+      },
     });
+    // Own-device sync (BA-09): every stored change of contacts or groups may change an item.
+    this.kontakte.beiAenderung = () => this.nachrichten.abgleichPlanen();
+    this.gruppen.beiAenderung = () => this.nachrichten.abgleichPlanen();
   }
 
   /** Contact setup and requests (needs an unlocked account). */
@@ -92,6 +129,7 @@ export class Konto {
       name: d.name,
       postfachToken: () => this.postfachToken(),
       gruppen: this.gruppen,
+      eigenesWelcome: (geheimnis, welcome) => this.nachrichten.eigenesWelcome(geheimnis, welcome),
     });
   }
 
@@ -114,14 +152,20 @@ export class Konto {
     }
     if (v.typ === "verbunden") {
       this.nachrichten.abonniert.clear();
-      void this.chatsAbholen().catch(() => undefined);
+      void (async () => {
+        await this.chatsAbholen();
+        // Own devices (BA-09): membership in every chat and pending sync items.
+        await this.nachrichten.geraeteAbgleichen();
+        await this.nachrichten.abgleichen();
+      })().catch(() => undefined);
     }
     if (v.typ === "neu" && v.ziel === "gruppe" && typeof v.postfach === "string") {
       const postfach = v.postfach;
       void (async () => {
+        const kg = (await this.nachrichten.standLesen()).kontoGruppe;
         const k = (await this.kontakte.alle()).find((x) => x.postfach.id === postfach);
         const g = k ? undefined : (await this.gruppen.alle()).find((x) => x.postfach.id === postfach);
-        const gruppe = k?.gruppe ?? g?.gruppe;
+        const gruppe = k?.gruppe ?? g?.gruppe ?? (kg?.postfachId === postfach ? kg.gruppe : undefined);
         if (gruppe) await this.nachrichten.abholen(gruppe);
       })().catch(() => undefined);
     }
@@ -230,6 +274,7 @@ export class Konto {
     this.nachrichten.starten();
     await this.geraetAnmelden();
     void this.schluesselAuffuellen().catch(() => 0);
+    void this.pushErneuern().catch(() => undefined);
     return true;
   }
 
@@ -265,6 +310,8 @@ export class Konto {
     await this.kontakte.entfernen(gruppe);
     await this.nachrichten.chatLoeschen(gruppe);
     await this.speichern();
+    // The other own devices delete it too (sync item, BA-09).
+    await this.nachrichten.eintragSetzen(`kontakt:${gruppe}`, null).catch(() => undefined);
     this.ereignisse.dispatchEvent(new Event("kontakte"));
   }
 
@@ -281,10 +328,181 @@ export class Konto {
     this.daten = undefined;
   }
 
+  // ---- push (BA-09) ----
+
+  /** Turns „Neue Nachricht“ pushes on for this device (asks for permission). */
+  async pushEinschalten(): Promise<"an" | "verweigert" | "nicht_verfuegbar"> {
+    if (!this.p.push.verfuegbar()) return "nicht_verfuegbar";
+    const { vapid } = await this.api.pushInfo();
+    if (!vapid) return "nicht_verfuegbar";
+    const abo = await this.p.push.abonnieren(new Uint8Array(ausB64(vapid)));
+    if (!abo) return "verweigert";
+    await this.api.pushSetzen(abo);
+    await this.einstellungenSetzen({ push: true });
+    return "an";
+  }
+
+  async pushAusschalten(): Promise<void> {
+    await this.einstellungenSetzen({ push: false });
+    await this.api.pushLoeschen().catch(() => undefined);
+    await this.p.push.abbestellen().catch(() => undefined);
+  }
+
+  /** After unlock: re-sends the subscription (it may have rotated); never asks again. */
+  private async pushErneuern(): Promise<void> {
+    if (!this.daten?.einstellungen.push || this.p.push.erlaubnis() !== "erlaubt") return;
+    const { vapid } = await this.api.pushInfo();
+    const abo = vapid ? await this.p.push.abonnieren(new Uint8Array(ausB64(vapid))) : null;
+    if (abo) await this.api.pushSetzen(abo);
+  }
+
   async einstellungenSetzen(e: Partial<Einstellungen>): Promise<void> {
     if (!this.daten) throw new Error("Konto gesperrt");
     this.daten = { ...this.daten, einstellungen: { ...this.daten.einstellungen, ...e } };
     await this.tresor.schreibenJson("konto", this.daten);
+    if (e.selbstloeschen) this.nachrichten.abgleichPlanen();
+  }
+
+  // ---- own devices (BA-09) ----
+
+  /** MLS device ids (base64url) of all devices of this account on the server. */
+  async eigeneGeraete(): Promise<string[]> {
+    const ids: string[] = [];
+    for (const g of await this.api.geraeteListe()) ids.push(b64(await this.k.rufen("ausweisGeraet", g.ausweis)));
+    return ids;
+  }
+
+  /** Device list for „Geräte“: server id, MLS id, synced name, day added, this device. */
+  async geraete(): Promise<Geraeteeintrag[]> {
+    const s = await this.nachrichten.standLesen();
+    const aus: Geraeteeintrag[] = [];
+    for (const g of await this.api.geraeteListe()) {
+      const id = b64(await this.k.rufen("ausweisGeraet", g.ausweis));
+      const name = geraetenameLesen(s.eintraege[`geraet:${id}`]?.w);
+      aus.push({ id: g.id, geraet: id, name: name ?? "", tag: g.tag, dieses: g.dieses });
+    }
+    return aus;
+  }
+
+  async geraetUmbenennen(geraet: string, name: string): Promise<void> {
+    const n = name.trim();
+    if (!n || n.length > 40) throw new KopplungsFehler("Der Gerätename muss 1 bis 40 Zeichen haben.");
+    await this.nachrichten.eintragSetzen(`geraet:${geraet}`, { name: n });
+    this.ereignisse.dispatchEvent(new Event("geraete"));
+  }
+
+  /**
+   * „Gerät entfernen“: the server drops the device (sessions, key packages, inbox, no further
+   * delivery), then its leaves leave every chat by commit, so it cannot read the next epoch.
+   */
+  async geraetEntfernen(e: Geraeteeintrag): Promise<string[]> {
+    if (e.dieses) throw new KopplungsFehler("Dieses Gerät kannst du hier nicht entfernen.");
+    await this.api.geraetEntfernen(e.id);
+    const offen = await this.nachrichten.geraeteAbgleichen();
+    await this.nachrichten.eintragSetzen(`geraet:${e.geraet}`, null).catch(() => undefined);
+    this.ereignisse.dispatchEvent(new Event("geraete"));
+    return offen;
+  }
+
+  /** New device, step 1: QR text and channel. */
+  async kopplungStarten(): Promise<{ qr: string; kanal: Uint8Array }> {
+    const c = await this.k.rufen("kopplungStarten");
+    return { qr: kopplungQrKodieren(c.code), kanal: c.kanal };
+  }
+
+  /** New device, step 2: waits for the existing device's package (undefined after 10 min). */
+  kopplungAbwarten(kanal: Uint8Array, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+    return abfragen(() => this.api.kopplungAbholen(kanal), { signal, bis: KOPPLUNG_MS });
+  }
+
+  /**
+   * New device, step 3: opens the package, joins the account with the ticket, sets up the
+   * local store with `passphrase`, uploads key packages and takes over the sync snapshot.
+   */
+  async kopplungAbschliessen(umschlag: Uint8Array, passphrase: string): Promise<void> {
+    let d: Kopplungsdaten;
+    try {
+      const roh = await this.k.rufen("kopplungAbschliessen", umschlag);
+      d = JSON.parse(new TextDecoder().decode(roh)) as Kopplungsdaten;
+      if (d.v !== 1 || typeof d.ticket !== "string") throw new Error("Kopplungsdaten");
+    } catch {
+      this.k.beenden();
+      throw new KopplungsFehler("Die Kopplung ist fehlgeschlagen. Bitte zeige einen neuen Code an.");
+    }
+    const name = await this.k.rufen("benutzername");
+    const token = zufall(32);
+    const postfach = await sha256(token);
+    const credential = await this.k.rufen("postfachausweis");
+    const schluessel = await this.k.rufen("serverschluessel");
+    const ticket = ausB64(d.ticket);
+    try {
+      await this.api.geraetHinzufuegen(ticket, { schluessel, credential, postfach }, (h) =>
+        this.k.rufen("geraetSignieren", h, postfach, credential, ticket),
+      );
+    } catch (e) {
+      this.k.beenden();
+      throw e;
+    }
+    await this.tresor.einrichten(passphrase);
+    this.daten = { v: 1, name, postfachToken: b64(token), einstellungen: { ...STANDARD_EINSTELLUNGEN } };
+    wischen(token);
+    await this.speichern();
+    await this.geraetAnmelden();
+    this.nachrichten.starten();
+    await this.nachrichten.kopplungUebernehmen(d);
+    const ich = await this.nachrichten.geraetId();
+    await this.nachrichten.eintragSetzen(`geraet:${ich}`, { name: standardGeraetename(navigator.userAgent) });
+    await this.speichern();
+    // The existing device waits for these to add this device to every chat.
+    await this.schluesselAuffuellen().catch(() => 0);
+  }
+
+  /**
+   * Existing device: answers a new device's linking QR, then adds the new device to every
+   * chat once it has registered. `schritt` reports progress for the UI.
+   */
+  async geraetKoppeln(
+    qrText: string,
+    schritt: (s: "gesendet" | "einbinden" | "fertig") => void = () => undefined,
+    signal?: AbortSignal,
+  ): Promise<{ offen: string[] }> {
+    const q = kopplungQrLesen(qrText);
+    if (!q) throw new KopplungsFehler("Das ist kein Kopplungscode dieser App.");
+    const vorher = new Set(await this.eigeneGeraete());
+    const ich = await this.nachrichten.geraetId();
+    const s = await this.nachrichten.standLesen();
+    if (!s.eintraege[`geraet:${ich}`]) {
+      await this.nachrichten.eintragSetzen(`geraet:${ich}`, { name: standardGeraetename(navigator.userAgent) });
+    }
+    const ticket = await this.api.geraeteTicket();
+    const daten = new TextEncoder().encode(JSON.stringify(await this.nachrichten.kopplungsdaten(ticket)));
+    let umschlag: Uint8Array;
+    try {
+      umschlag = await this.k.rufen("kopplungVerschliessen", q.code, daten);
+    } catch {
+      throw new KopplungsFehler("Der Kopplungscode ist ungültig.");
+    }
+    await this.api.kopplungAblegen(q.kanal, new Uint8Array(umschlag));
+    schritt("gesendet");
+    const neu = await abfragen(
+      async () => {
+        const ids = await this.eigeneGeraete();
+        return ids.some((id) => !vorher.has(id)) ? ids : undefined;
+      },
+      { signal, bis: KOPPLUNG_MS },
+    );
+    if (!neu) throw new KopplungsFehler("Das neue Gerät hat sich nicht gemeldet. Bitte versuche es noch einmal.");
+    schritt("einbinden");
+    // The new device uploads its key packages right after joining; retry until they are there.
+    let offen: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      offen = await this.nachrichten.geraeteAbgleichen(neu);
+      if (!offen.length) break;
+      await warten(ABFRAGE_MS, signal);
+    }
+    this.ereignisse.dispatchEvent(new Event("geraete"));
+    schritt("fertig");
+    return { offen };
   }
 
   passphraseAendern(alt: string, neu: string): Promise<boolean> {
