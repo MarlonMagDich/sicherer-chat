@@ -55,7 +55,7 @@ mod tests {
         };
         assert!(ausfuehren(&[], &k).is_none());
         let code = ausfuehren(&args(&["einladung"]), &k).unwrap().unwrap();
-        assert_eq!(code.len(), 29);
+        assert_eq!(code.len(), 39);
         assert_eq!(
             ausfuehren(&args(&["registrierung"]), &k).unwrap().unwrap(),
             "einladung"

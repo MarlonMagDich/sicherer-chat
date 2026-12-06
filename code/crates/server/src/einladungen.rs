@@ -7,9 +7,10 @@
 //!   the client fetches key packages and deposits a contact request into the inviter's
 //!   contact-request mailbox (`anfrage_postfaecher`, one per account, see `relais.rs`).
 //!
-//! Code format: 15 bytes = expiry hour (u32, big endian, hours since the unix epoch) + 11
-//! random bytes, written as 24 Crockford base32 characters in groups of four. The database keeps
-//! only SHA-256 of the 15 bytes and the expiry *day*; the exact expiry hour travels inside the
+//! Code format: 20 bytes = expiry hour (u32, big endian, hours since the unix epoch) + 16
+//! random bytes (128 bits, PB-12), written as 32 Crockford base32 characters in groups of four
+//! (older 15-byte / 24-character codes are still accepted until they expire). The database keeps
+//! only SHA-256 of the bytes and the expiry *day*; the exact expiry hour travels inside the
 //! code (bound by the hash), so validity is precise without exact timestamps in the database.
 
 use axum::extract::State;
@@ -25,7 +26,10 @@ use crate::konto::Sitzung;
 use crate::{Eingabe, Fehler, Zustand, db, hash, zufall};
 
 const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
-const LAENGE: usize = 15;
+/// Expiry hour (4 bytes) + 16 random bytes (128 bits, PB-12) = 32 characters.
+const LAENGE: usize = 20;
+/// Codes issued before BA-13 T08 (11 random bytes, 24 characters) stay valid until they expire.
+const LAENGE_ALT: usize = 15;
 
 /// Registration invites are valid 7 days.
 pub const EINLADUNG_STUNDEN: u64 = 7 * 24;
@@ -139,7 +143,7 @@ pub fn erzeugen(jetzt: u64, stunden: u64) -> NeuerCode {
     let ablauf = jetzt / 3600 + stunden;
     let mut roh = [0u8; LAENGE];
     roh[..4].copy_from_slice(&(ablauf as u32).to_be_bytes());
-    roh[4..].copy_from_slice(&zufall::<11>());
+    roh[4..].copy_from_slice(&zufall::<16>());
     NeuerCode {
         text: kodieren(&roh),
         hash: hash(&roh),
@@ -154,10 +158,10 @@ pub fn pruefen(text: &str, jetzt: u64) -> Option<[u8; 32]> {
     (jetzt / 3600 < ablauf).then(|| hash(&roh))
 }
 
-fn kodieren(roh: &[u8; LAENGE]) -> String {
+fn kodieren(roh: &[u8]) -> String {
     let mut bits = 0u32;
     let mut anzahl = 0;
-    let mut zeichen = Vec::with_capacity(24);
+    let mut zeichen = Vec::with_capacity(32);
     for &b in roh {
         bits = (bits << 8) | b as u32;
         anzahl += 8;
@@ -173,7 +177,7 @@ fn kodieren(roh: &[u8; LAENGE]) -> String {
         .join("-")
 }
 
-fn dekodieren(text: &str) -> Option<[u8; LAENGE]> {
+fn dekodieren(text: &str) -> Option<Vec<u8>> {
     let mut bits = 0u32;
     let mut anzahl = 0;
     let mut roh = Vec::with_capacity(LAENGE);
@@ -189,9 +193,12 @@ fn dekodieren(text: &str) -> Option<[u8; LAENGE]> {
         if anzahl >= 8 {
             anzahl -= 8;
             roh.push((bits >> anzahl) as u8);
+            if roh.len() > LAENGE {
+                return None;
+            }
         }
     }
-    roh.try_into().ok()
+    (anzahl == 0 && matches!(roh.len(), LAENGE | LAENGE_ALT)).then_some(roh)
 }
 
 /// Consumes a registration invite inside the caller's transaction.
@@ -252,7 +259,7 @@ mod tests {
     fn code_rundlauf_und_ablauf() {
         let jetzt = 1_800_000_000;
         let c = erzeugen(jetzt, 24);
-        assert_eq!(c.text.len(), 24 + 5);
+        assert_eq!(c.text.len(), 32 + 7);
         assert_eq!(pruefen(&c.text, jetzt), Some(c.hash));
         let gross = c.text.to_uppercase().replace('-', " ");
         assert_eq!(pruefen(&gross, jetzt), Some(c.hash));
@@ -260,5 +267,19 @@ mod tests {
         assert_eq!(pruefen(&c.text, jetzt + 24 * 3600 + 3600), None);
         assert_eq!(pruefen("kurz", jetzt), None);
         assert!(c.ablauf_tag >= db::tag(jetzt + 24 * 3600));
+        // One character more or less is malformed, not a shorter code.
+        assert_eq!(pruefen(&c.text[..c.text.len() - 1], jetzt), None);
+        assert_eq!(pruefen(&format!("{}0", c.text), jetzt), None);
+    }
+
+    #[test]
+    fn alte_codes_bleiben_gueltig() {
+        // 15-byte code as issued before PB-12: expiry hour + 11 random bytes.
+        let jetzt = 1_800_000_000u64;
+        let mut roh = [7u8; LAENGE_ALT];
+        roh[..4].copy_from_slice(&((jetzt / 3600 + 24) as u32).to_be_bytes());
+        let text = kodieren(&roh);
+        assert_eq!(text.len(), 24 + 5);
+        assert_eq!(pruefen(&text, jetzt), Some(hash(&roh)));
     }
 }
