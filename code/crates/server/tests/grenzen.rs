@@ -742,3 +742,17 @@ async fn loeschen_entfernt_postfaecher() {
         .unwrap();
     assert_eq!(u.z.db().last_insert_rowid(), 4);
 }
+
+/// PB-10: the hourly cleanup leaves an empty WAL file.
+#[tokio::test]
+async fn wal_nach_aufraeumen_leer() {
+    let u = umgebung();
+    let a = u.sitzung(1);
+    for _ in 0..20 {
+        assert_eq!(u.rufen(&a, an_geraet(&[0x42; 32], 64 * 1024))["ok"], true);
+    }
+    let wal = u.z.konfig.datenbank().with_extension("db-wal");
+    assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+    server::ablauf::aufraeumen(&u.z).await.unwrap();
+    assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
+}

@@ -221,9 +221,11 @@ pub fn im_speicher() -> rusqlite::Result<Connection> {
 
 fn einrichten(conn: &Connection) -> rusqlite::Result<()> {
     // secure_delete overwrites deleted rows, so fetched ciphertext does not linger in free pages.
+    // journal_size_limit = 0 truncates the WAL after each checkpoint that resets it (PB-10);
+    // the hourly cleanup forces one, so deleted ciphertext does not linger in `chat.db-wal`.
     conn.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;
-         PRAGMA busy_timeout = 5000;",
+         PRAGMA busy_timeout = 5000; PRAGMA journal_size_limit = 0;",
     )?;
     migrieren(conn)
 }

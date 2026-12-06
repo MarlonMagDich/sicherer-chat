@@ -61,6 +61,8 @@ pub async fn aufraeumen(z: &Zustand) -> Result<Bericht, Fehler> {
             params![heute - SCHLUESSELPAKET_TAGE],
         )?;
         tx.commit()?;
+        // PB-10: copy the WAL into the database and truncate it (old page images included).
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         ids
     };
     for id in &alte_dateien {
