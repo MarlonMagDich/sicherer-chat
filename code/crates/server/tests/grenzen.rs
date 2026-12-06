@@ -572,3 +572,62 @@ async fn websocket_grenzen() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     verbinden(adresse).await;
 }
+
+fn gruppe_anlegen(u: &Umgebung, sitzung: &str) -> (Value, [u8; 32], [u8; 32]) {
+    let (p, t) = (zufall::<32>(), zufall::<32>());
+    let r = u.rufen(
+        sitzung,
+        json!({ "typ": "gruppe_anlegen", "postfach": b64(&p), "token": b64(&t), "epoche": 0 }),
+    );
+    (r, p, t)
+}
+
+/// PB-08: group mailbox creation is rate-limited; idle empty mailboxes expire after 60 days.
+#[tokio::test]
+async fn gruppen_postfaecher_begrenzt_und_ablaufend() {
+    use server::ablauf::aufraeumen;
+    let u = umgebung();
+    let a = u.sitzung(1);
+    let mut gruppen = Vec::new();
+    for _ in 0..100 {
+        let (r, p, t) = gruppe_anlegen(&u, &a);
+        assert_eq!(r["ok"], true, "{r}");
+        gruppen.push((p, t));
+    }
+    assert_eq!(
+        gruppe_anlegen(&u, &u.sitzung(1)).0["fehler"],
+        "zu_viele_anfragen"
+    );
+    assert_eq!(
+        gruppe_anlegen(&u, &u.sitzung(2)).0["ok"],
+        true,
+        "per account"
+    );
+
+    let abholen = |s: &str, (p, t): &([u8; 32], [u8; 32])| {
+        u.rufen(
+            s,
+            json!({ "typ": "abholen", "ziel": "gruppe", "postfach": b64(p), "token": b64(t),
+                    "leser": b64(&[9u8; 16]) }),
+        )
+    };
+    // Group 0 gets a deposit today, group 1 is fetched after 30 days, the rest stays idle.
+    let (p0, t0) = gruppen[0];
+    let r = u.rufen(
+        &a,
+        json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p0), "token": b64(&t0),
+                "epoche": 0, "erwartet": 2, "daten": "AQ" }),
+    );
+    assert_eq!(r["ok"], true, "{r}");
+    u.uhr.vorstellen(30 * 86_400);
+    assert_eq!(abholen(&a, &gruppen[1])["ok"], true);
+    u.uhr.vorstellen(31 * 86_400);
+    let b = aufraeumen(&u.z).await.unwrap();
+    // 99 idle ones (incl. group 0: its item expired after 4 days) + bob's, group 1 stays.
+    assert_eq!(b.gruppen, 100);
+    let a = u.sitzung(1);
+    assert_eq!(abholen(&a, &gruppen[1])["ok"], true);
+    assert_eq!(abholen(&a, &gruppen[0])["fehler"], "nicht_gefunden");
+    assert_eq!(u.anzahl("SELECT COUNT(*) FROM gruppen_token"), 1);
+    assert_eq!(u.anzahl("SELECT COUNT(*) FROM lesemarken WHERE art = 1"), 0);
+}

@@ -31,6 +31,8 @@ pub mod grenze {
     pub const GERAET_ZIEL: (u32, u64) = (600, 3600);
     pub const KONTAKTCODE: (u32, u64) = (20, 3600);
     pub const EINWURF: (u32, u64) = (3000, 3600);
+    /// New group mailboxes per account (PB-08).
+    pub const GRUPPE_ANLEGEN: (u32, u64) = (100, 3600);
     pub const DATEI: (u32, u64) = (200, 3600);
     /// Linking: packages stored per session, channel polls per IP (every 2 s for 10 min).
     pub const KOPPLUNG_ABLEGEN: (u32, u64) = (30, 3600);

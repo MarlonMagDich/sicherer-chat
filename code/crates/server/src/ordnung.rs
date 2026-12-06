@@ -164,8 +164,8 @@ pub fn einwerfen(conn: &mut Connection, e: &Einwurf, heute: i64) -> Result<Angen
         ],
     )?;
     tx.execute(
-        "UPDATE gruppen_postfaecher SET epoche = ?2, naechste_seq = ?3 WHERE id = ?1",
-        params![e.postfach, neue_epoche, seq + 1],
+        "UPDATE gruppen_postfaecher SET epoche = ?2, naechste_seq = ?3, tag = ?4 WHERE id = ?1",
+        params![e.postfach, neue_epoche, seq + 1, heute],
     )?;
     if let Some(neu) = e.neuer_token {
         tx.execute(
@@ -206,6 +206,35 @@ pub fn loeschen(conn: &mut Connection, postfach: &[u8; 32], token: &[u8]) -> Res
     tx.execute("DELETE FROM gruppen_postfaecher WHERE id = ?1", [postfach])?;
     tx.commit()?;
     Ok(())
+}
+
+/// Records activity (fetch) on a group mailbox: `tag` is the last day with a deposit or fetch;
+/// mailboxes without items and without activity for [`RUHE_TAGE`] are deleted (PB-08).
+pub fn aktiv(conn: &Connection, postfach: &[u8], heute: i64) -> Result<(), Fehler> {
+    conn.execute(
+        "UPDATE gruppen_postfaecher SET tag = ?2 WHERE id = ?1 AND tag < ?2",
+        params![postfach, heute],
+    )?;
+    Ok(())
+}
+
+/// Idle group mailboxes expire after this many days (as key packages: a device away that long
+/// has to be re-added anyway).
+pub const RUHE_TAGE: i64 = 60;
+
+/// Deletes group mailboxes without items and without activity since `grenze` (inclusive),
+/// with their tokens and read marks. Returns the number of mailboxes.
+pub fn ruhende_loeschen(conn: &Connection, grenze: i64) -> Result<usize, Fehler> {
+    let leer = "SELECT id FROM gruppen_postfaecher g WHERE g.tag <= ?2 AND NOT EXISTS
+                (SELECT 1 FROM nachrichten n WHERE n.art = ?1 AND n.postfach = g.id)";
+    conn.execute(
+        &format!("DELETE FROM lesemarken WHERE art = ?1 AND postfach IN ({leer})"),
+        params![db::art::GRUPPE, grenze],
+    )?;
+    Ok(conn.execute(
+        &format!("DELETE FROM gruppen_postfaecher WHERE id IN ({leer})"),
+        params![db::art::GRUPPE, grenze],
+    )?)
 }
 
 /// Current epoch of a group mailbox.

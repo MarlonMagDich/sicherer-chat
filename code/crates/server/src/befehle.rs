@@ -64,6 +64,11 @@ pub(crate) fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<
             let postfach: [u8; 32] = aus_b64_fest(feld(&b.postfach, "postfach")?)?;
             let token = aus_b64(feld(&b.token, "token")?)?;
             let epoche = b.epoche.ok_or(Fehler::Ungueltig("epoche"))?;
+            z.begrenzer.zaehlen(
+                s.konto_schluessel("gruppe_anlegen"),
+                grenze::GRUPPE_ANLEGEN,
+                z.jetzt(),
+            )?;
             ordnung::anlegen(&mut z.db(), &postfach, &token, epoche, heute)?;
             Ok(json!({}))
         }
@@ -89,6 +94,7 @@ pub(crate) fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<
             let (eintraege, mehr) = abholen(&conn, &p, ab, fenster)?;
             let mut a = json!({ "eintraege": eintraege, "mehr": mehr });
             if p.art == art::GRUPPE {
+                ordnung::aktiv(&conn, &p.schluessel, heute)?;
                 a["epoche"] = json!(ordnung::epoche(&conn, &p.schluessel)?);
                 a["zugestellt_bis"] = json!(zugestellt_bis(&conn, &p)?);
             }

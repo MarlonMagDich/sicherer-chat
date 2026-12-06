@@ -3,14 +3,15 @@
 //! Hourly task: deletes items, blobs and replaced group tokens whose day is at least
 //! `CHAT_AUFBEWAHRUNG_TAGE` (4) days back – with day granularity an item therefore lives at most
 //! 4 days –, stale reader cursors, expired invites, contact codes and sessions, key packages
-//! older than 60 days, and in-memory rate-limit windows and challenges.
+//! older than 60 days, group mailboxes without items and without deposit/fetch for 60 days,
+//! and in-memory rate-limit windows and challenges.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rusqlite::params;
 
-use crate::{Fehler, Zustand, dateien};
+use crate::{Fehler, Zustand, dateien, ordnung};
 
 /// Key packages (incl. last-resort) are dropped after this many days; the device re-uploads
 /// when the „wenige Schlüsselpakete“ flag shows up.
@@ -24,6 +25,8 @@ pub struct Bericht {
     pub codes: usize,
     pub sitzungen: usize,
     pub schluesselpakete: usize,
+    /// Idle empty group mailboxes (PB-08).
+    pub gruppen: usize,
 }
 
 /// One cleanup run.
@@ -37,6 +40,7 @@ pub async fn aufraeumen(z: &Zustand) -> Result<Bericht, Fehler> {
         let tx = conn.transaction()?;
         b.nachrichten = tx.execute("DELETE FROM nachrichten WHERE tag <= ?1", [grenze])?;
         tx.execute("DELETE FROM lesemarken WHERE tag <= ?1", [grenze])?;
+        b.gruppen = ordnung::ruhende_loeschen(&tx, heute - ordnung::RUHE_TAGE)?;
         tx.execute(
             "DELETE FROM push_wecker WHERE tag <= ?1",
             [heute - crate::push::WECKER_TAGE],
@@ -115,6 +119,7 @@ pub fn starten(z: Zustand) -> tokio::task::JoinHandle<()> {
                     codes = b.codes,
                     sitzungen = b.sitzungen,
                     schluesselpakete = b.schluesselpakete,
+                    gruppen = b.gruppen,
                     "cleanup"
                 ),
                 Err(e) => tracing::error!("cleanup failed: {e:?}"),
