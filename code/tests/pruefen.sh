@@ -38,5 +38,12 @@ schritt "npm run check" npm --prefix web run check --silent
 schritt "npm run build" npm --prefix web run build --silent
 # CSP headers, no inline script/style, no eval in dist (BA-10; replaces the inline-script grep).
 schritt "csp" bash tests/csp.sh
+# Supply chain (BA-13): RUSTSEC advisories, licenses/sources (deny.toml), npm runtime deps.
+for werkzeug in cargo-audit cargo-deny; do
+  command -v "$werkzeug" >/dev/null || cargo install --locked "$werkzeug" >/dev/null 2>&1
+done
+schritt "cargo audit" cargo audit --deny warnings --ignore RUSTSEC-2026-0173
+schritt "cargo deny" cargo deny --locked check
+schritt "npm audit" npm --prefix web audit --omit=dev
 
 exit "$fehler"
