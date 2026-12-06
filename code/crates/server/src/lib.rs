@@ -29,7 +29,8 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use axum::extract::{FromRequest, Request};
+use axum::extract::{FromRequest, FromRequestParts, Path as PfadTeil, Query, Request};
+use axum::http::request::Parts;
 use axum::{Json, Router, routing::get};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -296,6 +297,34 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Eingabe<T> {
             .await
             .map(|Json(t)| Self(t))
             .map_err(|_| Fehler::Ungueltig("json"))
+    }
+}
+
+/// Query-string extractor with the uniform rejection (PB-11).
+pub struct Abfrage<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Abfrage<T> {
+    type Rejection = Fehler;
+
+    async fn from_request_parts(teile: &mut Parts, zustand: &S) -> Result<Self, Fehler> {
+        Query::<T>::from_request_parts(teile, zustand)
+            .await
+            .map(|Query(t)| Self(t))
+            .map_err(|_| Fehler::Ungueltig("abfrage"))
+    }
+}
+
+/// Path-parameter extractor with the uniform rejection (PB-11).
+pub struct Pfad<T>(pub T);
+
+impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequestParts<S> for Pfad<T> {
+    type Rejection = Fehler;
+
+    async fn from_request_parts(teile: &mut Parts, zustand: &S) -> Result<Self, Fehler> {
+        PfadTeil::<T>::from_request_parts(teile, zustand)
+            .await
+            .map(|PfadTeil(t)| Self(t))
+            .map_err(|_| Fehler::Ungueltig("pfad"))
     }
 }
 

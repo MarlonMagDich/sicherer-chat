@@ -9,7 +9,7 @@
 //!   the same `nicht_gefunden`; there is no listing or search. Rate-limited per calling account
 //!   and per looked-up name.
 
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::begrenzung::grenze;
 use crate::konto::{Sitzung, name_gueltig};
-use crate::{Eingabe, Fehler, Zustand, aus_b64, b64};
+use crate::{Eingabe, Fehler, Pfad, Zustand, aus_b64, b64};
 
 /// Below this many normal key packages the device is asked to upload more.
 pub const WENIGE: i64 = 10;
@@ -121,7 +121,7 @@ async fn hochladen(
 async fn abrufen(
     State(z): State<Zustand>,
     s: Sitzung,
-    Path(name): Path<String>,
+    Pfad(name): Pfad<String>,
 ) -> Result<Json<Value>, Fehler> {
     let jetzt = z.jetzt();
     z.begrenzer.zaehlen(

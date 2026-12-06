@@ -16,7 +16,7 @@
 //!
 //! Device names are not known to the server; they sync encrypted between own devices.
 
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use axum::{Json, Router};
@@ -29,7 +29,9 @@ use crate::konto::{
     MAX_CREDENTIAL, NeuesGeraet, Sitzung, herausforderung_verbrauchen, signaturen_pruefen,
     sitzung_anlegen,
 };
-use crate::{Eingabe, Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, postfaecher, zufall};
+use crate::{
+    Eingabe, Fehler, Pfad, Zustand, aus_b64, aus_b64_fest, b64, hash, postfaecher, zufall,
+};
 
 /// Maximum devices per account.
 pub const MAX_GERAETE: i64 = 10;
@@ -205,7 +207,7 @@ async fn liste(State(z): State<Zustand>, s: Sitzung) -> Result<Json<Value>, Fehl
 async fn entfernen(
     State(z): State<Zustand>,
     s: Sitzung,
-    Path(id): Path<i64>,
+    Pfad(id): Pfad<i64>,
 ) -> Result<StatusCode, Fehler> {
     if id == s.geraet {
         return Err(Fehler::Ungueltig("eigenes_geraet"));

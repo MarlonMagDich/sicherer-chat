@@ -11,14 +11,14 @@
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::put;
 
 use crate::begrenzung::{ClientIp, grenze};
 use crate::konto::Sitzung;
-use crate::{Fehler, Kopplungspaket, Zustand, aus_b64_fest};
+use crate::{Fehler, Kopplungspaket, Pfad, Zustand, aus_b64_fest};
 
 /// Lifetime of a stored package.
 pub const KOPPLUNG_SEKUNDEN: u64 = 600;
@@ -43,7 +43,7 @@ pub fn routen() -> Router<Zustand> {
 async fn ablegen(
     State(z): State<Zustand>,
     s: Sitzung,
-    Path(kanal): Path<String>,
+    Pfad(kanal): Pfad<String>,
     paket: Bytes,
 ) -> Result<StatusCode, Fehler> {
     let jetzt = z.jetzt();
@@ -83,7 +83,7 @@ async fn ablegen(
 async fn abholen(
     State(z): State<Zustand>,
     ip: ClientIp,
-    Path(kanal): Path<String>,
+    Pfad(kanal): Pfad<String>,
 ) -> Result<Response, Fehler> {
     let jetzt = z.jetzt();
     z.begrenzer

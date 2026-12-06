@@ -38,7 +38,7 @@ use crate::begrenzung::grenze;
 use crate::konto::Sitzung;
 use crate::relais::Postfach;
 pub use crate::webpush::{Vapid, WebPush};
-use crate::{Fehler, Zustand};
+use crate::{Eingabe, Fehler, Zustand};
 
 /// Minimum seconds between two pushes to the same device.
 pub const MINDESTABSTAND: u64 = 30;
@@ -167,7 +167,7 @@ struct Abo {
 async fn setzen(
     State(z): State<Zustand>,
     s: Sitzung,
-    Json(a): Json<Abo>,
+    Eingabe(a): Eingabe<Abo>,
 ) -> Result<StatusCode, Fehler> {
     z.begrenzer
         .zaehlen(s.schluessel("push"), grenze::PUSH_ABO, z.jetzt())?;

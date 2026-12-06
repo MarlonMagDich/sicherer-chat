@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use axum::body::Body;
-use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -26,7 +26,9 @@ use tokio::io::AsyncWriteExt;
 use crate::begrenzung::grenze;
 use crate::konto::Sitzung;
 use crate::ordnung::MAX_ERWARTET;
-use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, kontingent, zufall};
+use crate::{
+    Abfrage, Eingabe, Fehler, Pfad, Zustand, aus_b64, aus_b64_fest, b64, hash, kontingent, zufall,
+};
 
 /// 25 MiB of content plus room for padding and per-chunk AEAD overhead.
 pub const MAX_DATEI: u64 = 25 * 1024 * 1024 + 512 * 1024;
@@ -58,7 +60,7 @@ struct Hochladen {
 async fn hochladen(
     State(z): State<Zustand>,
     s: Sitzung,
-    Query(q): Query<Hochladen>,
+    Abfrage(q): Abfrage<Hochladen>,
     body: Body,
 ) -> Result<(StatusCode, Json<serde_json::Value>), Fehler> {
     z.begrenzer
@@ -127,8 +129,8 @@ fn leser_lesen(leser: &str) -> Result<Vec<u8>, Fehler> {
 async fn herunterladen(
     State(z): State<Zustand>,
     _s: Sitzung,
-    Path(datei): Path<String>,
-    Query(q): Query<Herunterladen>,
+    Pfad(datei): Pfad<String>,
+    Abfrage(q): Abfrage<Herunterladen>,
 ) -> Result<Response, Fehler> {
     let faehigkeit: [u8; 32] = aus_b64_fest(&datei).map_err(|_| Fehler::NichtGefunden)?;
     leser_lesen(&q.leser)?;
@@ -158,8 +160,8 @@ async fn herunterladen(
 async fn quittieren(
     State(z): State<Zustand>,
     _s: Sitzung,
-    Path(datei): Path<String>,
-    Json(q): Json<Herunterladen>,
+    Pfad(datei): Pfad<String>,
+    Eingabe(q): Eingabe<Herunterladen>,
 ) -> Result<Json<serde_json::Value>, Fehler> {
     let faehigkeit: [u8; 32] = aus_b64_fest(&datei).map_err(|_| Fehler::NichtGefunden)?;
     let leser = leser_lesen(&q.leser)?;

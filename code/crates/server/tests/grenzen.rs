@@ -756,3 +756,24 @@ async fn wal_nach_aufraeumen_leer() {
     server::ablauf::aufraeumen(&u.z).await.unwrap();
     assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
 }
+
+/// PB-11: malformed query, path and JSON give the uniform `{"fehler":"ungueltig"}`.
+#[tokio::test]
+async fn einheitliche_fehler_der_extraktoren() {
+    let u = umgebung();
+    let a = u.sitzung(1);
+    let datei = b64(&[1u8; 32]);
+    for (methode, pfad, body) in [
+        ("POST", "/api/dateien?erwartet=viele".to_string(), ""),
+        ("POST", "/api/dateien".to_string(), ""),
+        ("GET", format!("/api/dateien/{datei}"), ""),
+        ("POST", format!("/api/dateien/{datei}/quittung"), "{kaputt"),
+        ("PUT", "/api/push".to_string(), r#"{"art":1}"#),
+        ("DELETE", "/api/geraete/abc".to_string(), ""),
+        ("POST", "/api/schluesselpakete".to_string(), "[]"),
+    ] {
+        let (s, v) = u.http(methode, &pfad, &a, Body::from(body)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{methode} {pfad}");
+        assert_eq!(v["fehler"], "ungueltig", "{methode} {pfad}: {v}");
+    }
+}
