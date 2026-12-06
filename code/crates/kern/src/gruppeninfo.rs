@@ -10,6 +10,10 @@
 //! - At most [`MAX_KONTEN`] accounts after the commit.
 //!
 //! Standalone proposals: only Update, and Remove of a leaf of the proposer's own account.
+//!
+//! In every group (1:1 too): all leaves of one account carry the same username
+//! ([`namen_einheitlich`]); the name in a credential is chosen by its account, so a second
+//! device under another member's name would otherwise pose as that member (PA-01).
 
 use openmls::prelude::{tls_codec::Serialize as _, *};
 use openmls_traits::types::HashType;
@@ -17,7 +21,7 @@ use tls_codec::{TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes};
 
 use crate::anbieter::{Anbieter, VERSION};
 use crate::fehler::{Ergebnis, Fehler, krypto};
-use crate::identitaet::{KontoIdentitaet, pruefen as nachweis_pruefen};
+use crate::identitaet::{Geraetenachweis, KontoIdentitaet, pruefen as nachweis_pruefen};
 
 /// Private-use extension type of the group info.
 pub const GRUPPENINFO: u16 = 0xF5C1;
@@ -131,6 +135,45 @@ pub(crate) fn konto_an(mls: &MlsGroup, i: LeafNodeIndex) -> Ergebnis<KontoIdenti
     )
 }
 
+/// Fails if two of the given credentials belong to the same account but name different users.
+pub(crate) fn namen_einheitlich(
+    nachweise: impl IntoIterator<Item = Geraetenachweis>,
+) -> Ergebnis<()> {
+    let mut namen: Vec<(KontoIdentitaet, Vec<u8>)> = Vec::new();
+    for n in nachweise {
+        match namen.iter().find(|(k, _)| *k == n.inhalt.konto) {
+            Some((_, name)) if name.as_slice() != n.inhalt.benutzername() => {
+                return Err(Fehler::Regel("account with two usernames"));
+            }
+            Some(_) => {}
+            None => namen.push((n.inhalt.konto.clone(), n.inhalt.benutzername().to_vec())),
+        }
+    }
+    Ok(())
+}
+
+/// Username rule for the leaves after a commit: members that stay plus added devices (updated
+/// leaves keep account, device and name, see `Gruppe::gleiches_konto`).
+fn namen_nach_commit(mls: &MlsGroup, c: &StagedCommit) -> Ergebnis<()> {
+    let entfernt: Vec<LeafNodeIndex> = c
+        .remove_proposals()
+        .map(|r| r.remove_proposal().removed())
+        .collect();
+    let mut alle = Vec::new();
+    for m in mls.members() {
+        if !entfernt.contains(&m.index) {
+            alle.push(nachweis_pruefen(&m.credential, None)?);
+        }
+    }
+    for q in c.add_proposals() {
+        alle.push(nachweis_pruefen(
+            q.add_proposal().key_package().leaf_node().credential(),
+            None,
+        )?);
+    }
+    namen_einheitlich(alle)
+}
+
 fn sender_index(s: &Sender) -> Ergebnis<LeafNodeIndex> {
     match s {
         Sender::Member(i) => Ok(*i),
@@ -154,13 +197,14 @@ pub(crate) fn vorschlag_pruefen(
     }
 }
 
-/// Checks a staged commit (own or foreign) of a real group against the policy (see module docs).
+/// Checks a staged commit (own or foreign) against the policy (see module docs).
 pub(crate) fn commit_pruefen(
     a: &Anbieter,
     mls: &MlsGroup,
     committer: LeafNodeIndex,
     c: &StagedCommit,
 ) -> Ergebnis<()> {
+    namen_nach_commit(mls, c)?;
     let Some(info) = Gruppeninfo::aus(mls.extensions())? else {
         return Ok(());
     };

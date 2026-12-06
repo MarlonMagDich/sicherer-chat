@@ -260,3 +260,62 @@ fn offener_commit_bleibt_bei_muell() {
     assert!(gs[1].verarbeiten(&t[1].a, &verlierer.commit, true).is_err());
     noch_nutzbar(&t, &mut gs, 2, 0);
 }
+
+/// PA-01: the username in a credential is chosen by its account. A member must not add an own
+/// further device named like another member; a second device under the own name is fine.
+#[test]
+fn geraet_mit_fremdem_namen() {
+    use kern::identitaet::{GeraetInhalt, Geraetenachweis, KONTEXT_GERAET, NACHWEIS_VERSION};
+    use openmls::prelude::tls_codec::Serialize as _;
+    let alice = neu("alice");
+    let mallory = Konto::neu("mallory").unwrap();
+    let m1 = Geraetsatz {
+        a: Anbieter::neu().unwrap(),
+        g: Geraet::neu(&mallory).unwrap(),
+    };
+    let mut ga = Gruppe::erstellen(&alice.a, &alice.g).unwrap();
+    let w = ga
+        .hinzufuegen(&alice.a, &alice.g, &[&paket(&m1)])
+        .unwrap()
+        .welcome
+        .unwrap();
+    ga.bestaetigt(&alice.a).unwrap();
+    let mut gm = Gruppe::beitreten(&m1.a, &w).unwrap();
+    // Device credential of Mallory's account that names "alice".
+    let geraet = |name: &str| {
+        let (privat, oeffentlich) = Geraet::schluessel_erzeugen().unwrap();
+        let inhalt = GeraetInhalt {
+            version: NACHWEIS_VERSION,
+            benutzername: name.as_bytes().to_vec().into(),
+            geraet_id: [7; 16],
+            geraet_ed25519: oeffentlich.into(),
+            konto: mallory.identitaet(),
+        };
+        let (ed, ml) = mallory
+            .signieren(KONTEXT_GERAET, &inhalt.tls_serialize_detached().unwrap())
+            .unwrap();
+        let n = Geraetenachweis {
+            inhalt,
+            sig_ed25519: ed.into(),
+            sig_mldsa: ml.into(),
+        };
+        Geraetsatz {
+            a: Anbieter::neu().unwrap(),
+            g: Geraet::aus_nachweis(n, privat).unwrap(),
+        }
+    };
+    let falsch = paket(&geraet("alice"));
+    assert_eq!(
+        gm.hinzufuegen(&m1.a, &m1.g, &[&falsch]).err(),
+        Some(Fehler::Regel("account with two usernames"))
+    );
+    assert!(!gm.hat_offenen_commit());
+    assert!(ga.hinzufuegen(&alice.a, &alice.g, &[&falsch]).is_err());
+    assert!(!ga.hat_offenen_commit());
+    // Same account, same name: a normal further device.
+    let richtig = geraet("mallory");
+    let aus = gm.hinzufuegen(&m1.a, &m1.g, &[&paket(&richtig)]).unwrap();
+    gm.bestaetigt(&m1.a).unwrap();
+    ga.verarbeiten(&alice.a, &aus.commit, true).unwrap();
+    assert_eq!(ga.mitglieder().unwrap().len(), 3);
+}

@@ -2,7 +2,7 @@
 //! until the delivery service acknowledges their order ([`Gruppe::bestaetigt`]); on
 //! `epoche_veraltet` the client calls [`Gruppe::verworfen`], processes the winning commit and
 //! retries. Every credential entering the group (Welcome tree, Add, Update, update path) is
-//! checked for the ML-DSA-65 co-signature.
+//! checked for the ML-DSA-65 co-signature and the one-username-per-account rule (PA-01).
 
 use openmls::prelude::{
     tls_codec::{DeserializeBytes as _, Serialize as _},
@@ -107,9 +107,11 @@ impl Gruppe {
         }
         let staged = StagedWelcome::new_from_welcome(a, &beitritt_konfig(), w, None)
             .map_err(krypto("welcome"))?;
+        let mut nachweise = Vec::new();
         for m in staged.members() {
-            nachweis_pruefen(&m.credential, Some(&m.signature_key))?;
+            nachweise.push(nachweis_pruefen(&m.credential, Some(&m.signature_key))?);
         }
+        gruppeninfo::namen_einheitlich(nachweise)?;
         let mls = staged.into_group(a).map_err(krypto("join"))?;
         Ok(Self { mls })
     }

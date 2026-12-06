@@ -108,7 +108,8 @@ impl Gruppe {
         }
     }
 
-    /// A new leaf of member `i` must be co-signed by the same account as the old one.
+    /// A new leaf of member `i` must be co-signed by the same account as the old one and keep
+    /// its device id and username (PA-01).
     fn gleiches_konto(&self, i: LeafNodeIndex, neu: &LeafNode) -> Ergebnis<()> {
         let neu = leaf_pruefen(neu)?;
         let alt = self
@@ -116,8 +117,11 @@ impl Gruppe {
             .member_at(i)
             .ok_or(Fehler::Regel("unknown member"))?;
         let alt = nachweis_pruefen(&alt.credential, None)?;
-        if alt.inhalt.konto != neu.inhalt.konto || alt.inhalt.geraet_id != neu.inhalt.geraet_id {
-            return Err(Fehler::Regel("leaf changed account or device"));
+        if alt.inhalt.konto != neu.inhalt.konto
+            || alt.inhalt.geraet_id != neu.inhalt.geraet_id
+            || alt.inhalt.benutzername() != neu.inhalt.benutzername()
+        {
+            return Err(Fehler::Regel("leaf changed account, device or username"));
         }
         Ok(())
     }
