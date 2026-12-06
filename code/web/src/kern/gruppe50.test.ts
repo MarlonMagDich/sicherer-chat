@@ -24,7 +24,7 @@ describe("MLS-Gruppe mit 50 Mitgliedern (wasm)", () => {
 
   /** Applies a commit on every device in `an`. */
   function verteilen(an: Befehle[], commit: Uint8Array) {
-    for (const b of an) expect(b.empfangen(g, commit).art).toBe("commit");
+    for (const b of an) expect(b.empfangen(g, commit, true).art).toBe("commit");
   }
 
   beforeAll(() => {
@@ -60,7 +60,7 @@ describe("MLS-Gruppe mit 50 Mitgliedern (wasm)", () => {
     [aus, zeiten.entfernen] = zeit(() => a!.entfernen(g, [leaf7]));
     a!.bestaetigt(g);
     verteilen(alle.slice(1).filter((_, i) => i !== 6), aus.commit);
-    const r7 = geraete[7]!.empfangen(g, aus.commit);
+    const r7 = geraete[7]!.empfangen(g, aus.commit, true);
     expect(r7).toMatchObject({ art: "commit", entfernt: true });
     for (const b of alle.filter((_, i) => i !== 7)) expect(b.mitglieder(g)).toHaveLength(49);
 
@@ -70,9 +70,9 @@ describe("MLS-Gruppe mit 50 Mitgliedern (wasm)", () => {
 
   it("Entferntes Mitglied kann die nächste Epoche nicht entschlüsseln", () => {
     const nachricht = geraete[0]!.senden(g, text.encode("ohne m7"));
-    const e = geraete[12]!.empfangen(g, nachricht);
+    const e = geraete[12]!.empfangen(g, nachricht, false);
     expect(e.art === "nachricht" && lesen(e.daten)).toBe("ohne m7");
-    expect(() => geraete[7]!.empfangen(g, nachricht)).toThrow();
+    expect(() => geraete[7]!.empfangen(g, nachricht, false)).toThrow();
   });
 
   it("Konkurrierende Commits: nur der vom Server bestätigte gilt, der andere wird verworfen", () => {
@@ -87,9 +87,9 @@ describe("MLS-Gruppe mit 50 Mitgliedern (wasm)", () => {
     y.verworfen(g);
     const andere = geraete.slice(0, 50).filter((_, i) => ![0, 7, 9].includes(i));
     verteilen(andere, ax.commit);
-    expect(geraete[9]!.empfangen(g, ax.commit)).toMatchObject({ art: "commit", entfernt: true });
+    expect(geraete[9]!.empfangen(g, ax.commit, true)).toMatchObject({ art: "commit", entfernt: true });
     // The losing commit references a stale epoch and is refused everywhere.
-    for (const b of [geraete[0]!, geraete[1]!, geraete[20]!]) expect(() => b.empfangen(g, ay.commit)).toThrow();
+    for (const b of [geraete[0]!, geraete[1]!, geraete[20]!]) expect(() => b.empfangen(g, ay.commit, true)).toThrow();
     for (const b of [x, ...andere]) expect(b.epoche(g)).toBe(vorher + 1);
     expect(y.mitglieder(g)).toHaveLength(48);
     // y retries on the new epoch; everyone converges.
@@ -97,7 +97,7 @@ describe("MLS-Gruppe mit 50 Mitgliedern (wasm)", () => {
     y.bestaetigt(g);
     verteilen([x, ...andere].filter((b) => b !== y), neu.commit);
     const nachricht = y.senden(g, text.encode("weiter"));
-    const e = geraete[0]!.empfangen(g, nachricht);
+    const e = geraete[0]!.empfangen(g, nachricht, false);
     expect(e.art === "nachricht" && lesen(e.daten)).toBe("weiter");
     expect(geraete[0]!.mitglieder(g)).toHaveLength(48);
   }, 120_000);

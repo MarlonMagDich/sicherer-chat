@@ -153,7 +153,7 @@ export class Empfang {
           geaendert = true;
           continue;
         }
-        if (await this.verarbeiten(c, ausB64(e.daten))) geaendert = true;
+        if (await this.verarbeiten(c, ausB64(e.daten), e.commit === true)) geaendert = true;
       }
       if (typeof a.zugestellt_bis === "number") {
         for (const n of c.nachrichten) {
@@ -178,12 +178,12 @@ export class Empfang {
   }
 
   /** One group item; true if the chat changed. Undecryptable or foreign items are dropped. */
-  protected async verarbeiten(c: Chat, daten: Uint8Array): Promise<boolean> {
+  protected async verarbeiten(c: Chat, daten: Uint8Array, istCommit: boolean): Promise<boolean> {
     const { k: kern } = this.u;
     const g = ausB64(c.gruppe);
     let r;
     try {
-      r = await kern.rufen("empfangen", g, daten);
+      r = await kern.rufen("empfangen", g, daten, istCommit);
     } catch {
       return false;
     }

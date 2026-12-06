@@ -86,7 +86,7 @@ afterAll(() => {
 async function gemeinsameGruppe(a: Konto & { kb: Befehle }, b: Konto & { kb: Befehle }, gruppe: string) {
   const g = ausB64(gruppe);
   const n = a.kb.senden(g, new TextEncoder().encode("hallo"));
-  const e = b.kb.empfangen(g, n);
+  const e = b.kb.empfangen(g, n, false);
   expect(e.art).toBe("nachricht");
   if (e.art === "nachricht") expect(new TextDecoder().decode(e.daten)).toBe("hallo");
 }
@@ -226,7 +226,7 @@ describe("Kontakte gegen den lokalen Server", () => {
     // frida's device adds a leaf of another account (as a malicious or broken client could).
     const a = frida.kb.hinzufuegen(g, [gustav.kb.schluesselpakete(1)[0]!]);
     frida.kb.bestaetigt(g);
-    expect(emil.kb.empfangen(g, a.commit).art).toBe("commit");
+    expect(emil.kb.empfangen(g, a.commit, true).art).toBe("commit");
     const [ke] = await emil.schluesselPruefen();
     expect(ke?.zustand).toBe("schluessel_geaendert");
     expect(ke?.neueIdentitaet).toBe(b64(gustav.kb.identitaet()));

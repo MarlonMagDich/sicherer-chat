@@ -92,7 +92,9 @@ export function befehleErstellen() {
     verworfen: (gruppe: Uint8Array): void => k().verworfen(gruppe),
     epoche: (gruppe: Uint8Array): number => k().epoche(gruppe),
     senden: (gruppe: Uint8Array, daten: Uint8Array): Uint8Array => k().senden(gruppe, daten),
-    empfangen: (gruppe: Uint8Array, nachricht: Uint8Array): Empfang => k().empfangen(gruppe, nachricht) as Empfang,
+    /** `istCommit`: the server's commit flag of the item (must match the content, PA-03). */
+    empfangen: (gruppe: Uint8Array, nachricht: Uint8Array, istCommit: boolean): Empfang =>
+      k().empfangen(gruppe, nachricht, istCommit) as Empfang,
     mitglieder: (gruppe: Uint8Array): Mitglied[] => k().mitglieder(gruppe) as Mitglied[],
     postfach: (gruppe: Uint8Array): PostfachDaten => k().postfach(gruppe) as PostfachDaten,
     verschliessen: (ausweis: Uint8Array, identitaet: Uint8Array, art: UmschlagArt, nutzlast: Uint8Array): Uint8Array =>

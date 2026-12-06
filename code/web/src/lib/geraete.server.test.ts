@@ -139,7 +139,7 @@ describe("Mehrere Geräte", () => {
     const c = await anna2.nachrichten.chat(chat);
     expect(c.nachrichten.some((n) => n.text === "nach dem Entfernen")).toBe(false);
     const geheim = ben.kb.senden(ausB64(chat), new TextEncoder().encode("geheim"));
-    expect(() => anna2.kb.empfangen(ausB64(chat), geheim)).toThrow();
+    expect(() => anna2.kb.empfangen(ausB64(chat), geheim, false)).toThrow();
     await anna.nachrichten.abholen(chat);
     expect(await texte(anna, chat)).toContain("nach dem Entfernen");
   }, 120_000);

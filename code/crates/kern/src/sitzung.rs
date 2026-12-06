@@ -267,13 +267,13 @@ impl Sitzung {
         nachricht::senden(gr, a, g, daten)
     }
 
-    pub fn empfangen(&mut self, id: &[u8], bytes: &[u8]) -> Ergebnis<Empfangen> {
+    pub fn empfangen(&mut self, id: &[u8], bytes: &[u8], ist_commit: bool) -> Ergebnis<Empfangen> {
         let a = &self.anbieter;
         let gr = self
             .gruppen
             .get_mut(id)
             .ok_or(Fehler::Regel("unknown group"))?;
-        nachricht::empfangen(gr, a, bytes)
+        nachricht::empfangen(gr, a, bytes, ist_commit)
     }
 
     pub fn epoche(&mut self, id: &[u8]) -> Ergebnis<u64> {

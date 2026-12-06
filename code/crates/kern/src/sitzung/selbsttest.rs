@@ -29,13 +29,13 @@ pub fn selbsttest() -> Ergebnis<String> {
         Empfangen::Nachricht { daten, .. } if daten == t => Ok(()),
         _ => Err(Fehler::Regel("self-test message")),
     };
-    erwartet(b.empfangen(&id, &m)?, b"Hallo Bob")?;
+    erwartet(b.empfangen(&id, &m, false)?, b"Hallo Bob")?;
     let up = b.aktualisieren(&id)?;
     b.bestaetigt(&id)?;
-    a.empfangen(&id, &up.commit)?;
+    a.empfangen(&id, &up.commit, true)?;
     let mut b = Sitzung::importieren(&b.exportieren()?)?;
     let m = b.senden(&id, "Hallo Alice".as_bytes())?;
-    erwartet(a.empfangen(&id, &m)?, b"Hallo Alice")?;
+    erwartet(a.empfangen(&id, &m, false)?, b"Hallo Alice")?;
     if a.postfach(&id)?.id != b.postfach(&id)?.id
         || a.sicherheitsnummer(&b.identitaet()?)? != b.sicherheitsnummer(&a.identitaet()?)?
     {

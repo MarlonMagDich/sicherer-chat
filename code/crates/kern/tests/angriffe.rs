@@ -46,7 +46,7 @@ fn gruppe(n: usize) -> (Vec<Geraetsatz>, Vec<Gruppe>) {
 /// The victim `i` still exchanges messages with member `von` after an attack.
 fn noch_nutzbar(t: &[Geraetsatz], gs: &mut [Gruppe], von: usize, i: usize) {
     let m = senden(&mut gs[von], &t[von].a, &t[von].g, b"weiter").unwrap();
-    match empfangen(&mut gs[i], &t[i].a, &m).unwrap() {
+    match empfangen(&mut gs[i], &t[i].a, &m, false).unwrap() {
         Empfangen::Nachricht { daten, .. } => assert_eq!(daten, b"weiter"),
         e => panic!("expected message, got {e:?}"),
     }
@@ -77,25 +77,25 @@ fn gefaelschter_commit() {
     for i in (aus.commit.len() / 2..aus.commit.len()).step_by(97) {
         let mut c = aus.commit.clone();
         c[i] ^= 0x01;
-        assert!(gs[1].verarbeiten(&t[1].a, &c).is_err(), "byte {i}");
+        assert!(gs[1].verarbeiten(&t[1].a, &c, true).is_err(), "byte {i}");
         assert_eq!(gs[1].epoche(), 1);
     }
     // A commit from a different group with the same members' roles is not accepted.
     let fremd = neu("mallory");
     let mut gm = Gruppe::erstellen(&fremd.a, &fremd.g).unwrap();
     let c = gm.aktualisieren(&fremd.a, &fremd.g).unwrap().commit;
-    assert!(gs[1].verarbeiten(&t[1].a, &c).is_err());
+    assert!(gs[1].verarbeiten(&t[1].a, &c, true).is_err());
     // Truncated commit.
     assert!(
         gs[1]
-            .verarbeiten(&t[1].a, &aus.commit[..aus.commit.len() - 1])
+            .verarbeiten(&t[1].a, &aus.commit[..aus.commit.len() - 1], true)
             .is_err()
     );
     assert_eq!(gs[1].epoche(), 1);
     // The genuine commit still works afterwards.
     gs[0].bestaetigt(&t[0].a).unwrap();
     assert!(matches!(
-        gs[1].verarbeiten(&t[1].a, &aus.commit).unwrap(),
+        gs[1].verarbeiten(&t[1].a, &aus.commit, true).unwrap(),
         Eingang::Commit { epoche: 2, .. }
     ));
     noch_nutzbar(&t, &mut gs, 0, 1);
@@ -106,13 +106,13 @@ fn wiedereinspielung() {
     let (t, mut gs) = gruppe(2);
     // Replayed application message: the key of that generation is already consumed.
     let m = senden(&mut gs[0], &t[0].a, &t[0].g, b"einmal").unwrap();
-    assert!(empfangen(&mut gs[1], &t[1].a, &m).is_ok());
-    assert!(empfangen(&mut gs[1], &t[1].a, &m).is_err());
+    assert!(empfangen(&mut gs[1], &t[1].a, &m, false).is_ok());
+    assert!(empfangen(&mut gs[1], &t[1].a, &m, false).is_err());
     // Replayed commit after it was merged: rejected, epoch unchanged.
     let aus = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
     gs[0].bestaetigt(&t[0].a).unwrap();
-    gs[1].verarbeiten(&t[1].a, &aus.commit).unwrap();
-    assert!(gs[1].verarbeiten(&t[1].a, &aus.commit).is_err());
+    gs[1].verarbeiten(&t[1].a, &aus.commit, true).unwrap();
+    assert!(gs[1].verarbeiten(&t[1].a, &aus.commit, true).is_err());
     assert_eq!(gs[1].epoche(), 2);
     noch_nutzbar(&t, &mut gs, 0, 1);
     // A replayed Welcome cannot overwrite the group the device already joined.
@@ -128,7 +128,7 @@ fn wiedereinspielung() {
     let mut gb = Gruppe::beitreten(&bob.a, &w).unwrap();
     let m = senden(&mut g, &carol.a, &carol.g, b"vorher").unwrap();
     assert!(Gruppe::beitreten(&bob.a, &w).is_err());
-    assert!(empfangen(&mut gb, &bob.a, &m).is_ok());
+    assert!(empfangen(&mut gb, &bob.a, &m, false).is_ok());
 }
 
 #[test]
@@ -138,21 +138,21 @@ fn veraltete_epoche() {
     let a = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
     let b = gs[1].aktualisieren(&t[1].a, &t[1].g).unwrap();
     gs[0].bestaetigt(&t[0].a).unwrap();
-    gs[2].verarbeiten(&t[2].a, &a.commit).unwrap();
-    assert!(gs[2].verarbeiten(&t[2].a, &b.commit).is_err());
+    gs[2].verarbeiten(&t[2].a, &a.commit, true).unwrap();
+    assert!(gs[2].verarbeiten(&t[2].a, &b.commit, true).is_err());
     assert_eq!(gs[2].epoche(), 2);
     // Application messages older than `max_past_epochs` (5) are rejected.
     let alt = senden(&mut gs[1], &t[1].a, &t[1].g, b"alt").unwrap();
     gs[1].verworfen(&t[1].a).unwrap();
-    gs[1].verarbeiten(&t[1].a, &a.commit).unwrap();
+    gs[1].verarbeiten(&t[1].a, &a.commit, true).unwrap();
     for _ in 0..6 {
         let c = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
         gs[0].bestaetigt(&t[0].a).unwrap();
-        gs[1].verarbeiten(&t[1].a, &c.commit).unwrap();
-        gs[2].verarbeiten(&t[2].a, &c.commit).unwrap();
+        gs[1].verarbeiten(&t[1].a, &c.commit, true).unwrap();
+        gs[2].verarbeiten(&t[2].a, &c.commit, true).unwrap();
     }
     assert_eq!(gs[2].epoche(), 8);
-    assert!(empfangen(&mut gs[2], &t[2].a, &alt).is_err());
+    assert!(empfangen(&mut gs[2], &t[2].a, &alt, false).is_err());
     noch_nutzbar(&t, &mut gs, 1, 2);
 }
 
@@ -174,7 +174,7 @@ fn fremdes_blatt() {
         .hinzufuegen(&dave.a, &dave.g, &[&paket(&carol)])
         .unwrap()
         .commit;
-    assert!(gs[1].verarbeiten(&t[1].a, &w).is_err());
+    assert!(gs[1].verarbeiten(&t[1].a, &w, true).is_err());
     assert_eq!(gs[1].mitglieder().unwrap().len(), 2);
     noch_nutzbar(&t, &mut gs, 0, 1);
 }
@@ -209,4 +209,20 @@ fn ohne_gueltige_mldsa_mitsignatur() {
     assert!(!gs[0].hat_offenen_commit());
     assert_eq!(gs[0].mitglieder().unwrap().len(), 2);
     noch_nutzbar(&t, &mut gs, 1, 0);
+}
+
+/// PA-03: the server's commit flag is chosen by the depositor; a commit stored as an
+/// application item (or the reverse) is rejected before it touches the group state.
+#[test]
+fn falsches_commit_kennzeichen() {
+    let (t, mut gs) = gruppe(2);
+    let aus = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
+    gs[0].bestaetigt(&t[0].a).unwrap();
+    assert!(gs[1].verarbeiten(&t[1].a, &aus.commit, false).is_err());
+    assert_eq!(gs[1].epoche(), 1);
+    assert!(gs[1].verarbeiten(&t[1].a, &aus.commit, true).is_ok());
+    let m = senden(&mut gs[0], &t[0].a, &t[0].g, b"als commit").unwrap();
+    assert!(empfangen(&mut gs[1], &t[1].a, &m, true).is_err());
+    assert!(empfangen(&mut gs[1], &t[1].a, &m, false).is_ok());
+    noch_nutzbar(&t, &mut gs, 0, 1);
 }

@@ -18,14 +18,14 @@ fn paket(s: &Sitzung) -> Vec<u8> {
 }
 
 fn nachricht(s: &mut Sitzung, id: &[u8], bytes: &[u8]) -> Vec<u8> {
-    match s.empfangen(id, bytes).unwrap() {
+    match s.empfangen(id, bytes, false).unwrap() {
         Empfangen::Nachricht { daten, .. } => daten,
         Empfangen::Gruppe(_) => panic!("expected application message"),
     }
 }
 
 fn commit(s: &mut Sitzung, id: &[u8], bytes: &[u8]) {
-    match s.empfangen(id, bytes).unwrap() {
+    match s.empfangen(id, bytes, true).unwrap() {
         Empfangen::Gruppe(_) => {}
         Empfangen::Nachricht { .. } => panic!("expected commit"),
     }
@@ -96,11 +96,11 @@ fn eigenes_geraet_im_chat_und_entfernen() {
     let rm = a1.entfernen(&id, &[blatt]).unwrap();
     a1.bestaetigt(&id).unwrap();
     commit(&mut b, &id, &rm.commit);
-    let _ = a2.empfangen(&id, &rm.commit);
+    let _ = a2.empfangen(&id, &rm.commit, true);
     let m = b.senden(&id, b"geheim").unwrap();
     assert_eq!(nachricht(&mut a1, &id, &m), b"geheim");
     assert!(!matches!(
-        a2.empfangen(&id, &m),
+        a2.empfangen(&id, &m, false),
         Ok(Empfangen::Nachricht { .. })
     ));
 }

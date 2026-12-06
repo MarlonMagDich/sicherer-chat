@@ -53,7 +53,10 @@ fn text(e: Empfangen) -> Vec<u8> {
 fn rundruf(t: &[Geraetsatz], gs: &mut [Gruppe], von: usize, inhalt: &[u8]) {
     let m = senden(&mut gs[von], &t[von].a, &t[von].g, inhalt).unwrap();
     for i in (0..t.len()).filter(|i| *i != von) {
-        assert_eq!(text(empfangen(&mut gs[i], &t[i].a, &m).unwrap()), inhalt);
+        assert_eq!(
+            text(empfangen(&mut gs[i], &t[i].a, &m, false).unwrap()),
+            inhalt
+        );
     }
 }
 
@@ -62,7 +65,7 @@ fn verteilen(t: &[Geraetsatz], gs: &mut [Gruppe], von: usize, commit: &[u8]) {
     gs[von].bestaetigt(&t[von].a).unwrap();
     for i in (0..t.len()).filter(|i| *i != von) {
         assert!(matches!(
-            gs[i].verarbeiten(&t[i].a, commit).unwrap(),
+            gs[i].verarbeiten(&t[i].a, commit, true).unwrap(),
             Eingang::Commit { .. }
         ));
     }
@@ -102,16 +105,22 @@ fn tausend_nachrichten_ausser_reihe_und_spaet() {
     let (frueh, spaet) = alle.split_at(900);
     for block in frueh.chunks(100) {
         for (m, inhalt) in block.iter().rev() {
-            assert_eq!(&text(empfangen(&mut gs[1], &b.a, m).unwrap()), inhalt);
+            assert_eq!(
+                &text(empfangen(&mut gs[1], &b.a, m, false).unwrap()),
+                inhalt
+            );
         }
     }
     let u = gs[0].aktualisieren(&a.a, &a.g).unwrap();
     verteilen(&t, &mut gs, 0, &u.commit);
     for (m, inhalt) in spaet.iter().rev() {
-        assert_eq!(&text(empfangen(&mut gs[1], &b.a, m).unwrap()), inhalt);
+        assert_eq!(
+            &text(empfangen(&mut gs[1], &b.a, m, false).unwrap()),
+            inhalt
+        );
     }
     // Replay is rejected (keys deleted after use).
-    assert!(empfangen(&mut gs[1], &b.a, &alle[5].0).is_err());
+    assert!(empfangen(&mut gs[1], &b.a, &alle[5].0, false).is_err());
 }
 
 #[test]
@@ -122,20 +131,20 @@ fn update_stellt_vertraulichkeit_wieder_her() {
     let mut angreifer = Gruppe::laden(&kopie, gs[1].id()).unwrap().unwrap();
     let m = senden(&mut gs[0], &t[0].a, &t[0].g, b"vor Update").unwrap();
     assert_eq!(
-        text(empfangen(&mut angreifer, &kopie, &m).unwrap()),
+        text(empfangen(&mut angreifer, &kopie, &m, false).unwrap()),
         b"vor Update"
     );
-    text(empfangen(&mut gs[1], &t[1].a, &m).unwrap());
-    text(empfangen(&mut gs[2], &t[2].a, &m).unwrap());
+    text(empfangen(&mut gs[1], &t[1].a, &m, false).unwrap());
+    text(empfangen(&mut gs[2], &t[2].a, &m, false).unwrap());
 
     // Bob updates; the attacker cannot follow the commit nor read later messages.
     let u = gs[1].aktualisieren(&t[1].a, &t[1].g).unwrap();
     verteilen(&t, &mut gs, 1, &u.commit);
-    assert!(angreifer.verarbeiten(&kopie, &u.commit).is_err());
+    assert!(angreifer.verarbeiten(&kopie, &u.commit, true).is_err());
     let m = senden(&mut gs[2], &t[2].a, &t[2].g, b"nach Update").unwrap();
-    assert!(empfangen(&mut angreifer, &kopie, &m).is_err());
+    assert!(empfangen(&mut angreifer, &kopie, &m, false).is_err());
     assert_eq!(
-        text(empfangen(&mut gs[0], &t[0].a, &m).unwrap()),
+        text(empfangen(&mut gs[0], &t[0].a, &m, false).unwrap()),
         b"nach Update"
     );
 }
@@ -146,18 +155,18 @@ fn entferntes_mitglied_liest_nicht_mehr() {
     let bob = gs[1].eigener_index();
     let r = gs[0].entfernen(&t[0].a, &t[0].g, &[bob]).unwrap();
     gs[0].bestaetigt(&t[0].a).unwrap();
-    gs[2].verarbeiten(&t[2].a, &r.commit).unwrap();
+    gs[2].verarbeiten(&t[2].a, &r.commit, true).unwrap();
     assert_eq!(
-        gs[1].verarbeiten(&t[1].a, &r.commit).unwrap(),
+        gs[1].verarbeiten(&t[1].a, &r.commit, true).unwrap(),
         Eingang::Commit {
             epoche: 2,
             entfernt: true
         }
     );
     let m = senden(&mut gs[2], &t[2].a, &t[2].g, b"ohne Bob").unwrap();
-    assert!(empfangen(&mut gs[1], &t[1].a, &m).is_err());
+    assert!(empfangen(&mut gs[1], &t[1].a, &m, false).is_err());
     assert_eq!(
-        text(empfangen(&mut gs[0], &t[0].a, &m).unwrap()),
+        text(empfangen(&mut gs[0], &t[0].a, &m, false).unwrap()),
         b"ohne Bob"
     );
 }
@@ -171,10 +180,10 @@ fn konkurrierende_commits_nur_bestaetigter_gilt() {
     // Server: Carol's commit came first; Bob gets `epoche_veraltet`.
     gs[2].bestaetigt(&t[2].a).unwrap();
     gs[1].verworfen(&t[1].a).unwrap();
-    gs[1].verarbeiten(&t[1].a, &c.commit).unwrap();
-    gs[0].verarbeiten(&t[0].a, &c.commit).unwrap();
+    gs[1].verarbeiten(&t[1].a, &c.commit, true).unwrap();
+    gs[0].verarbeiten(&t[0].a, &c.commit, true).unwrap();
     // Bob's stale commit is not accepted by anyone.
-    assert!(gs[0].verarbeiten(&t[0].a, &b.commit).is_err());
+    assert!(gs[0].verarbeiten(&t[0].a, &b.commit, true).is_err());
     assert!(
         gs.iter()
             .all(|g| g.epoche() == 2 && !g.hat_offenen_commit())
@@ -212,7 +221,7 @@ fn manipulation_abgelehnt() {
     let mut m = senden(&mut gs[0], &t[0].a, &t[0].g, b"x").unwrap();
     let i = m.len() - 20;
     m[i] ^= 1;
-    assert!(empfangen(&mut gs[1], &t[1].a, &m).is_err());
+    assert!(empfangen(&mut gs[1], &t[1].a, &m, false).is_err());
 
     // Tampered envelope and envelope to the wrong inbox key.
     let k = Postfachschluessel::neu(&carol.a).unwrap();
@@ -247,9 +256,15 @@ fn paket_mit(t: &Geraetsatz, credential: openmls::prelude::Credential) -> Vec<u8
 fn versionskonflikt() {
     let (t, mut gs) = gruppe(2);
     let m = senden_mit_version(&mut gs[0], &t[0].a, &t[0].g, 2, b"v2").unwrap();
-    assert_eq!(empfangen(&mut gs[1], &t[1].a, &m), Err(Fehler::Version(2)));
+    assert_eq!(
+        empfangen(&mut gs[1], &t[1].a, &m, false),
+        Err(Fehler::Version(2))
+    );
     let m = senden_mit_version(&mut gs[0], &t[0].a, &t[0].g, 0, b"v0").unwrap();
-    assert_eq!(empfangen(&mut gs[1], &t[1].a, &m), Err(Fehler::Version(0)));
+    assert_eq!(
+        empfangen(&mut gs[1], &t[1].a, &m, false),
+        Err(Fehler::Version(0))
+    );
 
     let k = Postfachschluessel::neu(&t[1].a).unwrap();
     let mut u = verschliessen(&t[0].a, k.oeffentlich(), Art::Kontaktanfrage, b"hi").unwrap();

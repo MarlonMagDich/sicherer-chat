@@ -29,21 +29,21 @@ fn senden_empfangen() {
 
     for (m, erwartet) in [(&lang, vec![1u8; 900]), (&kurz, b"Hallo".to_vec())] {
         assert_eq!(
-            empfangen(&mut xb, &ab, m).unwrap(),
+            empfangen(&mut xb, &ab, m, false).unwrap(),
             Empfangen::Nachricht {
                 daten: erwartet,
                 absender: xa.eigener_index()
             }
         );
     }
-    empfangen(&mut xb, &ab, &groesser).unwrap();
+    empfangen(&mut xb, &ab, &groesser, false).unwrap();
 
     let v2 = senden_mit_version(&mut xa, &aa, &ga, 2, b"zukunft").unwrap();
-    assert_eq!(empfangen(&mut xb, &ab, &v2), Err(Fehler::Version(2)));
+    assert_eq!(empfangen(&mut xb, &ab, &v2, false), Err(Fehler::Version(2)));
     // Normal sending still works afterwards.
     let ok = senden(&mut xa, &aa, &ga, b"weiter").unwrap();
     assert!(matches!(
-        empfangen(&mut xb, &ab, &ok),
+        empfangen(&mut xb, &ab, &ok, false),
         Ok(Empfangen::Nachricht { .. })
     ));
 }

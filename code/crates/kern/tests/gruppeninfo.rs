@@ -81,16 +81,16 @@ fn admins_austritt_umbenennen() {
     };
     let r = ga.info_setzen(&alice.a, &alice.g, &neu).unwrap();
     ga.bestaetigt(&alice.a).unwrap();
-    gb.verarbeiten(&bob.a, &r.commit).unwrap();
-    gc.verarbeiten(&carol.a, &r.commit).unwrap();
+    gb.verarbeiten(&bob.a, &r.commit, true).unwrap();
+    gc.verarbeiten(&carol.a, &r.commit, true).unwrap();
     assert_eq!(gc.info().unwrap().unwrap(), neu);
     assert!(gb.bin_admin(&bob.a).unwrap());
 
     // Bob may add now.
     let d = gb.hinzufuegen(&bob.a, &bob.g, &[&paket(&dave)]).unwrap();
     gb.bestaetigt(&bob.a).unwrap();
-    ga.verarbeiten(&alice.a, &d.commit).unwrap();
-    gc.verarbeiten(&carol.a, &d.commit).unwrap();
+    ga.verarbeiten(&alice.a, &d.commit, true).unwrap();
+    gc.verarbeiten(&carol.a, &d.commit, true).unwrap();
     let mut gd = Gruppe::beitreten(&dave.a, &d.welcome.unwrap()).unwrap();
 
     // Carol leaves: her Remove proposal, committed by Dave (not an admin).
@@ -98,7 +98,7 @@ fn admins_austritt_umbenennen() {
     assert_eq!(vorschlaege.len(), 1);
     for p in &vorschlaege {
         for (g, x) in [(&mut ga, &alice), (&mut gb, &bob), (&mut gd, &dave)] {
-            assert_eq!(g.verarbeiten(&x.a, p).unwrap(), Eingang::Vorschlag);
+            assert_eq!(g.verarbeiten(&x.a, p, false).unwrap(), Eingang::Vorschlag);
         }
     }
     let c = gd
@@ -106,10 +106,10 @@ fn admins_austritt_umbenennen() {
         .unwrap()
         .unwrap();
     gd.bestaetigt(&dave.a).unwrap();
-    ga.verarbeiten(&alice.a, &c.commit).unwrap();
-    gb.verarbeiten(&bob.a, &c.commit).unwrap();
+    ga.verarbeiten(&alice.a, &c.commit, true).unwrap();
+    gb.verarbeiten(&bob.a, &c.commit, true).unwrap();
     assert_eq!(
-        gc.verarbeiten(&carol.a, &c.commit).unwrap(),
+        gc.verarbeiten(&carol.a, &c.commit, true).unwrap(),
         Eingang::Commit {
             epoche: ga.epoche(),
             entfernt: true
@@ -148,16 +148,16 @@ fn entfernte_schreiben_nicht_in_alter_epoche() {
         .entfernen(&alice.a, &alice.g, &[gb.eigener_index()])
         .unwrap();
     ga.bestaetigt(&alice.a).unwrap();
-    gc.verarbeiten(&carol.a, &r.commit).unwrap();
+    gc.verarbeiten(&carol.a, &r.commit, true).unwrap();
 
     // Late delivery: Alice (still a member) is accepted, Bob (removed) is not.
     assert!(matches!(
-        empfangen(&mut gc, &carol.a, &von_alice).unwrap(),
+        empfangen(&mut gc, &carol.a, &von_alice, false).unwrap(),
         Empfangen::Nachricht { .. }
     ));
-    assert!(empfangen(&mut gc, &carol.a, &von_bob).is_err());
+    assert!(empfangen(&mut gc, &carol.a, &von_bob, false).is_err());
     // Bob cannot read the next epoch.
     let neu = senden(&mut gc, &carol.a, &carol.g, b"ohne Bob").unwrap();
-    assert!(gb.verarbeiten(&bob.a, &r.commit).is_ok());
-    assert!(empfangen(&mut gb, &bob.a, &neu).is_err());
+    assert!(gb.verarbeiten(&bob.a, &r.commit, true).is_ok());
+    assert!(empfangen(&mut gb, &bob.a, &neu, false).is_err());
 }

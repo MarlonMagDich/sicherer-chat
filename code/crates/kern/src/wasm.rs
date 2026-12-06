@@ -292,24 +292,31 @@ impl Kern {
     }
 
     /// `{ art: "nachricht", daten, absender }` | `{ art: "vorschlag" }` |
-    /// `{ art: "commit", epoche, entfernt }`.
-    pub fn empfangen(&mut self, gruppe: &[u8], bytes: &[u8]) -> Result<JsValue, JsError> {
-        Ok(match self.s.empfangen(gruppe, bytes).map_err(f)? {
-            Empfangen::Nachricht { daten, absender } => obj(&[
-                ("art", "nachricht".into()),
-                ("daten", b(&daten)),
-                ("absender", absender.into()),
-            ]),
-            Empfangen::Gruppe(Eingang::Vorschlag) => obj(&[("art", "vorschlag".into())]),
-            Empfangen::Gruppe(Eingang::Commit { epoche, entfernt }) => obj(&[
-                ("art", "commit".into()),
-                ("epoche", JsValue::from_f64(epoche as f64)),
-                ("entfernt", entfernt.into()),
-            ]),
-            Empfangen::Gruppe(Eingang::Anwendung { .. }) => {
-                return Err(JsError::new("unexpected application message"));
-            }
-        })
+    /// `{ art: "commit", epoche, entfernt }`. `ist_commit`: the server's commit flag of the item.
+    pub fn empfangen(
+        &mut self,
+        gruppe: &[u8],
+        bytes: &[u8],
+        ist_commit: bool,
+    ) -> Result<JsValue, JsError> {
+        Ok(
+            match self.s.empfangen(gruppe, bytes, ist_commit).map_err(f)? {
+                Empfangen::Nachricht { daten, absender } => obj(&[
+                    ("art", "nachricht".into()),
+                    ("daten", b(&daten)),
+                    ("absender", absender.into()),
+                ]),
+                Empfangen::Gruppe(Eingang::Vorschlag) => obj(&[("art", "vorschlag".into())]),
+                Empfangen::Gruppe(Eingang::Commit { epoche, entfernt }) => obj(&[
+                    ("art", "commit".into()),
+                    ("epoche", JsValue::from_f64(epoche as f64)),
+                    ("entfernt", entfernt.into()),
+                ]),
+                Empfangen::Gruppe(Eingang::Anwendung { .. }) => {
+                    return Err(JsError::new("unexpected application message"));
+                }
+            },
+        )
     }
 
     /// `[{ index, benutzername, geraetId, geraetSchluessel, identitaet }]`.

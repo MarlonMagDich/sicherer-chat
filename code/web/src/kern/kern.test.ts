@@ -38,7 +38,7 @@ describe("kern (wasm)", () => {
     const offen = befehle.oeffnen(umschlag);
     expect(offen.art).toBe(1);
     expect(befehle.beitreten(offen.nutzlast)).toEqual(gruppe);
-    const e = befehle.empfangen(gruppe, nachricht);
+    const e = befehle.empfangen(gruppe, nachricht, false);
     expect(e.art).toBe("nachricht");
     if (e.art === "nachricht") expect(new TextDecoder().decode(e.daten)).toBe("Hallo Bob");
     expect(befehle.mitglieder(gruppe).map((m) => m.benutzername).sort()).toEqual(["alice", "bob"]);

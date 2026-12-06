@@ -71,7 +71,7 @@ fn postfach_pro_epoche() {
 
     let u = xb.aktualisieren(&ab, &gb).unwrap();
     xb.bestaetigt(&ab).unwrap();
-    xa.verarbeiten(&aa, &u.commit).unwrap();
+    xa.verarbeiten(&aa, &u.commit, true).unwrap();
     let neu = postfach::ableiten(&xa, &aa).unwrap();
     assert_eq!(neu.epoche, 2);
     assert_ne!(neu.id, pa.id);

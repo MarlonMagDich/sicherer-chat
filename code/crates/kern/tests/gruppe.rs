@@ -47,7 +47,7 @@ fn lebenszyklus() {
         *postfach::ableiten(&ga, &alice.a).unwrap().token
     );
     assert_eq!(
-        gb.verarbeiten(&bob.a, &a1.commit).unwrap(),
+        gb.verarbeiten(&bob.a, &a1.commit, true).unwrap(),
         Eingang::Commit {
             epoche: 2,
             entfernt: false
@@ -64,7 +64,7 @@ fn lebenszyklus() {
     // Retry in the new epoch.
     let b2 = gb.hinzufuegen(&bob.a, &bob.g, &[&paket(&carol)]).unwrap();
     gb.bestaetigt(&bob.a).unwrap();
-    ga.verarbeiten(&alice.a, &b2.commit).unwrap();
+    ga.verarbeiten(&alice.a, &b2.commit, true).unwrap();
     let mut gc = Gruppe::beitreten(&carol.a, &b2.welcome.unwrap()).unwrap();
     assert_eq!((ga.epoche(), gb.epoche(), gc.epoche()), (3, 3, 3));
 
@@ -73,14 +73,14 @@ fn lebenszyklus() {
     let r = ga.entfernen(&alice.a, &alice.g, &[idx]).unwrap();
     ga.bestaetigt(&alice.a).unwrap();
     assert_eq!(
-        gb.verarbeiten(&bob.a, &r.commit).unwrap(),
+        gb.verarbeiten(&bob.a, &r.commit, true).unwrap(),
         Eingang::Commit {
             epoche: 4,
             entfernt: true
         }
     );
     assert!(!gb.aktiv());
-    gc.verarbeiten(&carol.a, &r.commit).unwrap();
+    gc.verarbeiten(&carol.a, &r.commit, true).unwrap();
     assert_eq!(gc.mitglieder().unwrap().len(), 2);
 
     // Reload from exported state.
@@ -92,5 +92,8 @@ fn lebenszyklus() {
     let p = ga
         .reinit_vorschlagen(&alice.a, &alice.g, kern::SUITE)
         .unwrap();
-    assert_eq!(gc.verarbeiten(&carol.a, &p).unwrap(), Eingang::Vorschlag);
+    assert_eq!(
+        gc.verarbeiten(&carol.a, &p, false).unwrap(),
+        Eingang::Vorschlag
+    );
 }

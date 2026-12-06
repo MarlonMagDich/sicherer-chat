@@ -46,9 +46,14 @@ pub fn senden_mit_version(
     draht(&m)
 }
 
-/// Decrypts and unpads one incoming message.
-pub fn empfangen(gruppe: &mut Gruppe, a: &Anbieter, bytes: &[u8]) -> Ergebnis<Empfangen> {
-    Ok(match gruppe.verarbeiten(a, bytes)? {
+/// Decrypts and unpads one incoming message; `ist_commit` = the server's commit flag.
+pub fn empfangen(
+    gruppe: &mut Gruppe,
+    a: &Anbieter,
+    bytes: &[u8],
+    ist_commit: bool,
+) -> Ergebnis<Empfangen> {
+    Ok(match gruppe.verarbeiten(a, bytes, ist_commit)? {
         Eingang::Anwendung { daten, absender } => Empfangen::Nachricht {
             daten: entpolstern(&daten)?,
             absender,
