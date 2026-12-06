@@ -226,3 +226,37 @@ fn falsches_commit_kennzeichen() {
     assert!(empfangen(&mut gs[1], &t[1].a, &m, false).is_ok());
     noch_nutzbar(&t, &mut gs, 0, 1);
 }
+
+/// PA-02: a replayed or forged commit must not discard the own pending commit; only a valid
+/// foreign commit (merged) replaces it.
+#[test]
+fn offener_commit_bleibt_bei_muell() {
+    let (t, mut gs) = gruppe(3);
+    let alt = gs[1].aktualisieren(&t[1].a, &t[1].g).unwrap();
+    gs[1].bestaetigt(&t[1].a).unwrap();
+    gs[0].verarbeiten(&t[0].a, &alt.commit, true).unwrap();
+    gs[2].verarbeiten(&t[2].a, &alt.commit, true).unwrap();
+    let eigen = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
+    let mut kaputt = eigen.commit.clone();
+    let n = kaputt.len();
+    kaputt[n - 10] ^= 0x01;
+    for muell in [&alt.commit, &kaputt, &vec![0u8; 64]] {
+        assert!(gs[0].verarbeiten(&t[0].a, muell, true).is_err());
+        assert!(gs[0].hat_offenen_commit());
+    }
+    // The own commit still merges and the others follow it.
+    gs[0].bestaetigt(&t[0].a).unwrap();
+    gs[1].verarbeiten(&t[1].a, &eigen.commit, true).unwrap();
+    assert_eq!((gs[0].epoche(), gs[1].epoche()), (3, 3));
+    noch_nutzbar(&t, &mut gs, 0, 1);
+    // A valid foreign commit of the same epoch wins and clears the pending one.
+    let verlierer = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
+    gs[2].verarbeiten(&t[2].a, &eigen.commit, true).unwrap();
+    let sieger = gs[2].aktualisieren(&t[2].a, &t[2].g).unwrap();
+    gs[2].bestaetigt(&t[2].a).unwrap();
+    gs[0].verarbeiten(&t[0].a, &sieger.commit, true).unwrap();
+    assert!(!gs[0].hat_offenen_commit());
+    gs[1].verarbeiten(&t[1].a, &sieger.commit, true).unwrap();
+    assert!(gs[1].verarbeiten(&t[1].a, &verlierer.commit, true).is_err());
+    noch_nutzbar(&t, &mut gs, 2, 0);
+}

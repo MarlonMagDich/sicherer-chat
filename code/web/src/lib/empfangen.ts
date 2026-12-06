@@ -249,7 +249,21 @@ export class Empfang {
 
   /** Merge after the server's ack; the mailbox token moves to the new epoch. */
   protected async commitBestaetigt(c: Chat): Promise<void> {
-    await this.u.k.rufen("bestaetigt", ausB64(c.gruppe));
+    const g = ausB64(c.gruppe);
+    const offen = c.offenerCommit;
+    try {
+      await this.u.k.rufen("bestaetigt", g);
+    } catch (e) {
+      // The kern has no pending commit (its state and the chat record diverged, PA-02): resync.
+      // Already past the commit's epoch → it was merged; else the group moved on without us.
+      if (!offen) throw e;
+      c.offenerCommit = undefined;
+      if ((await this.u.k.rufen("epoche", g)) <= offen.epoche) c.gestoert = true;
+      else await this.nachCommit(c, false);
+      await this.u.speichern();
+      await this.sichern(c);
+      return;
+    }
     const umschlaege = c.offenerCommit?.umschlaege ?? [];
     c.offenerCommit = undefined;
     c.update = updateErfolgt(this.jetzt());

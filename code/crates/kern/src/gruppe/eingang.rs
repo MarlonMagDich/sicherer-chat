@@ -26,7 +26,8 @@ fn leaf_pruefen(leaf: &LeafNode) -> Ergebnis<Geraetenachweis> {
 
 impl Gruppe {
     /// Processes one incoming MLS message. The authenticated data must be the version byte.
-    /// A foreign commit discards an own pending commit (the server ordered it first).
+    /// A valid foreign commit replaces an own pending commit (the server ordered it first; the
+    /// merge clears ours). An invalid or replayed one is rejected and leaves ours pending.
     /// `ist_commit` is the delivery service's commit flag of the item: it must match the
     /// content type (a commit stored as an application item would move the members but not the
     /// server's epoch; an application message flagged as commit would move only the server).
@@ -41,9 +42,6 @@ impl Gruppe {
             .map_err(|_| Fehler::Format("not a protocol message"))?;
         if (m.content_type() == ContentType::Commit) != ist_commit {
             return Err(Fehler::Regel("commit flag does not match the content"));
-        }
-        if m.content_type() == ContentType::Commit && self.hat_offenen_commit() {
-            self.verworfen(a)?;
         }
         let p = self
             .mls

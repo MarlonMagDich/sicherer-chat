@@ -130,3 +130,40 @@ describe("PB-01: ungültiger Commit eines Mitglieds", () => {
     expect((await carla.nachrichten.chat(g)).gestoert).toBe(true);
   });
 });
+
+describe("PA-02: eigener offener Commit ohne Gegenstück im Kern", () => {
+  let zeit = Date.UTC(2026, 11, 6);
+  const uhr = () => zeit;
+
+  /** Own Update commit accepted by the server, answer lost: stays pending in chat and kern. */
+  async function offenerCommit(a: Client, gruppe: string): Promise<void> {
+    await a.nachrichten.senden(gruppe, "Start"); // chat record (update counter) stored now
+    zeit += 8 * TAG;
+    const echt = Object.getPrototypeOf(a).relais.bind(a) as Client["relais"];
+    a.relais = async () => {
+      const r = await echt();
+      return {
+        anfrage: async (typ: string, f?: Record<string, unknown>) => {
+          const x = await r.anfrage(typ, f);
+          if (typ === "einwerfen" && f?.commit === true) throw new ApiFehler("netzwerk", 0);
+          return x;
+        },
+      };
+    };
+    expect(await a.nachrichten.pflegen(gruppe)).toBe("offen");
+    a.relais = echt;
+  }
+
+  it("Kern hat ihn verloren: kein Dauerfehler, Chat als gestört markiert", async () => {
+    const gina = await s.client("gina", uhr);
+    const hans = await s.client("hans", uhr);
+    const g = await verbinden(gina, hans);
+    await offenerCommit(gina, g);
+    // E.g. a replayed commit cleared it before PA-02. Its own commit then shows up in the mailbox.
+    gina.kb.verworfen(roh(g));
+    await gina.nachrichten.abholen(g);
+    const c = await gina.nachrichten.chat(g);
+    expect([c.offenerCommit, c.gestoert]).toEqual([undefined, true]);
+    await gina.nachrichten.abholen(g);
+  });
+});
