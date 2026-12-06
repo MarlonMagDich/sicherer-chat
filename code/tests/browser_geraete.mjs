@@ -20,6 +20,9 @@ async function seite(ctx, b, h, mobil) {
   p.on("requestfailed", (r) => (r.url().includes("/api/kopplung/") && r.failure()?.errorText === "net::ERR_ABORTED") ||
     bericht.anfragen.push(`${r.url()} ${r.failure()?.errorText}`));
   p.on("response", (r) => r.status() >= 400 && bericht.anfragen.push(`${r.status()} ${r.url()}`));
+  // Push service host of a subscription (never the full endpoint, it is a capability).
+  p.on("request", (r) => r.method() === "PUT" && r.url().endsWith("/api/push") &&
+    (bericht.pushDienste ??= []).push(new URL(JSON.parse(r.postData()).ziel).host));
   p.setDefaultTimeout(20000);
   return p;
 }
@@ -46,8 +49,22 @@ async function nav(p, wohin) {
 }
 async function geraeteOeffnen(p) {
   await nav(p, "Einstellungen");
-  await p.locator("button::-p-text(Geräte verwalten)").click();
-  await p.waitForSelector("#geraete-titel");
+  for (let versuch = 1; ; versuch++) {
+    await p.locator("button::-p-text(Geräte verwalten)").click();
+    try {
+      await p.waitForSelector("#geraete-titel", { timeout: 5000 });
+      break;
+    } catch (e) {
+      // Diagnose a click that did not open the view: which element is under the button centre?
+      (bericht.klickDiagnose ??= []).push(await p.evaluate(() => {
+        const k = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Geräte verwalten"));
+        const r = k?.getBoundingClientRect();
+        const oben = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return { r: r && [Math.round(r.y), Math.round(r.height)], oben: oben?.outerHTML.slice(0, 80), scrollY };
+      }));
+      if (versuch === 3) throw e;
+    }
+  }
   await p.waitForSelector(".geraet");
 }
 const namen = (n) => [...document.querySelectorAll(".geraet .name")].some((e) => e.textContent.trim() === n);
@@ -63,7 +80,10 @@ async function schritt(n, f) {
 
 for (const [b, h, mobil] of [[390, 844, true], [1280, 800, false]]) {
   const s = `-${b}`;
-  const [c1, c2, c3] = [await browser.createBrowserContext(), await browser.createBrowserContext(), await browser.createBrowserContext()];
+  // Device 1 in its own regular (non-incognito) profile: incognito contexts have no Push API.
+  // Its page counts as background, so `requestAnimationFrame` polling may stall: waits there poll by interval.
+  const browser1 = await puppeteer.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
+  const [c1, c2, c3] = [browser1.defaultBrowserContext(), await browser.createBrowserContext(), await browser.createBrowserContext()];
   const [g1, g2, ben] = [await seite(c1, b, h, mobil), await seite(c2, b, h, mobil), await seite(c3, b, h, mobil)];
   aktuelle = [g1, g2, ben];
   const n = { a: `geraet${b}`, b: `partner${b}` };
@@ -151,6 +171,25 @@ for (const [b, h, mobil] of [[390, 844, true], [1280, 800, false]]) {
       await g1.waitForFunction(namen, { timeout: 30000 }, "Zweitgerät");
       await pruefen(g1, `umbenannt${s}`, b);
     });
+    await schritt(`benachrichtigungen${s}`, async () => {
+      await c1.overridePermissions(basis, ["notifications"]);
+      await nav(g1, "Einstellungen");
+      const schalter = await g1.waitForSelector('input[role="switch"]');
+      await schalter.evaluate((e) => e.scrollIntoView({ block: "center" }));
+      await schalter.click();
+      // Headless Chromium may lack a push service: either the switch turns on or a German hint shows.
+      await g1.waitForFunction(() => {
+        const e = document.querySelector('input[role="switch"]');
+        return !e.disabled && (e.checked || document.querySelector(".karte .fehlertext"));
+      }, { timeout: 30000, polling: 200 });
+      (bericht.push ??= []).push(await g1.evaluate(() => document.querySelector('input[role="switch"]').checked
+        ? "an" : document.querySelector(".karte .fehlertext").textContent));
+      await pruefen(g1, `benachrichtigungen${s}`, b);
+      await g1.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+      await g1.waitForFunction(() => scrollY === 0);
+      await geraeteOeffnen(g1);
+      await g1.waitForFunction(() => document.querySelectorAll(".geraet").length === 2, { polling: 200 });
+    });
     await schritt(`entfernen${s}`, async () => {
       await g1.locator(".geraet:not(:has(.marke)) button::-p-text(Ändern)").click();
       await g1.locator(".geraet button.zweit::-p-text(Gerät entfernen)").click();
@@ -161,7 +200,8 @@ for (const [b, h, mobil] of [[390, 844, true], [1280, 800, false]]) {
       await pruefen(g1, `entfernt${s}`, b);
     });
   } catch { /* recorded */ }
-  for (const x of [c1, c2, c3]) await x.close();
+  for (const x of [c2, c3]) await x.close();
+  await browser1.close();
 }
 await browser.close();
 console.log(JSON.stringify(bericht, null, 1));

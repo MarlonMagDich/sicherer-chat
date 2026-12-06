@@ -26,7 +26,8 @@
   // svelte-ignore state_referenced_locally
   const pushMoeglich = konto.p.push.verfuegbar();
 
-  async function pushUmschalten() {
+  async function pushUmschalten(e: Event) {
+    const schalter = e.currentTarget as HTMLInputElement;
     pushLaeuft = true;
     pushHinweis = "";
     try {
@@ -46,6 +47,8 @@
       pushHinweis = fehlerText(f, "Das hat nicht geklappt. Bitte versuche es noch einmal.");
     } finally {
       pushLaeuft = false;
+      // The native switch flips on click; show the real state (also after a refusal).
+      schalter.checked = pushAn;
     }
   }
 
@@ -214,9 +217,9 @@
     {#if pushMoeglich}
       <label class="schalter">
         <input type="checkbox" role="switch" checked={pushAn} disabled={pushLaeuft} onchange={pushUmschalten} />
-        <span>„Neue Nachricht“ auf diesem Gerät anzeigen</span>
+        <span>Auf diesem Gerät benachrichtigen</span>
       </label>
-      <p>Die Benachrichtigung verrät weder Absender noch Inhalt. Erst in der App siehst du, wer geschrieben hat.</p>
+      <p>Du siehst nur „Neue Nachricht“ – ohne Absender und Inhalt. Wer geschrieben hat, siehst du erst in der App.</p>
     {:else}
       <p>Dieser Browser unterstützt keine Benachrichtigungen. Auf dem iPhone geht es, wenn du die App zum Home-Bildschirm hinzufügst.</p>
     {/if}
@@ -298,7 +301,7 @@
 
 <style>
   .schalter { display: flex; gap: .6rem; align-items: center; cursor: pointer; min-height: 44px; }
-  .schalter input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
+  .schalter input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--akzent); }
   .einstellungen { display: grid; gap: .75rem; max-width: 40rem; }
   .einstellungen h2 { margin: 1.5rem 0 0; }
   .einstellungen h1 { margin-bottom: .25rem; }

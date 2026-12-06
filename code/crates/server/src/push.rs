@@ -59,6 +59,18 @@ const WEBPUSH_DIENSTE: &[&str] = &[
     "notify.windows.com",
 ];
 
+/// True for hosts of the known Web Push services (Chrome also uses `jmt<n>.google.com`).
+fn webpush_dienst(host: &str) -> bool {
+    let google = host
+        .strip_suffix(".google.com")
+        .and_then(|h| h.strip_prefix("jmt"))
+        .is_some_and(|n| !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit()));
+    google
+        || WEBPUSH_DIENSTE
+            .iter()
+            .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
 /// VAPID JWT lifetime (RFC 8292 allows at most 24 h).
 const JWT_SEKUNDEN: u64 = 12 * 3600;
 
@@ -170,12 +182,7 @@ impl WebPush {
         let url = reqwest::Url::parse(ziel).ok()?;
         let host = url.host_str()?;
         let erlaubt = match url.scheme() {
-            "https" => {
-                url.port().is_none()
-                    && WEBPUSH_DIENSTE
-                        .iter()
-                        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
-            }
+            "https" => url.port().is_none() && webpush_dienst(host),
             "http" => self.lokal && host == "127.0.0.1",
             _ => false,
         };
@@ -424,6 +431,35 @@ mod tests {
         let sig = Signature::from_slice(&URL_SAFE_NO_PAD.decode(teile[2]).unwrap()).unwrap();
         vk.verify(format!("{}.{}", teile[0], teile[1]).as_bytes(), &sig)
             .unwrap();
+    }
+
+    #[test]
+    fn nur_bekannte_push_dienste() {
+        let w = WebPush::neu(
+            Arc::new(Vapid::lesen(PRIVAT, "https://x".into()).unwrap()),
+            false,
+        );
+        for gut in [
+            "https://fcm.googleapis.com/fcm/send/abc",
+            "https://jmt17.google.com/fcm/send/abc",
+            "https://updates.push.services.mozilla.com/wpush/v2/abc",
+            "https://web.push.apple.com/abc",
+            "https://wns2-am3p.notify.windows.com/w/?token=abc",
+        ] {
+            assert!(w.ziel_pruefen(gut), "{gut}");
+        }
+        for schlecht in [
+            "http://fcm.googleapis.com/x",
+            "https://fcm.googleapis.com:8443/x",
+            "https://docs.google.com/x",
+            "https://jmt.google.com/x",
+            "https://jmtx.google.com/x",
+            "https://jmt17.google.com.evil.example/x",
+            "https://user:pw@fcm.googleapis.com/x",
+            "http://127.0.0.1:8080/x",
+        ] {
+            assert!(!w.ziel_pruefen(schlecht), "{schlecht}");
+        }
     }
 
     #[test]
