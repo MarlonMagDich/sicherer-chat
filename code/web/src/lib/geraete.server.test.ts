@@ -128,6 +128,10 @@ describe("Mehrere Geräte", () => {
       const m = await ben.kb.mitglieder(ausB64(g));
       expect(m.some((x) => b64(x.geraetId) === b64(weg))).toBe(false);
     }
+    // The Konto-Gruppe (own devices only) no longer has its leaf either.
+    const kg = (await anna.nachrichten.standLesen()).kontoGruppe!.gruppe;
+    const eigene = await anna.kb.mitglieder(ausB64(kg));
+    expect(eigene.map((x) => b64(x.geraetId))).toEqual([await anna.nachrichten.geraetId()]);
     await ben.nachrichten.senden(chat, "nach dem Entfernen");
     // The removed device has no session any more: no delivery.
     await expect(anna2.api.geraeteListe()).rejects.toThrow();
