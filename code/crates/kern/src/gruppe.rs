@@ -117,7 +117,11 @@ impl Gruppe {
         for m in staged.members() {
             nachweise.push(nachweis_pruefen(&m.credential, Some(&m.signature_key))?);
         }
-        gruppeninfo::namen_einheitlich(nachweise)?;
+        // All checks before `into_group`, which stores the group (PA-07).
+        if gruppeninfo::namen_einheitlich(nachweise)? > gruppeninfo::MAX_KONTEN {
+            return Err(Fehler::Regel("more than 50 accounts"));
+        }
+        Gruppeninfo::aus(staged.group_context().extensions())?;
         let absender = staged.welcome_sender_index().u32();
         let mls = staged.into_group(a).map_err(krypto("join"))?;
         Ok((Self { mls }, absender))

@@ -139,10 +139,11 @@ pub(crate) fn konto_an(mls: &MlsGroup, i: LeafNodeIndex) -> Ergebnis<KontoIdenti
     )
 }
 
-/// Fails if two of the given credentials belong to the same account but name different users.
+/// Fails if two of the given credentials belong to the same account but name different users;
+/// returns the number of accounts.
 pub(crate) fn namen_einheitlich(
     nachweise: impl IntoIterator<Item = Geraetenachweis>,
-) -> Ergebnis<()> {
+) -> Ergebnis<usize> {
     let mut namen: Vec<(KontoIdentitaet, Vec<u8>)> = Vec::new();
     for n in nachweise {
         match namen.iter().find(|(k, _)| *k == n.inhalt.konto) {
@@ -153,7 +154,7 @@ pub(crate) fn namen_einheitlich(
             None => namen.push((n.inhalt.konto.clone(), n.inhalt.benutzername().to_vec())),
         }
     }
-    Ok(())
+    Ok(namen.len())
 }
 
 /// Username rule for the leaves after a commit: members that stay plus added devices (updated
@@ -175,7 +176,7 @@ fn namen_nach_commit(mls: &MlsGroup, c: &StagedCommit) -> Ergebnis<()> {
             None,
         )?);
     }
-    namen_einheitlich(alle)
+    namen_einheitlich(alle).map(|_| ())
 }
 
 fn sender_index(s: &Sender) -> Ergebnis<LeafNodeIndex> {

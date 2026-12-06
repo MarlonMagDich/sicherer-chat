@@ -161,3 +161,28 @@ fn entfernte_schreiben_nicht_in_alter_epoche() {
     assert!(gb.verarbeiten(&bob.a, &r.commit, true).is_ok());
     assert!(empfangen(&mut gb, &bob.a, &neu, false).is_err());
 }
+
+/// PA-07: a Welcome into a group of more than 50 accounts (possible in a 1:1 chat, whose policy
+/// has no account limit) is rejected before anything is stored.
+#[test]
+fn welcome_ueber_50_konten_hinterlaesst_nichts() {
+    let ersteller = t("ersteller");
+    let andere: Vec<T> = (0..50).map(|i| t(&format!("konto{i}"))).collect();
+    let mut g = Gruppe::erstellen(&ersteller.a, &ersteller.g).unwrap();
+    let pakete: Vec<Vec<u8>> = andere.iter().map(paket).collect();
+    let refs: Vec<&[u8]> = pakete.iter().map(Vec::as_slice).collect();
+    let w = g
+        .hinzufuegen(&ersteller.a, &ersteller.g, &refs)
+        .unwrap()
+        .welcome
+        .unwrap();
+    g.bestaetigt(&ersteller.a).unwrap();
+    let x = &andere[49];
+    assert_eq!(
+        Gruppe::beitreten(&x.a, &w).err(),
+        Some(kern::Fehler::Regel("more than 50 accounts"))
+    );
+    // Only the consumed key package is gone; no group state was stored.
+    assert!(Gruppe::laden(&x.a, g.id()).unwrap().is_none());
+    assert_eq!(x.a.eintraege(), 0);
+}
