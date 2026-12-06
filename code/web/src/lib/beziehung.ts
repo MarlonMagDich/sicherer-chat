@@ -152,10 +152,17 @@ export class Beziehungen {
     if (optionen.fingerabdruck && !gleich(await fingerabdruck(identitaet), optionen.fingerabdruck)) {
       throw new BeziehungsFehler("Der QR-Code passt nicht zu den Schlüsseln dieses Kontos.");
     }
-    const eigene = await api.geraeteAbrufen(this.u.name).catch((e: unknown) => {
+    const selbst = await k.rufen("identitaet");
+    const eigene: FremdesGeraet[] = [];
+    const vomServer = await api.geraeteAbrufen(this.u.name).catch((e: unknown) => {
       if (e instanceof ApiFehler && e.code === "nicht_gefunden") return [];
       throw e;
     });
+    for (const g of vomServer) {
+      // PA-06: only key packages co-signed by this account (the server picks the list).
+      const info = await k.rufen("paketInfo", g.schluesselpaket).catch(() => undefined);
+      if (info && gleich(info.identitaet, selbst)) eigene.push(g);
+    }
 
     const gruppe = await k.rufen("gruppeErstellen");
     try {
@@ -182,7 +189,6 @@ export class Beziehungen {
         else await relais.anfrage("einwerfen", { ziel: "geraet", postfach: b64(g.postfach), daten });
       }
       if (eigene.length) {
-        const selbst = await k.rufen("identitaet");
         const r = rahmenKodieren({ weg: "eigen", geheimnis: p.id, welcome: ausgang.welcome });
         for (const g of eigene) {
           const daten = b64(await k.rufen("verschliessen", g.ausweis, selbst, 1, r));
