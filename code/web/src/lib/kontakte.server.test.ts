@@ -173,6 +173,19 @@ describe("Kontakte gegen den lokalen Server", () => {
     );
   }, 60_000);
 
+  it("PC-03: QR aus Foto oder Screenshot fügt beide Seiten unverifiziert hinzu", async () => {
+    // Reused clients (registration limit): clara shows the QR, ida photographs it.
+    const [clara, ida] = ["clara", "ida"].map((n) => clients.get(n)!);
+    const geheimnis = await clara.beziehungen.qrGeheimnis();
+    const fp = await fingerabdruck(clara.kb.identitaet());
+    const k = await ida.beziehungen.aufbauen("clara", "qr", { geheimnis, fingerabdruck: fp, ausFoto: true });
+    expect(k.zustand).toBe("unverifiziert");
+    await clara.eingangAbholen();
+    const kc = await clara.kontakte.zuName("ida");
+    expect([kc?.weg, kc?.zustand]).toEqual(["qr", "unverifiziert"]);
+    expect(await clara.beziehungen.anfragen()).toEqual([]);
+  }, 60_000);
+
   it("Abgelaufener eigener Code oder QR-Schlüssel: keine automatische Aufnahme, sondern Anfrage", async () => {
     const [frida, gustav, hanna, dora] = ["frida", "gustav", "hanna", "dora"].map((n) => clients.get(n)!);
     const code = await gustav.beziehungen.codeErstellen();

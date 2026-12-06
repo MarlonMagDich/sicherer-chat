@@ -1,12 +1,13 @@
 <script lang="ts">
   // QR scanner: rear camera via plattform.Kamera, or a photo / screenshot of the code.
-  // `gelesen` gets every recognised text; returning true stops the camera.
+  // `gelesen` gets every recognised text and its source; returning true stops the camera. Only a
+  // live camera scan may verify anything (PC-03): a photo can be a forwarded screenshot.
   import { onDestroy } from "svelte";
   import type { Kamera } from "../plattform";
 
   interface Props {
     kamera: Kamera;
-    gelesen: (text: string) => Promise<boolean>;
+    gelesen: (text: string, quelle: "kamera" | "foto") => Promise<boolean>;
     /** Error text from outside (shown under the buttons). */
     fehler?: string;
   }
@@ -37,7 +38,7 @@
     const runde = async () => {
       if (!laeuft || !video) return;
       const text = await kamera.qrLesen(video).catch(() => null);
-      if (text && (await gelesen(text))) {
+      if (text && (await gelesen(text, "kamera"))) {
         beenden();
         return;
       }
@@ -57,7 +58,7 @@
       fehler = "Auf dem Bild wurde kein QR-Code erkannt.";
       return;
     }
-    if (await gelesen(text)) beenden();
+    if (await gelesen(text, "foto")) beenden();
   }
 
   onDestroy(beenden);

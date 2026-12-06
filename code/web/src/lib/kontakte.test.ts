@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { b64 } from "./bytes";
 import {
   Kontakte,
   bestaetigen,
@@ -7,6 +8,7 @@ import {
   schluesselGeaendert,
   sicherheitsQrKodieren,
   sicherheitsQrLesen,
+  sicherheitsQrPruefen,
   verifizieren,
   type JsonAblage,
   type Kontakt,
@@ -98,7 +100,25 @@ describe("Kontakte", () => {
 it("Sicherheitsnummer-QR hin und zurück", () => {
   const qr = new Uint8Array(65).fill(4);
   qr[0] = 1;
-  expect(sicherheitsQrLesen(sicherheitsQrKodieren(qr))).toEqual(qr);
-  expect(sicherheitsQrLesen(sicherheitsQrKodieren(qr.slice(0, 64)))).toBeUndefined();
+  const von = new Uint8Array(16).fill(7);
+  expect(sicherheitsQrLesen(sicherheitsQrKodieren(qr, von))).toEqual({ qr, von });
+  expect(sicherheitsQrLesen(sicherheitsQrKodieren(qr.slice(0, 64), von))).toBeUndefined();
+  expect(sicherheitsQrLesen(sicherheitsQrKodieren(qr, von.slice(0, 15)))).toBeUndefined();
   expect(sicherheitsQrLesen("sicherer-chat:kontakt:1:x")).toBeUndefined();
+});
+
+it("PC-03: eigener Sicherheitsnummer-QR (Screenshot) verifiziert nicht", () => {
+  const nummer = new Uint8Array(65).fill(4);
+  nummer[0] = 1;
+  const eigen = new Uint8Array(16).fill(1);
+  const kontakt = new Uint8Array(16).fill(2);
+  const lesen = (von: Uint8Array) => sicherheitsQrLesen(sicherheitsQrKodieren(nummer, von))!;
+  expect(sicherheitsQrPruefen(lesen(kontakt), nummer, eigen, kontakt)).toBe("passt");
+  expect(sicherheitsQrPruefen(lesen(eigen), nummer, eigen, kontakt)).toBe("eigener");
+  expect(sicherheitsQrPruefen(lesen(new Uint8Array(16).fill(3)), nummer, eigen, kontakt)).toBe("falsch");
+  const anders = nummer.slice();
+  anders[9] = 0;
+  expect(sicherheitsQrPruefen({ qr: anders, von: kontakt }, nummer, eigen, kontakt)).toBe("falsch");
+  // QR of an older version (no fingerprint): payload comparison only.
+  expect(sicherheitsQrPruefen(sicherheitsQrLesen(`sicherer-chat:sicherheitsnummer:${b64(nummer)}`)!, nummer, eigen, kontakt)).toBe("passt");
 });

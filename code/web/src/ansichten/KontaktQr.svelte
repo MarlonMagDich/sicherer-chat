@@ -38,7 +38,7 @@
 
   async function kontakteVergleichen() {
     const alle = await konto.kontakte.alle();
-    const neu = alle.find((k) => !bekannt.has(k.gruppe) && k.weg === "qr");
+    const neu = alle.find((k) => !bekannt.has(k.gruppe) && k.weg === "qr" && k.zustand === "verifiziert");
     bekannt = new Set(alle.map((k) => k.gruppe));
     if (neu) neuVerifiziert = neu;
   }
@@ -55,7 +55,7 @@
   let scanFehler = $state("");
   let hinzugefuegt: Kontakt | undefined = $state();
 
-  async function gelesen(text: string): Promise<boolean> {
+  async function gelesen(text: string, quelle: "kamera" | "foto"): Promise<boolean> {
     const q = qrLesen(text);
     if (!q) {
       scanFehler = "Das ist kein Kontakt-QR-Code von Sicherer Chat.";
@@ -68,6 +68,7 @@
       hinzugefuegt = await konto.beziehungen.aufbauen(q.name, "qr", {
         geheimnis: q.geheimnis,
         fingerabdruck: q.fingerabdruck,
+        ausFoto: quelle === "foto",
       });
       konto.ereignisse.dispatchEvent(new Event("kontakte"));
     } catch (f) {
@@ -115,8 +116,13 @@
     <p>Scanne den Code auf dem Gerät deines Kontakts.</p>
     <QrScanner kamera={konto.p.kamera} {gelesen} bind:fehler={scanFehler} />
     {#if scanStatus}<p class="info" role="status">{scanStatus}</p>{/if}
-    {#if hinzugefuegt}
+    {#if hinzugefuegt?.zustand === "verifiziert"}
       <p class="info gut" role="status">{hinzugefuegt.name} ist jetzt ein verifizierter Kontakt.</p>
+    {:else if hinzugefuegt}
+      <p class="info" role="status">
+        {hinzugefuegt.name} ist jetzt ein Kontakt, aber nicht verifiziert: Ein Foto oder Screenshot des QR-Codes beweist
+        nicht, dass ihr euch gegenübersteht. Vergleicht die Sicherheitsnummer, um zu verifizieren.
+      </p>
     {/if}
   </div>
 </section>

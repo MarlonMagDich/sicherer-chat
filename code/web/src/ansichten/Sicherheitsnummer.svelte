@@ -5,7 +5,14 @@
   import type { Sicherheitsnummer } from "../kern";
   import { ausB64 } from "../lib/bytes";
   import type { Konto } from "../lib/konto";
-  import { sicherheitsQrKodieren, sicherheitsQrLesen, verifizieren, type Kontakt } from "../lib/kontakte";
+  import { fingerabdruck } from "../lib/rahmen";
+  import {
+    sicherheitsQrKodieren,
+    sicherheitsQrLesen,
+    sicherheitsQrPruefen,
+    verifizieren,
+    type Kontakt,
+  } from "../lib/kontakte";
   import QrCode from "../teile/QrCode.svelte";
   import QrScanner from "../teile/QrScanner.svelte";
 
@@ -22,12 +29,17 @@
   let meldung = $state("");
   const gesperrt = $derived(kontakt.zustand === "schluessel_geaendert");
 
+  /** Identity fingerprints of both sides (shown in / checked against the QR, PC-03). */
+  let eigenerFp: Uint8Array | undefined = $state();
+  let kontaktFp: Uint8Array = new Uint8Array();
+
   let berechnung: Promise<void> = Promise.resolve();
   onMount(() => {
-    berechnung = konto.k.rufen("sicherheitsnummer", ausB64(kontakt.identitaet)).then(
-      (n) => void (nummer = n),
-      () => void (fehler = "Die Sicherheitsnummer konnte nicht berechnet werden."),
-    );
+    berechnung = (async () => {
+      kontaktFp = await fingerabdruck(ausB64(kontakt.identitaet));
+      eigenerFp = await fingerabdruck(await konto.k.rufen("identitaet"));
+      nummer = await konto.k.rufen("sicherheitsnummer", ausB64(kontakt.identitaet));
+    })().catch(() => void (fehler = "Die Sicherheitsnummer konnte nicht berechnet werden."));
   });
 
   async function markieren() {
@@ -41,16 +53,27 @@
     }
   }
 
-  async function gelesen(text: string): Promise<boolean> {
+  async function gelesen(text: string, quelle: "kamera" | "foto"): Promise<boolean> {
     const qr = sicherheitsQrLesen(text);
     if (!qr) {
       scanFehler = "Das ist kein Sicherheitsnummer-QR-Code von Sicherer Chat.";
       return false;
     }
+    // PC-03: a photo or screenshot can come from anywhere; only a live scan verifies.
+    if (quelle === "foto") {
+      scanFehler =
+        "Ein Foto oder Screenshot reicht zum Verifizieren nicht. Scanne den QR-Code mit der Kamera oder vergleicht die Ziffern.";
+      return true;
+    }
     // A scan can arrive before the own number is computed.
     await berechnung;
-    if (!nummer) return true;
-    if (qr.length !== nummer.qr.length || qr.some((b, i) => b !== nummer?.qr[i])) {
+    if (!nummer || !eigenerFp) return true;
+    const ergebnis = sicherheitsQrPruefen(qr, nummer.qr, eigenerFp, kontaktFp);
+    if (ergebnis === "eigener") {
+      scanFehler = "Das ist dein eigener QR-Code. Scanne den QR-Code auf dem Gerät deines Kontakts.";
+      return false;
+    }
+    if (ergebnis === "falsch") {
       scanFehler = "Die Sicherheitsnummern stimmen nicht überein. Prüft, ob ihr den richtigen Kontakt vor euch habt.";
       return true;
     }
@@ -76,12 +99,12 @@
   {#if gesperrt}
     <p class="fehlertext">Die Schlüssel von {kontakt.name} haben sich geändert. Bestätige die Änderung, bevor du neu verifizierst.</p>
   {/if}
-  {#if nummer}
+  {#if nummer && eigenerFp}
     <div class="nummer" aria-label="Sicherheitsnummer">
       {#each nummer.bloecke as b, i (i)}<span>{b}</span>{/each}
     </div>
     <div class="qr-feld">
-      <QrCode text={sicherheitsQrKodieren(nummer.qr)} beschriftung="QR-Code der Sicherheitsnummer" />
+      <QrCode text={sicherheitsQrKodieren(nummer.qr, eigenerFp)} beschriftung="QR-Code der Sicherheitsnummer" />
     </div>
   {/if}
   {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}

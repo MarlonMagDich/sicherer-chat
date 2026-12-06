@@ -16,7 +16,7 @@ import { welcomeAnnehmen, type Gruppen } from "./gruppenliste";
 import type { Mitglied } from "../kern";
 import { ApiFehler, type Api, type FremdesGeraet } from "./api";
 import { ausB64, b64, zufall } from "./bytes";
-import { codeNormal, fingerabdruck, geraetVon, gleich, rahmenKodieren, rahmenLesen } from "./rahmen";
+import { codeNormal, fingerabdruck, geraetVon, gleich, qrGeheimnisLesen, qrGeheimnisSenden, rahmenKodieren, rahmenLesen } from "./rahmen";
 
 export * from "./rahmen";
 import type { KernZugriff } from "./konto";
@@ -124,12 +124,13 @@ export class Beziehungen {
 
   /**
    * Sets up the relationship with account `name`. `fingerabdruck`: expected identity
-   * fingerprint from an in-person QR (mismatch → abort, nothing sent).
+   * fingerprint from an in-person QR (mismatch → abort, nothing sent). `ausFoto`: the QR came
+   * from a photo or screenshot, not a live camera scan → „unverifiziert“ on both sides (PC-03).
    */
   async aufbauen(
     name: string,
     weg: Weg,
-    optionen: { geheimnis?: Uint8Array; fingerabdruck?: Uint8Array } = {},
+    optionen: { geheimnis?: Uint8Array; fingerabdruck?: Uint8Array; ausFoto?: boolean } = {},
   ): Promise<Kontakt> {
     const { api, k } = this.u;
     if (name === this.u.name) throw new BeziehungsFehler("Das bist du selbst.");
@@ -177,7 +178,7 @@ export class Beziehungen {
 
       const geheimnis =
         weg === "qr"
-          ? (optionen.geheimnis ?? new Uint8Array())
+          ? qrGeheimnisSenden(optionen.geheimnis ?? new Uint8Array(), optionen.ausFoto === true)
           : weg === "code"
             ? new TextEncoder().encode(codeNormal(new TextDecoder().decode(optionen.geheimnis)))
             : new Uint8Array();
@@ -198,7 +199,7 @@ export class Beziehungen {
       const kontakt = await this.u.kontakte.speichern({
         name,
         identitaet: b64(identitaet),
-        zustand: weg === "qr" ? "verifiziert" : "unverifiziert",
+        zustand: weg === "qr" && !optionen.ausFoto ? "verifiziert" : "unverifiziert",
         gruppe: b64(gruppe),
         postfach: { id: b64(p.id), token: b64(p.token), epoche: p.epoche },
         geraete: infos.map(geraetVon),
@@ -293,11 +294,14 @@ export class Beziehungen {
     if (l.anfragen.some((a) => a.name === erste.benutzername)) return verwerfen();
 
     let weg: Weg | undefined;
+    let ausFoto = false;
     if (offen.art === 1 && r.weg === "qr") {
-      const i = l.qr.findIndex((q) => gleich(ausB64(q.geheimnis), r.geheimnis));
+      const q = qrGeheimnisLesen(r.geheimnis);
+      const i = l.qr.findIndex((x) => gleich(ausB64(x.geheimnis), q.geheimnis));
       if (i >= 0) {
         l.qr.splice(i, 1);
         weg = "qr";
+        ausFoto = q.ausFoto;
       }
     } else if (offen.art === 1 && r.weg === "code") {
       const code = new TextDecoder().decode(r.geheimnis);
@@ -322,7 +326,7 @@ export class Beziehungen {
       return undefined;
     }
     await this.u.ablage.schreibenJson(LOKAL, l);
-    const kontakt = await this.kontaktAnlegen(gruppe, erste.benutzername, erste.identitaet, weg, fremde, postfach);
+    const kontakt = await this.kontaktAnlegen(gruppe, erste.benutzername, erste.identitaet, weg, fremde, postfach, ausFoto);
     await this.u.speichern();
     return kontakt;
   }
@@ -339,11 +343,12 @@ export class Beziehungen {
     weg: Weg,
     fremde: Mitglied[],
     postfach: Gruppenpostfach,
+    ausFoto = false,
   ): Promise<Kontakt> {
     return this.u.kontakte.speichern({
       name,
       identitaet: b64(identitaet),
-      zustand: weg === "qr" ? "verifiziert" : "unverifiziert",
+      zustand: weg === "qr" && !ausFoto ? "verifiziert" : "unverifiziert",
       gruppe: b64(gruppe),
       postfach,
       geraete: fremde.map(geraetVon),

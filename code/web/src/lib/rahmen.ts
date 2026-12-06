@@ -66,6 +66,24 @@ export function qrLesen(text: string): QrKontakt | undefined {
   }
 }
 
+/**
+ * QR secret as sent in the frame. From a photo or screenshot one marker byte `0x01` follows the
+ * 16-byte secret (PC-03): the QR owner then stores the contact as „unverifiziert“ too. Older
+ * clients find no matching secret and show the Welcome as a request („Anfragen“) instead.
+ */
+export function qrGeheimnisSenden(geheimnis: Uint8Array, ausFoto: boolean): Uint8Array {
+  if (!ausFoto) return geheimnis;
+  const g = new Uint8Array(geheimnis.length + 1);
+  g.set(geheimnis);
+  g[geheimnis.length] = 1;
+  return g;
+}
+
+export function qrGeheimnisLesen(g: Uint8Array): { geheimnis: Uint8Array; ausFoto: boolean } {
+  if (g.length === 17 && g[16] === 1) return { geheimnis: g.subarray(0, 16), ausFoto: true };
+  return { geheimnis: g, ausFoto: false };
+}
+
 /** Stored form of a contact device. */
 export function geraetVon(m: Mitglied): KontaktGeraet {
   return { id: b64(m.geraetId), schluessel: b64(m.geraetSchluessel) };

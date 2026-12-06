@@ -70,9 +70,11 @@ for (const [b, h, mobil] of [[390, 844, true], [1280, 800, false]]) {
       await bb.locator(text("Persönlich (QR)")).click();
       const eingabe = await bb.waitForSelector('input[data-test="qr-bild"]');
       await eingabe.uploadFile(bild);
-      await bb.waitForSelector(text(`${n.a} ist jetzt ein verifizierter Kontakt.`), { timeout: 30000 });
+      // PC-03: a QR from a photo adds the contact, but unverified on both sides.
+      await bb.waitForSelector(text(`${n.a} ist jetzt ein Kontakt, aber nicht verifiziert`), { timeout: 30000 });
       await pruefen(bb, `qr-gescannt${s}`, b);
-      await a.waitForSelector(text(`${n.b} ist jetzt ein verifizierter Kontakt.`), { timeout: 30000 });
+      await kontakte(a);
+      await a.waitForSelector(`.eintrag ::-p-text(${n.b})`, { timeout: 30000 });
     });
     await schritt(`name${s}`, async () => {
       await kontakte(c);
@@ -119,7 +121,7 @@ for (const [b, h, mobil] of [[390, 844, true], [1280, 800, false]]) {
       await pruefen(a, `sicherheitsnummer${s}`, b);
       await a.locator(text("Als verifiziert markieren")).click();
       await a.waitForSelector(text(`${n.c} ist jetzt verifiziert.`));
-      // carla verifies anna by scanning anna's safety-number QR.
+      // A photo of anna's safety-number QR does not verify (PC-03; headless has no camera).
       const svg = await a.waitForSelector('svg[aria-label="QR-Code der Sicherheitsnummer"]');
       const bild = `${ziel}/sn-anna${s}.png`;
       await svg.screenshot({ path: bild });
@@ -127,7 +129,7 @@ for (const [b, h, mobil] of [[390, 844, true], [1280, 800, false]]) {
       await c.locator(`.eintrag ::-p-text(${n.a})`).click();
       const eingabe = await c.waitForSelector('input[data-test="qr-bild"]');
       await eingabe.uploadFile(bild);
-      await c.waitForSelector(text(`${n.a} ist jetzt verifiziert.`), { timeout: 30000 });
+      await c.waitForSelector(text("Ein Foto oder Screenshot reicht zum Verifizieren nicht."), { timeout: 30000 });
     });
     await schritt(`loeschen${s}`, async () => {
       await kontakte(bb);

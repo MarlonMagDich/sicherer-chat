@@ -187,18 +187,51 @@ export function identitaetBytes(k: Kontakt): Uint8Array {
 
 const SICHERHEITS_PRAEFIX = "sicherer-chat:sicherheitsnummer:";
 
-/** QR text of a safety number (the kern's 65-byte QR payload). */
-export function sicherheitsQrKodieren(qr: Uint8Array): string {
-  return SICHERHEITS_PRAEFIX + b64(qr);
+/**
+ * Scanned safety-number QR: the kern's 65-byte payload (the same on both sides) and the
+ * 16-byte identity fingerprint of the account that shows it (absent in QRs of older versions).
+ */
+export interface SicherheitsQr {
+  qr: Uint8Array;
+  von?: Uint8Array;
 }
 
-/** Payload bytes of a scanned safety-number QR; undefined for any other QR. */
-export function sicherheitsQrLesen(text: string): Uint8Array | undefined {
+/**
+ * QR text of a safety number: payload plus the shower's fingerprint, so a screenshot of the own
+ * QR is recognised and does not verify (PC-03).
+ */
+export function sicherheitsQrKodieren(qr: Uint8Array, von: Uint8Array): string {
+  return `${SICHERHEITS_PRAEFIX}${b64(qr)}:${b64(von)}`;
+}
+
+/** Parses a scanned safety-number QR; undefined for any other QR. */
+export function sicherheitsQrLesen(text: string): SicherheitsQr | undefined {
   if (!text.startsWith(SICHERHEITS_PRAEFIX)) return undefined;
+  const teile = text.slice(SICHERHEITS_PRAEFIX.length).split(":");
+  if (teile.length > 2) return undefined;
   try {
-    const qr = ausB64(text.slice(SICHERHEITS_PRAEFIX.length));
-    return qr.length === 65 && qr[0] === 1 ? qr : undefined;
+    const qr = ausB64(teile[0] ?? "");
+    if (qr.length !== 65 || qr[0] !== 1) return undefined;
+    if (teile.length === 1) return { qr };
+    const von = ausB64(teile[1] ?? "");
+    return von.length === 16 ? { qr, von } : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Compares a scanned QR with the own safety number: „eigener“ when it is the own QR (screenshot
+ * or mirror), „falsch“ on any mismatch or when it comes from another account than the contact.
+ */
+export function sicherheitsQrPruefen(
+  s: SicherheitsQr,
+  nummer: Uint8Array,
+  eigen: Uint8Array,
+  kontakt: Uint8Array,
+): "passt" | "eigener" | "falsch" {
+  const gleich = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+  if (s.von && gleich(s.von, eigen)) return "eigener";
+  if (!gleich(s.qr, nummer)) return "falsch";
+  return !s.von || gleich(s.von, kontakt) ? "passt" : "falsch";
 }
