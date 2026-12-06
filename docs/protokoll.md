@@ -78,6 +78,14 @@ Note: the MLS group id is visible in PrivateMessage headers; it is random and no
 - Service worker (`web/src/sw/versionen.ts`): first install pins the server's signed version (trust on first use); afterwards pinned files come only from cache `sc-v<version>` (navigations → cached `/index.html`, `/api/` and unlisted files → network). An update is staged only if the signature verifies, the version is higher than the pinned and the staged one, and every file hash matches; it is activated only on the page's `aktivieren` (user confirmed). Cached responses get fixed headers incl. the server's CSP.
 - Residual risk (browser limit): `/sw.js` itself is updated by the browser from the server (at most every 24 h, bypassing the worker); a malicious server can replace the worker. The new worker is detected only by comparing published hashes; native apps (store signing) close this gap.
 
+## Server limits clients must respect (BA-13 T08)
+- WebSocket `/api/ws`: send `anmelden` within 10 s, frames before it ≤ 4 KiB (else the socket closes); the server pings every 30 s and closes a socket silent for 75 s (browsers answer pings automatically); ≤ 64 sockets per IPv4 address / IPv6 /64 (HTTP 429 before the upgrade), ≤ 16 logged-in sockets per device (`anmelden` → `zu_viele_anfragen`). Clients reconnect and log in again.
+- Sessions: ≤ 5 per device; a new login ends the oldest one (`nicht_angemeldet` on it → log in again).
+- Deposits: `anfrage` items ≤ 516 KiB (contact-request envelope, 256 KiB bucket + headroom), group application items ≤ 260 KiB, other items ≤ 2 MiB; per account and UTC day ≤ 256 MiB of deposits and ≤ 1 GiB of blobs (`zu_viele_anfragen`); while the server's disk is low, deposits and uploads fail with `speicher_voll` (409).
+- Rate limits are per device or account, never per session: key-package lookups 60/h per account and 30/h per looked-up name; contact requests 100/h per sender account and 100/h per target account; 600 deposits/h per device inbox; `gruppe_anlegen` 100/h per account; ≤ 2 open linking channels per account.
+- Group mailboxes without items and without any deposit or fetch for 60 days are deleted (`nicht_gefunden` afterwards).
+- Invite and contact codes: 32 Crockford characters (8 groups of four, 128 random bits); 24-character codes issued before stay valid until expiry. Clients treat codes as opaque text.
+
 ## Open for later sections
 - Switch to stable OpenMLS 0.10.x before BA-13 (D-20); check 0x004E = `XWingKemDraft6` against draft-ietf-hpke-pq.
 - Chunking of attachments above 64 KiB (frames are padded to 256 KiB multiples today, sent as one message).
