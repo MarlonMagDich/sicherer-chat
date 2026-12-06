@@ -9,10 +9,10 @@ export default defineConfig({
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     rollupOptions: {
-      // The service worker needs a stable URL (/sw.js, served with no-cache); all else is hashed.
-      input: { index: "index.html", sw: "src/sw.ts" },
+      // The service worker (/sw.js, stable URL) is built separately: vite.sw.config.ts.
+      input: { index: "index.html" },
       output: {
-        entryFileNames: (c) => (c.name === "sw" ? "sw.js" : "assets/[name].[hash].js"),
+        entryFileNames: "assets/[name].[hash].js",
         chunkFileNames: "assets/[name].[hash].js",
         assetFileNames: "assets/[name].[hash][extname]",
       },

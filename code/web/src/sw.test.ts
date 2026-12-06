@@ -8,6 +8,7 @@ describe("Service Worker Push", () => {
     vi.stubGlobal("self", {
       addEventListener: (typ: string, f: (e: unknown) => void) => (handler[typ] = f),
       registration: { showNotification },
+      location: { origin: "https://chat.example" },
       skipWaiting: () => Promise.resolve(),
       clients: { claim: () => Promise.resolve() },
     });

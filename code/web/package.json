@@ -7,7 +7,7 @@
   "scripts": {
     "kern": "wasm-pack build ../crates/kern --release --target web --out-dir ../../web/src/kern/pkg --no-pack",
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.sw.config.ts",
     "test": "vitest run",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
   },

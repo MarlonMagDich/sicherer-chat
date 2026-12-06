@@ -1,14 +1,79 @@
 /// <reference lib="webworker" />
-// Placeholder service worker (BA-02 T09). Version pinning and signed updates follow in BA-10;
-// until then no fetch handler and no cache, so the browser always loads the current build.
+// Service worker (BA-10, R-14): serves only the pinned, signature-checked version from the
+// cache (logic in sw/versionen.ts); updates are staged after verification and activated only
+// when the page asks (user confirmed). Built separately as a classic script (vite.sw.config.ts).
+// Not registered in native builds (apps rely on store signing, lib/aktualisierung.ts).
+import init, { releasePruefen } from "./kern/pkg/kern.js";
+import wasmUrl from "./kern/pkg/kern_bg.wasm?url";
+import { RELEASE_SCHLUESSEL } from "./release-schluessel";
+import { Versionen } from "./sw/versionen";
+
 declare const self: ServiceWorkerGlobalScope;
 
-self.addEventListener("install", () => {
-  void self.skipWaiting();
+const schluessel = Uint8Array.from(atob(RELEASE_SCHLUESSEL), (z) => z.charCodeAt(0));
+let kernBereit: Promise<unknown> | undefined;
+
+/** Crypto core for the signature check; the wasm comes from the pinned cache when present. */
+function kernLaden(): Promise<unknown> {
+  kernBereit ??= (async () => {
+    const gepinnt = await caches.match(wasmUrl);
+    const roh = await (gepinnt ?? (await fetch(wasmUrl))).arrayBuffer();
+    return init({ module_or_path: roh });
+  })().catch((e: unknown) => {
+    kernBereit = undefined;
+    throw e;
+  });
+  return kernBereit;
+}
+
+const versionen = new Versionen({
+  herkunft: self.location.origin,
+  caches: self.caches,
+  fetch: (e, o) => fetch(e, o),
+  signaturPruefen: async (manifest, signatur) => {
+    await kernLaden();
+    return releasePruefen(schluessel, manifest, signatur);
+  },
+});
+
+type Auftrag = { art: "pruefen" | "aktivieren" | "status" };
+
+self.addEventListener("install", (ereignis) => {
+  // First install pins the server's signed version (trust on first use); a failed check leaves
+  // the app unpinned (network) and the page shows the warning. A replaced sw.js keeps the pin.
+  ereignis.waitUntil(
+    (async () => {
+      if (!(await versionen.aktiv())) await versionen.pruefen(true).catch(() => undefined);
+      await self.skipWaiting();
+    })(),
+  );
 });
 
 self.addEventListener("activate", (ereignis) => {
   ereignis.waitUntil(self.clients.claim());
+});
+
+self.addEventListener("fetch", (ereignis) => {
+  const url = new URL(ereignis.request.url);
+  if (ereignis.request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
+  ereignis.respondWith(
+    versionen.antwort(ereignis.request).then((a) => a ?? fetch(ereignis.request)),
+  );
+});
+
+self.addEventListener("message", (ereignis) => {
+  const port = ereignis.ports[0];
+  const auftrag = ereignis.data as Auftrag;
+  if (!port) return;
+  const arbeit = (async () => {
+    if (auftrag.art === "pruefen") return versionen.pruefen();
+    if (auftrag.art === "aktivieren") return { aktiviert: await versionen.aktivieren() };
+    const z = await versionen.zustand();
+    const aktiv = await versionen.aktiv();
+    return { aktiv: aktiv?.version, notizen: aktiv?.notizen, bereit: z.bereit?.version };
+  })().catch((e: unknown) => ({ stand: "fehler", meldung: String(e) }));
+  ereignis.waitUntil(arbeit.then((a) => port.postMessage(a)));
 });
 
 // Push (BA-09, D-22): the push carries no payload; whatever arrives, only the generic text is
