@@ -159,8 +159,8 @@ pub struct Innen {
     pub konfig: Konfig,
     db: Mutex<Connection>,
     pub uhr: Arc<dyn Uhr>,
-    /// Open login/registration challenges: challenge → expiry (unix seconds). Memory only.
-    pub herausforderungen: Mutex<HashMap<[u8; 32], u64>>,
+    /// Login/registration challenges: HMAC key and replay cache (PB-04). Memory only.
+    pub herausforderungen: herausforderung::Herausforderungen,
     /// Device linking packages: channel → (expiry, sealed package). Memory only.
     pub kopplungen: Mutex<HashMap<[u8; 16], Kopplungspaket>>,
     /// Device tickets: SHA-256(ticket) → (account, expiry). Memory only.
@@ -191,7 +191,7 @@ impl Zustand {
             konfig,
             db: Mutex::new(conn),
             uhr,
-            herausforderungen: Mutex::default(),
+            herausforderungen: herausforderung::Herausforderungen::default(),
             kopplungen: Mutex::default(),
             geraete_tickets: Mutex::default(),
             begrenzer: begrenzung::Begrenzer::default(),

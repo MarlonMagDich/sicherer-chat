@@ -247,3 +247,46 @@ fn ipv6_pro_64_und_begrenzte_tabelle() {
     b.zaehlen("voll1".into(), (5, 3600), 120).unwrap();
     assert_eq!(b.anzahl(), 100);
 }
+
+/// PB-04: challenges are stateless; issuing any number stores nothing, each verifies once.
+#[tokio::test]
+async fn herausforderungen_ohne_speicher() {
+    use server::herausforderung::{HERAUSFORDERUNG_SEKUNDEN, Herausforderungen};
+    let h = Herausforderungen::mit_kapazitaet(3);
+    // Far more than the old global store (10 000) – nothing is kept until consumption.
+    let werte: Vec<[u8; 32]> = (0..20_000).map(|_| h.ausstellen(START)).collect();
+    assert!(h.verbrauchen(&werte[19_999], START + 10));
+    assert!(!h.verbrauchen(&werte[19_999], START + 10), "single use");
+    let mut falsch = werte[0];
+    falsch[20] ^= 1;
+    assert!(!h.verbrauchen(&falsch, START), "forged tag");
+    let mut verlaengert = werte[0];
+    verlaengert[15] ^= 0x80;
+    assert!(
+        !h.verbrauchen(&verlaengert, START),
+        "expiry is authenticated"
+    );
+    assert!(
+        !h.verbrauchen(&werte[1], START + HERAUSFORDERUNG_SEKUNDEN),
+        "expired"
+    );
+    // Another server instance (restart) does not accept them.
+    assert!(!Herausforderungen::default().verbrauchen(&werte[2], START));
+    // Replay cache full: fails closed until entries expire.
+    assert!(h.verbrauchen(&werte[3], START));
+    assert!(h.verbrauchen(&werte[4], START));
+    assert!(!h.verbrauchen(&werte[5], START));
+    let spaeter = h.ausstellen(START + HERAUSFORDERUNG_SEKUNDEN);
+    assert!(h.verbrauchen(&spaeter, START + HERAUSFORDERUNG_SEKUNDEN));
+
+    // Over HTTP: issued challenges verify with the server's state.
+    let u = umgebung();
+    let a = Request::post("/api/herausforderung")
+        .body(Body::empty())
+        .unwrap();
+    let r = u.app.clone().oneshot(a).await.unwrap();
+    let b = r.into_body().collect().await.unwrap().to_bytes();
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    let wert: [u8; 32] = server::aus_b64_fest(v["herausforderung"].as_str().unwrap()).unwrap();
+    assert!(u.z.herausforderungen.verbrauchen(&wert, u.z.jetzt()));
+}

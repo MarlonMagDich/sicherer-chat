@@ -68,10 +68,7 @@ pub async fn aufraeumen(z: &Zustand) -> Result<Bericht, Fehler> {
     }
     b.dateien += verwaiste_dateien(z).await?;
     z.begrenzer.aufraeumen(jetzt);
-    z.herausforderungen
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|_, ablauf| *ablauf > jetzt);
+    z.herausforderungen.aufraeumen(jetzt);
     Ok(b)
 }
 
