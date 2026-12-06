@@ -60,6 +60,7 @@
   });
 </script>
 
+<div class="rahmen">
 {#if pruefung?.stand === "bereit" && !spaeter}
   <section class="aktualisierung karte" aria-live="polite" aria-labelledby="aktualisierung-titel">
     <h2 id="aktualisierung-titel">Neue Version {pruefung.version} verfügbar – Signatur geprüft</h2>
@@ -86,17 +87,26 @@
     <p>Die Signatur dieser App-Version konnte nicht geprüft werden. Lade die Seite neu; bleibt der Hinweis, nutze die App vorerst nicht.</p>
   </section>
 {/if}
+</div>
 
 <style>
-  .aktualisierung {
-    width: calc(100% - 2rem); max-width: var(--breite); margin: 1rem auto 0;
+  /* Same column as the page content (App.svelte .inhalt/.start). */
+  .rahmen {
+    width: 100%; max-width: var(--breite); margin: 0 auto;
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
   }
-  h2 { margin: 0; font-size: 1.05rem; color: var(--text); }
+  .rahmen:empty { display: none; }
+  .aktualisierung { margin-top: 1rem; }
+  h2 {
+    margin: 0; font-size: 1.1rem; font-weight: 700; letter-spacing: -.01em;
+    text-transform: none; color: var(--text);
+  }
   .notizen { margin: .5rem 0 0; padding-left: 1.2rem; color: var(--leise); }
   .aktionen { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
   .warnung { border-color: var(--gefahr); }
   .warnung h2 { color: var(--gefahr); }
   @media (min-width: 64rem) {
-    .aktualisierung { max-width: var(--breite-weit); }
+    .rahmen { max-width: var(--breite-weit); }
   }
 </style>

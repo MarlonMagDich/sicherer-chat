@@ -71,6 +71,13 @@ Test vectors: `crates/kern/tests/sicherheitsnummer.rs` (reproduced independently
 
 Note: the MLS group id is visible in PrivateMessage headers; it is random and not linked to accounts, but stable for the group's lifetime (mailbox ids rotate per epoch).
 
+## Web-code integrity (BA-10)
+- Release key (access entry `release-signatur`): secret = Ed25519 seed ‖ ML-DSA-65 seed (64 bytes); public = Ed25519 (32) ‖ ML-DSA-65 (1952), compiled into `web/src/release-schluessel.ts`.
+- `/manifest.sig.json` = `{"manifest": "<JSON text>", "signatur": "<base64>"}`; signature = Ed25519 (64) ‖ ML-DSA-65 (3309), both over `"sicherer-chat/release/v1" ‖ manifest text` (ML-DSA context = the same label); valid only if both verify.
+- Manifest: `{format: 1, app: "sicherer-chat", version, notizen: [..], dateien: {"/path": sha256hex}}` over every dist file except `/manifest.sig.json` and `/versionen.json`. Published hash of a version = SHA-256 of the manifest text (`/versionen.json`, GitHub release `v<version>`).
+- Service worker (`web/src/sw/versionen.ts`): first install pins the server's signed version (trust on first use); afterwards pinned files come only from cache `sc-v<version>` (navigations → cached `/index.html`, `/api/` and unlisted files → network). An update is staged only if the signature verifies, the version is higher than the pinned and the staged one, and every file hash matches; it is activated only on the page's `aktivieren` (user confirmed). Cached responses get fixed headers incl. the server's CSP.
+- Residual risk (browser limit): `/sw.js` itself is updated by the browser from the server (at most every 24 h, bypassing the worker); a malicious server can replace the worker. The new worker is detected only by comparing published hashes; native apps (store signing) close this gap.
+
 ## Open for later sections
 - Switch to stable OpenMLS 0.10.x before BA-13 (D-20); check 0x004E = `XWingKemDraft6` against draft-ietf-hpke-pq.
 - Chunking of attachments above 64 KiB (frames are padded to 256 KiB multiples today, sent as one message).

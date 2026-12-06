@@ -116,9 +116,11 @@ const befehle = {
 /** Manifest of web/dist: version, change notes, every file (except the signature/version files)
  *  with its SHA-256. Keys are sorted, so the same dist always yields the same manifest. */
 function manifestErstellen() {
-  const version = JSON.parse(readFileSync(join(WEB, "package.json"), "utf8")).version;
+  // RELEASE_VERSION / RELEASE_NOTIZEN (JSON array): overrides for the browser test only.
+  const version =
+    process.env.RELEASE_VERSION ?? JSON.parse(readFileSync(join(WEB, "package.json"), "utf8")).version;
   const hinweise = JSON.parse(readFileSync(join(WEB, "versionshinweise.json"), "utf8"));
-  const notizen = hinweise[version];
+  const notizen = process.env.RELEASE_NOTIZEN ? JSON.parse(process.env.RELEASE_NOTIZEN) : hinweise[version];
   if (!Array.isArray(notizen) || notizen.length === 0) {
     throw new Error(`no change notes for ${version} in web/versionshinweise.json`);
   }
