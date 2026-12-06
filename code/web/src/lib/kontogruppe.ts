@@ -426,7 +426,7 @@ export class Kontogruppe extends Gruppenverwaltung {
       const g = ausB64(gruppe);
       for (let versuch = 0; versuch < WIEDERHOLUNGEN; versuch++) {
         await this.abholenJetzt(gruppe);
-        if (c.beendet) return true;
+        if (c.beendet || c.gestoert) return true;
         if (c.offenerCommit) {
           if ((await this.commitJetzt(c)) === "offen") throw new ApiFehler("netzwerk", 0);
           continue;

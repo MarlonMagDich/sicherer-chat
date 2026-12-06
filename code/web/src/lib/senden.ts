@@ -145,7 +145,7 @@ export class Senden extends Empfang {
   protected async ausgangJetzt(gruppe: string): Promise<void> {
     const c = await this.chat(gruppe);
     await this.welcomesSenden(c);
-    if (c.beendet || (!c.nachrichten.some((n) => n.zustand === "wird_gesendet") && !c.steuerAusgang?.length)) {
+    if (c.beendet || c.gestoert || (!c.nachrichten.some((n) => n.zustand === "wird_gesendet") && !c.steuerAusgang?.length)) {
       return;
     }
     // Process everything pending first, so we encrypt in the newest epoch; a commit with an
@@ -154,6 +154,7 @@ export class Senden extends Empfang {
       throw new ApiFehler("netzwerk", 0);
     }
     await this.abholenJetzt(gruppe);
+    if (c.gestoert) return;
     while (c.steuerAusgang?.length) {
       const k = await this.teilnahme(gruppe);
       if (k.pausiert) return;
@@ -222,12 +223,12 @@ export class Senden extends Empfang {
 
   protected async pflegenJetzt(gruppe: string): Promise<"bestaetigt" | "verloren" | "offen" | "nicht_faellig"> {
     const c = await this.chat(gruppe);
-    if (c.beendet) return "nicht_faellig";
+    if (c.beendet || c.gestoert) return "nicht_faellig";
     const k0 = await this.teilnahme(gruppe);
     if (k0.pausiert) return "nicht_faellig";
     // Catch up first: commits of others, or our own pending commit coming back.
     await this.abholenJetzt(gruppe);
-    if (c.beendet) return "nicht_faellig";
+    if (c.beendet || c.gestoert) return "nicht_faellig";
     if (!c.offenerCommit && !updateFaellig(c.update ?? updateErfolgt(0), this.jetzt())) return "nicht_faellig";
     return this.commitJetzt(c, async () => ({ ausgang: await this.u.k.rufen("aktualisieren", ausB64(gruppe)) }));
   }
@@ -244,6 +245,7 @@ export class Senden extends Empfang {
     const { k: kern } = this.u;
     const gruppe = c.gruppe;
     const g = ausB64(gruppe);
+    if (c.gestoert) throw new Error("Dieser Chat ist gestört.");
     if (!c.offenerCommit) {
       if (!erzeugen) return "nicht_faellig";
       const { ausgang: a, umschlaege } = await erzeugen();

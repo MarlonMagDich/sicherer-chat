@@ -132,7 +132,11 @@ export class Empfang {
     const relais = await this.u.relais();
     for (;;) {
       const k = await this.teilnahme(gruppe);
-      let a: { eintraege: { seq: number; daten: string; commit?: boolean }[]; mehr: boolean; zugestellt_bis?: number };
+      let a: {
+        eintraege: { seq: number; daten: string; commit?: boolean; epoche?: number | null }[];
+        mehr: boolean;
+        zugestellt_bis?: number;
+      };
       try {
         a = (await relais.anfrage("abholen", { ...ziel(k), leser: c.leser })) as typeof a;
         this.abonniert.add(gruppe);
@@ -153,7 +157,7 @@ export class Empfang {
           geaendert = true;
           continue;
         }
-        if (await this.verarbeiten(c, ausB64(e.daten), e.commit === true)) geaendert = true;
+        if (await this.verarbeiten(c, ausB64(e.daten), e.commit === true, e.epoche ?? undefined)) geaendert = true;
       }
       if (typeof a.zugestellt_bis === "number") {
         for (const n of c.nachrichten) {
@@ -177,15 +181,22 @@ export class Empfang {
     }
   }
 
-  /** One group item; true if the chat changed. Undecryptable or foreign items are dropped. */
-  protected async verarbeiten(c: Chat, daten: Uint8Array, istCommit: boolean): Promise<boolean> {
+  /**
+   * One group item; true if the chat changed. Undecryptable or foreign items are dropped – except
+   * a commit the server ordered for an epoch we have not passed yet: the server took its token, so
+   * the chat is marked as disturbed (PB-01; the server cannot check MLS content).
+   */
+  protected async verarbeiten(c: Chat, daten: Uint8Array, istCommit: boolean, epoche?: number): Promise<boolean> {
     const { k: kern } = this.u;
     const g = ausB64(c.gruppe);
     let r;
     try {
       r = await kern.rufen("empfangen", g, daten, istCommit);
     } catch {
-      return false;
+      // A commit of an epoch already passed is a re-delivery (lost ack), not an attack.
+      if (!istCommit || c.gestoert || (epoche !== undefined && (await kern.rufen("epoche", g)) > epoche)) return false;
+      c.gestoert = true;
+      return true;
     }
     if (r.art === "vorschlag") {
       // Group leave: committed by another member after the fetch (gruppen.ts).

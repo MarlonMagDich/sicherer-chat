@@ -74,7 +74,9 @@
               </span>
               <span class="fusszeile">
                 <span class="vorschau" class:ungelesen={z.ungelesen > 0}>{vorschau(z)}</span>
-                {#if z.pausiert}
+                {#if z.gestoert && !z.beendet}
+                  <span class="marke schluessel_geaendert">Gestört</span>
+                {:else if z.pausiert}
                   <span class="marke schluessel_geaendert">Pausiert</span>
                 {:else if z.ungelesen > 0}
                   <span class="zaehler" aria-label="{z.ungelesen} ungelesen">{z.ungelesen > 99 ? "99+" : z.ungelesen}</span>

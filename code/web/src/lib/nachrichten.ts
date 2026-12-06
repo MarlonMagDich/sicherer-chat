@@ -89,6 +89,7 @@ export class Nachrichten extends Kontogruppe {
       ungelesen: c.nachrichten.filter((n) => !n.eigen && n.angesehen === undefined).length,
       aktivitaet: Math.max(c.aktivitaet, angelegt),
       beendet: c.beendet === true,
+      gestoert: c.gestoert === true,
     });
     for (const k of await this.u.kontakte.alle()) {
       const c = await this.chat(k.gruppe);

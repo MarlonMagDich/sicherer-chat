@@ -187,6 +187,7 @@ export class Gruppenverwaltung extends Senden {
       for (let versuch = 0; versuch < WIEDERHOLUNGEN; versuch++) {
         await this.abholenJetzt(gruppe);
         if (c.beendet) throw new GruppenFehler("Du bist nicht mehr Mitglied dieser Gruppe.");
+        if (c.gestoert) throw new GruppenFehler("Diese Gruppe ist gestört. Lege eine neue Gruppe an.");
         if (c.offenerCommit) {
           if ((await this.commitJetzt(c)) === "offen") throw new ApiFehler("netzwerk", 0);
           continue;
@@ -316,7 +317,7 @@ export class Gruppenverwaltung extends Senden {
     const e = await this.u.gruppen.zuGruppe(gruppe);
     if (!e) return;
     const c = await this.chat(gruppe);
-    if (c.beendet) return;
+    if (c.beendet || c.gestoert) return;
     this.festschreibend.add(gruppe);
     try {
       if (e.verlassen) {

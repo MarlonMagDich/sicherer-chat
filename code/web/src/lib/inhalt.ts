@@ -55,6 +55,11 @@ export interface Chat {
   vorschlaege?: boolean;
   /** Welcome envelopes of acked own commits not yet delivered. */
   welcomeAusgang?: { postfach: string; daten: string }[];
+  /**
+   * A commit the server ordered (and whose `neuer_token` it took) could not be processed: the
+   * members cannot follow the server any more, nothing is sent in this chat (PB-01).
+   */
+  gestoert?: boolean;
 }
 
 /** One row of the chat list: a contact (1:1) or a group. */
@@ -69,6 +74,8 @@ export interface Chatzeile {
   /** Key change not yet acknowledged (R-04). */
   pausiert: boolean;
   beendet: boolean;
+  /** See `Chat.gestoert`. */
+  gestoert: boolean;
 }
 
 /** Plaintext inside the MLS application message (UTF-8 JSON, padded by the kern). */

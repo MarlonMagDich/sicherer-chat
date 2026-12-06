@@ -47,7 +47,7 @@
     ro.observe(v);
     return () => ro.disconnect();
   });
-  const pausiert = $derived(kontakt?.zustand === "schluessel_geaendert" || !!eintrag?.verlassen);
+  const pausiert = $derived(kontakt?.zustand === "schluessel_geaendert" || !!eintrag?.verlassen || !!chat?.gestoert);
   /** Sender line of a group message: name, „Gruppenmitglied“ if not a contact. */
   function absenderMarke(name: string): string {
     const m = eintrag?.mitglieder.find((x) => x.name === name);
@@ -242,7 +242,7 @@
     </form>
   {/if}
 
-  {#if pausiert && kontakt}
+  {#if kontakt?.zustand === "schluessel_geaendert"}
     <div class="karte warnbanner" role="alert">
       <h3>Schlüssel geändert</h3>
       <p>Die Schlüssel von {kontakt.name} haben sich geändert. Der Chat ist pausiert, bis du die Änderung bestätigst. Vergleiche danach am besten die Sicherheitsnummer erneut.</p>
@@ -250,6 +250,17 @@
         <button class="knopf" type="button" onclick={bestaetigen}>Bestätigen</button>
       </div>
       {#if bestaetigenFehler}<p class="fehlertext">{bestaetigenFehler}</p>{/if}
+    </div>
+  {/if}
+
+  {#if chat?.gestoert && !chat.beendet}
+    <div class="karte warnbanner" role="alert">
+      <h3>{eintrag ? "Gruppe gestört" : "Chat gestört"}</h3>
+      <p>
+        {eintrag
+          ? "Diese Gruppe ist gestört: Ein Mitglied hat einen ungültigen Schlüsselwechsel gesendet. Lege eine neue Gruppe ohne dieses Mitglied an."
+          : "Dieser Chat ist gestört: Ein Gerät in diesem Chat hat einen ungültigen Schlüsselwechsel gesendet. Lösche den Kontakt und füge ihn neu hinzu, wenn du ihm weiter vertraust."}
+      </p>
     </div>
   {/if}
 
@@ -281,7 +292,7 @@
         id="nachricht-feld"
         rows="1"
         maxlength={MAX_TEXT}
-        placeholder={eintrag?.verlassen ? "Du verlässt die Gruppe" : pausiert ? "Chat pausiert" : "Nachricht schreiben"}
+        placeholder={chat?.gestoert ? "Chat gestört" : eintrag?.verlassen ? "Du verlässt die Gruppe" : pausiert ? "Chat pausiert" : "Nachricht schreiben"}
         disabled={pausiert}
         bind:value={entwurf}
         onkeydown={taste}
