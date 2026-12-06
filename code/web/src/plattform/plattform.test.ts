@@ -43,6 +43,7 @@ describe("platform selection", () => {
     expect(await p.speicher.schluessel("daten")).toEqual([]);
     expect(await p.speicher.schluessel("ablage")).toEqual([]);
     expect(p.push.verfuegbar()).toBe(false);
+    expect(p.push.erlaubnis()).toBe("verweigert");
     expect(p.kamera.verfuegbar()).toBe(false);
   });
 });

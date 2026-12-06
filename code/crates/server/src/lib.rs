@@ -79,6 +79,8 @@ pub struct Konfig {
     /// `CHAT_VAPID_PRIVAT` (access entry `vapid`, field `privat`) + `CHAT_VAPID_KONTAKT`
     /// (default `https://chat.marlonmagdich.de`); push is off without it (BA-09).
     pub vapid: Option<Arc<push::Vapid>>,
+    /// Tests only (no env var): accept `http://127.0.0.1` Web Push endpoints.
+    pub push_lokal: bool,
 }
 
 impl Default for Konfig {
@@ -92,6 +94,7 @@ impl Default for Konfig {
             vertrauter_proxy: None,
             einladungen_pro_konto: 5,
             vapid: None,
+            push_lokal: false,
         }
     }
 }
@@ -161,6 +164,8 @@ pub struct Innen {
     pub begrenzer: begrenzung::Begrenzer,
     /// „New item“ notifications for WebSocket subscribers (no content).
     pub neu: tokio::sync::broadcast::Sender<relais::Postfach>,
+    /// Push providers, online devices, wake-up throttle (BA-09).
+    pub push: push::Verteiler,
 }
 
 #[derive(Clone)]
@@ -175,7 +180,9 @@ impl std::ops::Deref for Zustand {
 
 impl Zustand {
     pub fn neu(konfig: Konfig, conn: Connection, uhr: Arc<dyn Uhr>) -> Self {
+        let push = push::Verteiler::neu(konfig.vapid.clone(), konfig.push_lokal);
         Self(Arc::new(Innen {
+            push,
             konfig,
             db: Mutex::new(conn),
             uhr,
@@ -266,6 +273,7 @@ pub fn app(zustand: Zustand, web: &Path) -> Router {
         .route("/api/gesundheit", get(gesundheit))
         .merge(konto::routen())
         .merge(kopplung::routen())
+        .merge(push::routen())
         .merge(geraete::routen())
         .merge(einladungen::routen())
         .merge(verzeichnis::routen())

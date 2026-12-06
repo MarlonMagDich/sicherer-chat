@@ -53,6 +53,8 @@ export interface Einstellungen {
   sperrMinuten: number;
   /** Self-destruct default for chats without their own rule (R-08, D-02). */
   selbstloeschen: Regel;
+  /** „Neue Nachricht“ push on this device (BA-09; per device, not synced). */
+  push?: boolean;
 }
 
 export const STANDARD_EINSTELLUNGEN: Einstellungen = { sperrMinuten: 15, selbstloeschen: STANDARD_REGEL };
@@ -272,6 +274,7 @@ export class Konto {
     this.nachrichten.starten();
     await this.geraetAnmelden();
     void this.schluesselAuffuellen().catch(() => 0);
+    void this.pushErneuern().catch(() => undefined);
     return true;
   }
 
@@ -323,6 +326,34 @@ export class Konto {
     this.tresor.sperren();
     this.api.vergessen();
     this.daten = undefined;
+  }
+
+  // ---- push (BA-09) ----
+
+  /** Turns „Neue Nachricht“ pushes on for this device (asks for permission). */
+  async pushEinschalten(): Promise<"an" | "verweigert" | "nicht_verfuegbar"> {
+    if (!this.p.push.verfuegbar()) return "nicht_verfuegbar";
+    const { vapid } = await this.api.pushInfo();
+    if (!vapid) return "nicht_verfuegbar";
+    const abo = await this.p.push.abonnieren(new Uint8Array(ausB64(vapid)));
+    if (!abo) return "verweigert";
+    await this.api.pushSetzen(abo);
+    await this.einstellungenSetzen({ push: true });
+    return "an";
+  }
+
+  async pushAusschalten(): Promise<void> {
+    await this.einstellungenSetzen({ push: false });
+    await this.api.pushLoeschen().catch(() => undefined);
+    await this.p.push.abbestellen().catch(() => undefined);
+  }
+
+  /** After unlock: re-sends the subscription (it may have rotated); never asks again. */
+  private async pushErneuern(): Promise<void> {
+    if (!this.daten?.einstellungen.push || this.p.push.erlaubnis() !== "erlaubt") return;
+    const { vapid } = await this.api.pushInfo();
+    const abo = vapid ? await this.p.push.abonnieren(new Uint8Array(ausB64(vapid))) : null;
+    if (abo) await this.api.pushSetzen(abo);
   }
 
   async einstellungenSetzen(e: Partial<Einstellungen>): Promise<void> {

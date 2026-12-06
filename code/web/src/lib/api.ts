@@ -2,6 +2,7 @@
 // base64url. The base URL is configurable so the Capacitor apps (BA-14/15) can talk to
 // https://chat.marlonmagdich.de while the web build uses its own origin.
 import type { Hybrid } from "../kern";
+import type { PushAbo } from "../plattform/typen";
 import { ausB64, b64 } from "./bytes";
 
 /** German texts for the server's stable error codes (`{"fehler": code}`). */
@@ -355,6 +356,22 @@ export class Api {
   /** Removes another device of the own account (sessions, key packages, inbox). */
   async geraetEntfernen(id: number): Promise<void> {
     await this.mitSitzung("DELETE", `/api/geraete/${id}`);
+  }
+
+  /** Push (BA-09): the server's VAPID key (null = push off on the server). */
+  async pushInfo(): Promise<{ vapid: string | null }> {
+    const v = (await this.roh("GET", "/api/push")) as { vapid?: unknown };
+    return { vapid: typeof v.vapid === "string" ? v.vapid : null };
+  }
+
+  /** Stores this device's push subscription (one per device). */
+  async pushSetzen(abo: PushAbo): Promise<void> {
+    await this.mitSitzung("PUT", "/api/push", abo);
+  }
+
+  /** Push off for this device. */
+  async pushLoeschen(): Promise<void> {
+    await this.mitSitzung("DELETE", "/api/push");
   }
 
   /** Existing device: stores the sealed linking package on the QR code's channel. */

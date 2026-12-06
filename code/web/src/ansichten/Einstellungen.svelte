@@ -18,6 +18,37 @@
 
   const fehlerText = (f: unknown, sonst: string) => (f instanceof ApiFehler ? f.message : sonst);
 
+  // ---- push (BA-09)
+  // svelte-ignore state_referenced_locally
+  let pushAn = $state(konto.daten?.einstellungen.push === true && konto.p.push.erlaubnis() === "erlaubt");
+  let pushLaeuft = $state(false);
+  let pushHinweis = $state("");
+  // svelte-ignore state_referenced_locally
+  const pushMoeglich = konto.p.push.verfuegbar();
+
+  async function pushUmschalten() {
+    pushLaeuft = true;
+    pushHinweis = "";
+    try {
+      if (pushAn) {
+        await konto.pushAusschalten();
+        pushAn = false;
+      } else {
+        const r = await konto.pushEinschalten();
+        pushAn = r === "an";
+        if (r === "verweigert") {
+          pushHinweis = "Dein Browser hat Benachrichtigungen abgelehnt. Du kannst sie in den Website-Einstellungen erlauben.";
+        } else if (r === "nicht_verfuegbar") {
+          pushHinweis = "Benachrichtigungen sind hier gerade nicht verfügbar.";
+        }
+      }
+    } catch (f) {
+      pushHinweis = fehlerText(f, "Das hat nicht geklappt. Bitte versuche es noch einmal.");
+    } finally {
+      pushLaeuft = false;
+    }
+  }
+
   // ---- invite
   let einladung: Einladung | undefined = $state();
   let einladungLaeuft = $state(false);
@@ -179,6 +210,20 @@
   </div>
 
   <div class="karte">
+    <h3>Benachrichtigungen</h3>
+    {#if pushMoeglich}
+      <label class="schalter">
+        <input type="checkbox" role="switch" checked={pushAn} disabled={pushLaeuft} onchange={pushUmschalten} />
+        <span>„Neue Nachricht“ auf diesem Gerät anzeigen</span>
+      </label>
+      <p>Die Benachrichtigung verrät weder Absender noch Inhalt. Erst in der App siehst du, wer geschrieben hat.</p>
+    {:else}
+      <p>Dieser Browser unterstützt keine Benachrichtigungen. Auf dem iPhone geht es, wenn du die App zum Home-Bildschirm hinzufügst.</p>
+    {/if}
+    {#if pushHinweis}<p class="fehlertext" role="alert">{pushHinweis}</p>{/if}
+  </div>
+
+  <div class="karte">
     <h3>Selbstlöschung</h3>
     <p>Standard für alle Chats ohne eigene Einstellung. Im Chat kannst du für euch beide etwas anderes festlegen.</p>
     <div class="formular abstand">
@@ -252,6 +297,8 @@
 </section>
 
 <style>
+  .schalter { display: flex; gap: .6rem; align-items: center; cursor: pointer; min-height: 44px; }
+  .schalter input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
   .einstellungen { display: grid; gap: .75rem; max-width: 40rem; }
   .einstellungen h2 { margin: 1.5rem 0 0; }
   .einstellungen h1 { margin-bottom: .25rem; }

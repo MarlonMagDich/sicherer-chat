@@ -28,6 +28,8 @@ pub mod grenze {
     pub const KOPPLUNG_ABLEGEN: (u32, u64) = (30, 3600);
     pub const KOPPLUNG_ABHOLEN: (u32, u64) = (900, 3600);
     pub const GERAETETICKET: (u32, u64) = (20, 3600);
+    /// Push subscription changes per session (BA-09).
+    pub const PUSH_ABO: (u32, u64) = (30, 3600);
 }
 
 /// Fixed-window counters keyed by a string (e.g. `ip:…:anmeldung`, `sitzung:…:pakete`).
