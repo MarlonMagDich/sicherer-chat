@@ -10,8 +10,8 @@
 //   the authenticated name and identity, and shows it under „Anfragen“: Annehmen keeps it,
 //   Ablehnen deletes the group locally and tells the sender nothing.
 //
-// Frame inside the envelope: `u8 version=1 ‖ u8 weg (1 qr, 2 code, 3 name, 4 own device, 5 group: ‖
-// secret = 32-byte group mailbox id) ‖ u8 n ‖ secret[n] ‖ Welcome`.
+// Frame inside the envelope: `u8 version=1 ‖ u8 weg (1 qr, 2 code, 3 name, 4 own device, 5 group;
+// for 4 and 5 secret = 32-byte group mailbox id) ‖ u8 n ‖ secret[n] ‖ Welcome`.
 import { welcomeAnnehmen, type Gruppen } from "./gruppenliste";
 import type { Mitglied } from "../kern";
 import { ApiFehler, type Api, type FremdesGeraet } from "./api";
@@ -44,6 +44,8 @@ export interface Umgebung {
   postfachToken: () => Uint8Array;
   /** Group store (group Welcomes are ignored without it). */
   gruppen?: Gruppen;
+  /** Welcome from an own other device (BA-09); `geheimnis` = the chat's mailbox id. */
+  eigenesWelcome?: (geheimnis: Uint8Array, welcome: Uint8Array) => Promise<unknown>;
 }
 
 const WEG_NR: Record<Weg | "eigen" | "gruppe", number> = { qr: 1, code: 2, name: 3, eigen: 4, gruppe: 5 };
@@ -247,7 +249,7 @@ export class Beziehungen {
       }
       if (eigene.length) {
         const selbst = await k.rufen("identitaet");
-        const r = rahmenKodieren({ weg: "eigen", geheimnis: new Uint8Array(), welcome: ausgang.welcome });
+        const r = rahmenKodieren({ weg: "eigen", geheimnis: p.id, welcome: ausgang.welcome });
         for (const g of eigene) {
           const daten = b64(await k.rufen("verschliessen", g.ausweis, selbst, 1, r));
           await relais.anfrage("einwerfen", { ziel: "geraet", postfach: b64(g.postfach), daten });
@@ -316,8 +318,12 @@ export class Beziehungen {
       return undefined;
     }
     const r = rahmenLesen(offen.nutzlast);
-    // Welcomes from own other devices: handled with device linking (BA-09).
-    if (r.weg === "eigen") return undefined;
+    // Welcomes from own other devices (secret = mailbox id): accepted only for chats announced
+    // in the „Konto-Gruppe“ (kontogruppe.ts), otherwise kept until such an item arrives.
+    if (r.weg === "eigen") {
+      if (offen.art === 1) await this.u.eigenesWelcome?.(r.geheimnis, r.welcome);
+      return undefined;
+    }
     if (r.weg === "gruppe") {
       const { gruppen } = this.u;
       if (offen.art === 1 && gruppen) await welcomeAnnehmen({ ...this.u, gruppen }, r.welcome, r.geheimnis);

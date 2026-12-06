@@ -113,6 +113,8 @@ export function pausiert(k: Kontakt): boolean {
 /** Encrypted contact list of this device. */
 export class Kontakte {
   private liste: Kontakt[] | undefined;
+  /** Called after every stored change (own-device sync, BA-09). */
+  beiAenderung: (() => void) | undefined;
 
   constructor(private readonly ablage: JsonAblage) {}
 
@@ -126,6 +128,7 @@ export class Kontakte {
 
   private async sichern(): Promise<void> {
     await this.ablage.schreibenJson(DATENSATZ, { v: 1, kontakte: this.liste ?? [] } satisfies Datensatz);
+    this.beiAenderung?.();
   }
 
   /** Forgets the decrypted list (lock). */

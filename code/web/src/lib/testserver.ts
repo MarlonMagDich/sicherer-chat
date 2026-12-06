@@ -21,6 +21,8 @@ export type Client = Konto & { kb: Befehle };
 export interface Testserver {
   basis: string;
   client(name: string, uhr?: () => number): Promise<Client>;
+  /** A device without an account yet (for linking, BA-09). */
+  geraet(uhr?: () => number): Promise<Client>;
   beenden(): void;
 }
 
@@ -55,11 +57,15 @@ export async function serverStarten(): Promise<Testserver> {
   const s: Testserver = {
     basis,
     async client(name, uhr) {
+      const c = await s.geraet(uhr);
+      await c.registrieren(name, "", "eine lange Passphrase");
+      return c;
+    },
+    async geraet(uhr) {
       const p = webPlattform(new IDBFactory());
       const k = kernFuer();
       const tresor = new Tresor(p, (a, sz, m, t) => Promise.resolve(k.b.argon2id(a, sz, m, t)), KLEIN);
       const konto = new Konto(p, tresor, new Api({ basis, WebSocket }), k, uhr);
-      await konto.registrieren(name, "", "eine lange Passphrase");
       offen.push(konto);
       return Object.assign(konto, { kb: k.b });
     },
