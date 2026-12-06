@@ -1,11 +1,13 @@
 //! Group name and admin roles of a real group (BA-08, R-06) as a private group-context
 //! extension, plus the commit policy every member enforces when such an extension exists.
-//! 1:1 chats (contact groups) carry no extension and keep the plain policy.
+//! 1:1 chats (contact groups, the own-device group) carry no extension and get a minimal
+//! policy: only Add, Remove and Update, in commits and as standalone proposals (PA-05).
 //!
 //! Policy (committer account `C`):
 //! - Add: `C` is admin, or the added device belongs to `C` (own new device).
 //! - Remove: `C` is admin, or the proposer of the Remove belongs to the removed account (leave).
-//! - Group-context extensions, ReInit: admin only; the new info must parse and name ≥ 1 admin.
+//! - Group-context extensions, ReInit: admin only; the new info must parse and name ≥ 1 admin;
+//!   ReInit only to a suite of [`REINIT_SUITEN`] (no downgrade, PA-05).
 //! - Update: always (same-account check in `gruppe`); anything else is rejected.
 //! - At most [`MAX_KONTEN`] accounts after the commit.
 //!
@@ -19,7 +21,7 @@ use openmls::prelude::{tls_codec::Serialize as _, *};
 use openmls_traits::types::HashType;
 use tls_codec::{TlsDeserializeBytes, TlsSerialize, TlsSize, VLBytes};
 
-use crate::anbieter::{Anbieter, VERSION};
+use crate::anbieter::{Anbieter, SUITE, VERSION};
 use crate::fehler::{Ergebnis, Fehler, krypto};
 use crate::identitaet::{Geraetenachweis, KontoIdentitaet, pruefen as nachweis_pruefen};
 
@@ -27,6 +29,8 @@ use crate::identitaet::{Geraetenachweis, KontoIdentitaet, pruefen as nachweis_pr
 pub const GRUPPENINFO: u16 = 0xF5C1;
 /// Maximum number of accounts in a group (R-06).
 pub const MAX_KONTEN: usize = 50;
+/// Ciphersuites a group may be re-initialised to (D-19: a later hybrid suite joins here).
+pub const REINIT_SUITEN: &[Ciphersuite] = &[SUITE];
 /// Maximum group name length in bytes (UTF-8).
 pub const MAX_NAME: usize = 256;
 const KONTEXT_KONTO: &[u8] = b"sicherer-chat/konto/v1";
@@ -181,14 +185,22 @@ fn sender_index(s: &Sender) -> Ergebnis<LeafNodeIndex> {
     }
 }
 
-/// Checks a standalone proposal of a real group (see module docs).
+/// Minimal policy of a group without group info (1:1 chat): Add, Remove, Update only.
+fn eins_zu_eins(p: &Proposal) -> Ergebnis<()> {
+    match p {
+        Proposal::Add(_) | Proposal::Remove(_) | Proposal::Update(_) => Ok(()),
+        _ => Err(Fehler::Regel("proposal not allowed in a 1:1 chat")),
+    }
+}
+
+/// Checks a standalone proposal (see module docs).
 pub(crate) fn vorschlag_pruefen(
     mls: &MlsGroup,
     absender: LeafNodeIndex,
     p: &Proposal,
 ) -> Ergebnis<()> {
     if Gruppeninfo::aus(mls.extensions())?.is_none() {
-        return Ok(());
+        return eins_zu_eins(p);
     }
     match p {
         Proposal::Update(_) => Ok(()),
@@ -206,6 +218,9 @@ pub(crate) fn commit_pruefen(
 ) -> Ergebnis<()> {
     namen_nach_commit(mls, c)?;
     let Some(info) = Gruppeninfo::aus(mls.extensions())? else {
+        for q in c.queued_proposals() {
+            eins_zu_eins(q.proposal())?;
+        }
         return Ok(());
     };
     let c_konto = konto_an(mls, committer)?;
@@ -244,7 +259,7 @@ pub(crate) fn commit_pruefen(
                     return Err(Fehler::Regel("group info missing"));
                 }
             }
-            Proposal::ReInit(_) if admin => {}
+            Proposal::ReInit(r) if admin && REINIT_SUITEN.contains(&r.ciphersuite()) => {}
             Proposal::Update(_) => {}
             _ => return Err(Fehler::Regel("proposal not allowed")),
         }

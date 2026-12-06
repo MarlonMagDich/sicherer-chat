@@ -88,12 +88,9 @@ fn lebenszyklus() {
     let geladen = Gruppe::laden(&a2, ga.id()).unwrap().unwrap();
     assert_eq!(geladen.epoche(), 4);
 
-    // ReInit hook produces a proposal the others accept.
+    // ReInit hook produces a proposal, but a 1:1 chat accepts no ReInit (PA-05).
     let p = ga
         .reinit_vorschlagen(&alice.a, &alice.g, kern::SUITE)
         .unwrap();
-    assert_eq!(
-        gc.verarbeiten(&carol.a, &p, false).unwrap(),
-        Eingang::Vorschlag
-    );
+    assert!(gc.verarbeiten(&carol.a, &p, false).is_err());
 }

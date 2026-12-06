@@ -312,6 +312,9 @@ impl Gruppe {
         g: &Geraet,
         suite: Ciphersuite,
     ) -> Ergebnis<Vec<u8>> {
+        if !gruppeninfo::REINIT_SUITEN.contains(&suite) {
+            return Err(Fehler::Regel("suite not allowed"));
+        }
         let id: [u8; 32] = a.rand().random_array().map_err(krypto("rand"))?;
         let p = ReInitProposal::new(
             GroupId::from_slice(&id),

@@ -319,3 +319,28 @@ fn geraet_mit_fremdem_namen() {
     ga.verarbeiten(&alice.a, &aus.commit, true).unwrap();
     assert_eq!(ga.mitglieder().unwrap().len(), 3);
 }
+
+/// PA-05: a contact cannot kill or downgrade a 1:1 chat with ReInit; ReInit only to allowed
+/// suites (0x004E).
+#[test]
+fn reinit_im_einzelchat() {
+    let (t, mut gs) = gruppe(2);
+    let schwach = openmls::prelude::Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+    assert_eq!(
+        gs[1].reinit_vorschlagen(&t[1].a, &t[1].g, schwach).err(),
+        Some(Fehler::Regel("suite not allowed"))
+    );
+    let p = gs[1]
+        .reinit_vorschlagen(&t[1].a, &t[1].g, kern::SUITE)
+        .unwrap();
+    assert_eq!(
+        gs[0].verarbeiten(&t[0].a, &p, false).err(),
+        Some(Fehler::Regel("proposal not allowed in a 1:1 chat"))
+    );
+    // Nothing stored: the next commit of member 0 carries no ReInit and works.
+    let aus = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
+    gs[0].bestaetigt(&t[0].a).unwrap();
+    gs[1].verworfen(&t[1].a).unwrap();
+    gs[1].verarbeiten(&t[1].a, &aus.commit, true).unwrap();
+    noch_nutzbar(&t, &mut gs, 0, 1);
+}
