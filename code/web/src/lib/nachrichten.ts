@@ -8,7 +8,7 @@
 import { pausiert } from "./kontakte";
 import { abgelaufen, FEGEN_MS, STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { Kontogruppe } from "./kontogruppe";
-import { CHAT, DATEI, type Chat, type Chatzeile, type Nachricht } from "./inhalt";
+import { CHAT, DATEI, DATEI_ALT, type Chat, type Chatzeile, type Nachricht } from "./inhalt";
 import { ApiFehler } from "./api";
 import { ausB64 } from "./bytes";
 import { DateiFehler, entschluesseln } from "./dateien";
@@ -58,7 +58,7 @@ export class Nachrichten extends Kontogruppe {
         c.nachrichten = bleiben;
         await this.sichern(c);
         // The decrypted local copies of their files go with them.
-        await this.dateienEntfernen(weg);
+        await this.dateienEntfernen(c.gruppe, weg);
       }
       return anzahl;
     });
@@ -123,7 +123,7 @@ export class Nachrichten extends Kontogruppe {
     const n = c.nachrichten.find((x) => x.id === id);
     if (!n?.datei) throw new DateiFehler("Die Datei gibt es nicht mehr.");
     const api = this.u.api;
-    const lokal = await this.u.ablage.lesen(DATEI(id));
+    const lokal = await this.lokaleDatei(gruppe, id);
     if (lokal) {
       if (!n.eigen && !n.quittiert && api) await this.quittieren(c, n).catch(() => undefined);
       return lokal;
@@ -141,9 +141,20 @@ export class Nachrichten extends Kontogruppe {
     const inhalt = await entschluesseln(blob, ausB64(n.datei.schluessel), ausB64(n.datei.hash));
     // The message may have been deleted meanwhile (self-destruct): keep nothing then.
     if (!(await this.chat(gruppe)).nachrichten.some((x) => x.id === id)) return inhalt;
-    await this.u.ablage.schreiben(DATEI(id), inhalt);
+    await this.u.ablage.schreiben(DATEI(gruppe, id), inhalt);
     if (!n.eigen) await this.quittieren(c, n).catch(() => undefined);
     return inhalt;
+  }
+
+  /** Cached copy under the group-bound key; a copy under the old id-only key is moved once. */
+  private async lokaleDatei(gruppe: string, id: string): Promise<Uint8Array | undefined> {
+    const lokal = await this.u.ablage.lesen(DATEI(gruppe, id));
+    if (lokal) return lokal;
+    const alt = await this.u.ablage.lesen(DATEI_ALT(id));
+    if (!alt) return undefined;
+    await this.u.ablage.schreiben(DATEI(gruppe, id), alt);
+    await this.u.ablage.entfernen(DATEI_ALT(id));
+    return alt;
   }
 
   private async quittieren(c: Chat, n: Nachricht): Promise<void> {
@@ -157,7 +168,7 @@ export class Nachrichten extends Kontogruppe {
 
   /** Removes the local chat (contact deleted), with the cached files. */
   async chatLoeschen(gruppe: string): Promise<void> {
-    await this.dateienEntfernen((await this.chat(gruppe)).nachrichten);
+    await this.dateienEntfernen(gruppe, (await this.chat(gruppe)).nachrichten);
     this.chats.delete(gruppe);
     await this.u.ablage.entfernen(CHAT(gruppe));
   }

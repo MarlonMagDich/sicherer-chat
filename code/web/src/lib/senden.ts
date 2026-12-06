@@ -93,7 +93,7 @@ export class Senden extends Empfang {
         zustand: "wird_gesendet",
         datei: info,
       };
-      await this.u.ablage.schreiben(DATEI(n.id), datei.inhalt);
+      await this.u.ablage.schreiben(DATEI(gruppe, n.id), datei.inhalt);
       c.nachrichten.push(n);
       c.aktivitaet = jetzt;
       await this.sichern(c);

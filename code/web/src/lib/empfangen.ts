@@ -16,6 +16,7 @@ import { mitgliederGruppieren, type Gruppen } from "./gruppenliste";
 import {
   CHAT,
   DATEI,
+  DATEI_ALT,
   inhaltLesen,
   regelUebernehmen,
   ziel,
@@ -111,9 +112,11 @@ export class Empfang {
   }
 
   /** Deletes the local copies of the files of these messages. */
-  protected async dateienEntfernen(nachrichten: Nachricht[]): Promise<void> {
+  protected async dateienEntfernen(gruppe: string, nachrichten: Nachricht[]): Promise<void> {
     for (const n of nachrichten) {
-      if (n.datei) await this.u.ablage.entfernen(DATEI(n.id));
+      if (!n.datei) continue;
+      await this.u.ablage.entfernen(DATEI(gruppe, n.id));
+      await this.u.ablage.entfernen(DATEI_ALT(n.id));
     }
   }
 

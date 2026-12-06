@@ -104,8 +104,13 @@ export interface Chatregel {
 export const MAX_TEXT = 4000;
 
 export const CHAT = (gruppe: string) => `chat:${gruppe}`;
-/** Local cache of a decrypted file (Tresor record, encrypted at rest). */
-export const DATEI = (nachricht: string) => `datei:${nachricht}`;
+/**
+ * Local cache of a decrypted file (Tresor record, encrypted at rest). Keyed by group and
+ * message id: the id is chosen by the sender and only unique within one chat (PC-02).
+ */
+export const DATEI = (gruppe: string, nachricht: string) => `datei:${gruppe}:${nachricht}`;
+/** Cache key before PC-02 (message id only); read once and moved, removed with the message. */
+export const DATEI_ALT = (nachricht: string) => `datei:${nachricht}`;
 export const MAX_EIGENE_SEQS = 500;
 
 export function inhaltKodieren(i: Inhalt): Uint8Array {

@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serverStarten, verbinden, type Client, type Testserver } from "./testserver";
 import { DateiFehler, MAX_DATEI } from "./dateien";
-import { DATEI } from "./inhalt";
+import { DATEI, DATEI_ALT } from "./inhalt";
 import { b64, zufall } from "./bytes";
 
 let s: Testserver;
@@ -58,7 +58,7 @@ describe("Dateien über den Server", () => {
     // erwartet = Ben's one device: gone after his ack.
     expect(await blobDa(n.datei!.ref)).toBe(false);
     // Local copy stays readable (encrypted at rest), also for the sender.
-    expect(await ben.tresor.lesen(DATEI(m.id))).toEqual(inhalt);
+    expect(await ben.tresor.lesen(DATEI(gruppe, m.id))).toEqual(inhalt);
     expect(await anna.nachrichten.dateiLaden(gruppe, n.id)).toEqual(inhalt);
   });
 
@@ -85,12 +85,31 @@ describe("Dateien über den Server", () => {
     await ben.nachrichten.abholen(gruppe);
     await ben.nachrichten.dateiLaden(gruppe, n.id);
     await ben.nachrichten.ansehen(gruppe);
-    expect(await ben.tresor.lesen(DATEI(n.id))).toBeDefined();
+    expect(await ben.tresor.lesen(DATEI(gruppe, n.id))).toBeDefined();
     uhr += 2 * 24 * 3600_000; // viewed + 1 day (default rule) has passed
     expect(await ben.nachrichten.fegen()).toBeGreaterThan(0);
     expect((await ben.nachrichten.chat(gruppe)).nachrichten.some((x) => x.id === n.id)).toBe(false);
-    expect(await ben.tresor.lesen(DATEI(n.id))).toBeUndefined();
+    expect(await ben.tresor.lesen(DATEI(gruppe, n.id))).toBeUndefined();
     expect(await anna.nachrichten.fegen()).toBeGreaterThan(0);
-    expect(await anna.tresor.lesen(DATEI(n.id))).toBeUndefined();
+    expect(await anna.tresor.lesen(DATEI(gruppe, n.id))).toBeUndefined();
+  });
+
+  it("PC-02: lokale Kopie an Chat und Nachricht gebunden, fremder Chat mit gleicher id ersetzt nichts", async () => {
+    const inhalt = muster(1000);
+    const n = await anna.nachrichten.dateiSenden(gruppe, { name: "a.txt", typ: "text/plain", inhalt });
+    await ben.nachrichten.abholen(gruppe);
+    // A member of another chat reuses the id: its file lands under the other chat's key.
+    await ben.tresor.schreiben(DATEI("andere-gruppe", n.id), muster(10));
+    expect(await ben.nachrichten.dateiLaden(gruppe, n.id)).toEqual(inhalt);
+    expect(await ben.tresor.lesen(DATEI("andere-gruppe", n.id))).toEqual(muster(10));
+  });
+
+  it("PC-02: Kopie unter dem alten Schlüssel wird einmal übernommen", async () => {
+    const n = await anna.nachrichten.dateiSenden(gruppe, { name: "b.txt", typ: "text/plain", inhalt: muster(700) });
+    await anna.tresor.entfernen(DATEI(gruppe, n.id));
+    await anna.tresor.schreiben(DATEI_ALT(n.id), muster(700));
+    expect(await anna.nachrichten.dateiLaden(gruppe, n.id)).toEqual(muster(700));
+    expect(await anna.tresor.lesen(DATEI_ALT(n.id))).toBeUndefined();
+    expect(await anna.tresor.lesen(DATEI(gruppe, n.id))).toEqual(muster(700));
   });
 });
