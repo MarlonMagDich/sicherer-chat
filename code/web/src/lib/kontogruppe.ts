@@ -13,6 +13,7 @@
 import { ApiFehler } from "./api";
 import { ausB64, b64, zufall } from "./bytes";
 import { geraetVon, gleich, rahmenKodieren } from "./beziehung";
+import type { Absender } from "./empfangen";
 import { Gruppenverwaltung } from "./gruppen";
 import { mitgliederGruppieren, MAX_MITGLIEDER } from "./gruppenliste";
 import { CHAT, type Chat, type Inhalt, type Teilnahme } from "./inhalt";
@@ -93,7 +94,7 @@ export class Kontogruppe extends Gruppenverwaltung {
     await this.standSichern();
   }
 
-  protected override async inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: string): Promise<boolean> {
+  protected override async inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: Absender): Promise<boolean> {
     if (!(await this.kontoGruppe(c.gruppe))) return super.inhaltAnwenden(c, i, eigen, absender);
     // Only own devices are leaves; anything else in this group is ignored.
     if (i.art === "abgleich" && eigen) await this.eintraegeAnwenden(i.eintraege);

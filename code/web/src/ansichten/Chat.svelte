@@ -7,7 +7,7 @@
   import { textTeile } from "../lib/links";
   import { groessePruefen, istBild, vorschauErstellen } from "../lib/dateien";
   import Anhang from "../teile/Anhang.svelte";
-  import { mitgliedArt, type Gruppeneintrag } from "../lib/gruppenliste";
+  import { absenderAnzeige, type Gruppeneintrag } from "../lib/gruppenliste";
   import { MAX_TEXT, type Chat, type Nachricht, type Zustellung } from "../lib/nachrichten";
   import {
     dauerText,
@@ -48,11 +48,6 @@
     return () => ro.disconnect();
   });
   const pausiert = $derived(kontakt?.zustand === "schluessel_geaendert" || !!eintrag?.verlassen || !!chat?.gestoert);
-  /** Sender line of a group message: name, „Gruppenmitglied“ if not a contact. */
-  function absenderMarke(name: string): string {
-    const m = eintrag?.mitglieder.find((x) => x.name === name);
-    return m && mitgliedArt(m, kontakte).kontakt ? "" : "Gruppenmitglied";
-  }
   let regel: Regel | undefined = $state();
   let eigeneRegel = $state(false);
   let jetzt = $state(Date.now());
@@ -272,7 +267,8 @@
       {#if neuerTag(i)}<div class="datum" role="separator">{tag(n.zeit)}</div>{/if}
       <div class="blase" class:eigen={n.eigen} data-zustand={n.zustand}>
         {#if eintrag && !n.eigen && n.absender}
-          <span class="absender">{n.absender}{#if absenderMarke(n.absender)}<span class="marke unverifiziert">{absenderMarke(n.absender)}</span>{/if}</span>
+          {@const a = absenderAnzeige(n, kontakte)}
+          <span class="absender">{a.name}{#if a.marke}<span class="marke unverifiziert">{a.marke}</span>{/if}{#if a.warnung}<span class="marke schluessel_geaendert">{a.warnung}</span>{/if}</span>
         {/if}
         {#if n.datei}<Anhang {konto} {gruppe} {n} />{/if}
         {#if n.text}<p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>{/if}

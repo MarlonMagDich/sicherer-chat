@@ -23,8 +23,10 @@ export interface Nachricht {
   zustand?: Zustellung;
   /** Server sequence number of the own deposit. */
   seq?: number;
-  /** Group chats: sender's username (from the co-signed device credential). */
+  /** Group chats: sender's username (from the co-signed device credential; chosen by its account). */
   absender?: string;
+  /** Group chats: sender's account identity (base64url); the only basis for showing a contact (PC-01). */
+  absenderIdentitaet?: string;
   /** Attached image or file (`text` is then the optional caption). */
   datei?: Dateiinfo;
   /** Received file: download acknowledged to the server. */

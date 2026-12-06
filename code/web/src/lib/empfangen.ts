@@ -25,6 +25,12 @@ import {
   type Teilnahme,
 } from "./inhalt";
 
+/** Sender of a group message: credential username and account identity (base64url). */
+export interface Absender {
+  name: string;
+  identitaet: string;
+}
+
 export interface NachrichtenUmgebung {
   k: KernZugriff;
   relais: () => Promise<Relais>;
@@ -225,17 +231,21 @@ export class Empfang {
     // Groups: every current member may send (the kern checked leaf and co-signature).
     const inhalt = inhaltLesen(r.daten);
     if (!inhalt) return false;
-    return await this.inhaltAnwenden(c, inhalt, eigen, t.gruppe && !eigen ? m.benutzername : undefined);
+    const absender = t.gruppe && !eigen ? { name: m.benutzername, identitaet: b64(m.identitaet) } : undefined;
+    return await this.inhaltAnwenden(c, inhalt, eigen, absender);
   }
 
-  protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: string): boolean | Promise<boolean> {
+  protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: Absender): boolean | Promise<boolean> {
     if (i.art === "regel") return regelUebernehmen(c, { regel: i.regel, zeit: i.zeit, id: i.id });
     // Sync items count only inside the „Konto-Gruppe“ (kontogruppe.ts).
     if (i.art === "abgleich") return false;
     if (c.nachrichten.some((n) => n.id === i.id)) return false;
     const jetzt = this.jetzt();
     const n: Nachricht = { id: i.id, eigen, text: i.text, zeit: i.zeit, empfangen: jetzt };
-    if (absender !== undefined) n.absender = absender;
+    if (absender !== undefined) {
+      n.absender = absender.name;
+      n.absenderIdentitaet = absender.identitaet;
+    }
     if (i.art === "datei") n.datei = i.datei;
     if (eigen) {
       n.zustand = "gesendet";

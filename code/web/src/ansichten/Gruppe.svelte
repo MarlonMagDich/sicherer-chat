@@ -138,6 +138,7 @@
               <span class="marken">
                 {#if m.admin}<span class="marke verifiziert">Admin</span>{/if}
                 {#if !m.eigen}<span class="marke {art.kontakt ? art.zustand : 'unverifiziert'}">{art.marke}</span>{/if}
+                {#if art.warnung}<span class="marke schluessel_geaendert">{art.warnung}</span>{/if}
               </span>
               {#if eintrag.admin && !m.eigen && !beendet && !eintrag.verlassen}
                 <button class="knopf zweit klein" type="button" aria-expanded={offen === m.identitaet}

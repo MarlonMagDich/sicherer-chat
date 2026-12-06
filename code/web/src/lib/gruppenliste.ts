@@ -36,18 +36,40 @@ export interface Gruppeneintrag {
   verlassen?: { zeit: number; epoche: number };
 }
 
+/** Marker of a member whose username equals a contact's name but whose account differs. */
+export const ANDERES_KONTO = "Anderes Konto als dein Kontakt";
+
 /**
- * How a member is shown: the matching contact (same name and account identity) or, for
- * everyone else, „Gruppenmitglied“ – unverified, no safety number compared.
+ * How a member is shown: the contact with the same account identity (never matched by name: the
+ * username in a credential is chosen by its account, PC-01) or, for everyone else,
+ * „Gruppenmitglied“ – unverified, no safety number compared. `warnung` flags a member named like
+ * a contact.
  */
 export function mitgliedArt(
   m: Pick<Gruppenmitglied, "name" | "identitaet" | "eigen">,
   kontakte: Kontakt[],
-): { kontakt?: Kontakt; marke: string; zustand: Kontaktzustand } {
+): { kontakt?: Kontakt; marke: string; zustand: Kontaktzustand; warnung?: string } {
   if (m.eigen) return { marke: "Du", zustand: "verifiziert" };
-  const k = kontakte.find((x) => x.identitaet === m.identitaet && x.name === m.name);
+  const k = kontakte.find((x) => x.identitaet === m.identitaet);
   if (k) return { kontakt: k, marke: k.zustand === "verifiziert" ? "Kontakt · verifiziert" : "Kontakt", zustand: k.zustand };
-  return { marke: "Gruppenmitglied", zustand: "unverifiziert" };
+  const warnung = kontakte.some((x) => x.name === m.name) ? ANDERES_KONTO : undefined;
+  return { marke: "Gruppenmitglied", zustand: "unverifiziert", ...(warnung ? { warnung } : {}) };
+}
+
+/**
+ * Sender line of a group message, resolved by account identity: a contact → the contact's name,
+ * no marker; anyone else → the credential username with „Gruppenmitglied“ (+ `warnung` if a
+ * contact has that name). Messages stored without identity (before BA-13) count as unknown.
+ */
+export function absenderAnzeige(
+  n: { absender?: string; absenderIdentitaet?: string },
+  kontakte: Kontakt[],
+): { name: string; marke: string; warnung?: string } {
+  const name = n.absender ?? "";
+  if (!n.absenderIdentitaet) return { name, marke: "Gruppenmitglied" };
+  const art = mitgliedArt({ name, identitaet: n.absenderIdentitaet, eigen: false }, kontakte);
+  if (art.kontakt) return { name: art.kontakt.name, marke: "" };
+  return { name, marke: art.marke, ...(art.warnung ? { warnung: art.warnung } : {}) };
 }
 
 /** Groups kern members by account. */

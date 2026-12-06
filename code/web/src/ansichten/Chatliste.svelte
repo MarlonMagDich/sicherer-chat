@@ -3,6 +3,8 @@
   import type { Konto } from "../lib/konto";
   import type { Chatzeile } from "../lib/nachrichten";
   import { istBild } from "../lib/dateien";
+  import { absenderAnzeige } from "../lib/gruppenliste";
+  import type { Kontakt } from "../lib/kontakte";
 
   interface Props {
     konto: Konto;
@@ -13,10 +15,12 @@
   let { konto, oeffnen, zuKontakten, neueGruppe }: Props = $props();
 
   let zeilen: Chatzeile[] = $state([]);
+  let kontakte: Kontakt[] = $state([]);
   let geladen = $state(false);
 
   async function laden() {
     zeilen = await konto.nachrichten.uebersicht();
+    kontakte = await konto.kontakte.alle();
     geladen = true;
   }
   void laden();
@@ -42,7 +46,7 @@
   function vorschau(z: Chatzeile): string {
     if (z.beendet) return z.gruppeneintrag ? "Nicht mehr Mitglied" : "Chat beendet";
     if (!z.letzte) return "Noch keine Nachrichten";
-    const von = z.letzte.eigen ? "Du: " : z.letzte.absender ? `${z.letzte.absender}: ` : "";
+    const von = z.letzte.eigen ? "Du: " : z.letzte.absender ? `${absenderAnzeige(z.letzte, kontakte).name}: ` : "";
     const d = z.letzte.datei;
     const text = d && !z.letzte.text ? (istBild(d.typ) ? "Bild" : `Datei: ${d.name}`) : z.letzte.text;
     return von + text.replace(/\s+/g, " ");

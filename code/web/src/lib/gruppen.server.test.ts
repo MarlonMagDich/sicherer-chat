@@ -79,6 +79,7 @@ describe("Gruppen über den Server", () => {
       await x.nachrichten.abholen(g);
       const n = (await x.nachrichten.chat(g)).nachrichten.at(-1);
       expect([n?.text, n?.absender, n?.eigen]).toEqual(["Hallo Gruppe", "anna", false]);
+      expect(n?.absenderIdentitaet).toBe(b64(anna.kb.identitaet()));
     }
     await dora.nachrichten.senden(g, "Hallo von Dora");
     await ben.nachrichten.abholen(g);
