@@ -1415,6 +1415,7 @@ dependencies = [
  "argon2",
  "getrandom 0.4.3",
  "js-sys",
+ "libcrux-ed25519",
  "libcrux-ml-dsa",
  "openmls",
  "openmls_libcrux_crypto",

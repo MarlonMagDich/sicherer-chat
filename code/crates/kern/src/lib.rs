@@ -11,6 +11,7 @@ pub mod nachricht;
 pub mod passwort;
 pub mod polster;
 pub mod postfach;
+pub mod release;
 pub mod schluesselpakete;
 pub mod sicherheitsnummer;
 pub mod sitzung;

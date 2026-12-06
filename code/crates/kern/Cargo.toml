@@ -15,6 +15,7 @@ openmls_libcrux_crypto = { version = "=0.5.0-rc.1", features = ["draft-ietf-mls-
 openmls_traits = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_memory_storage = { version = "=0.7.0-rc.1", features = ["draft-ietf-mls-pq-ciphersuites"] }
 libcrux-ml-dsa = "0.0.12"
+libcrux-ed25519 = "0.0.11"
 tls_codec = { version = "0.5", features = ["derive"] }
 zeroize = "1.8"
 argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }

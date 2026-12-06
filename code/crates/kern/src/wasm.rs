@@ -430,3 +430,31 @@ pub fn argon2id(
     passwort.zeroize();
     Ok(Uint8Array::from(&k.map_err(f)?[..]))
 }
+
+/// New release key (64-byte secret; BA-10, used by `werkzeuge/release.mjs` only).
+#[wasm_bindgen(js_name = releaseNeu)]
+pub fn release_neu() -> Result<Uint8Array, JsError> {
+    Ok(Uint8Array::from(&crate::release::neu().map_err(f)?[..]))
+}
+
+/// Public key of a release key; the secret copy is zeroised.
+#[wasm_bindgen(js_name = releaseOeffentlich)]
+pub fn release_oeffentlich(mut geheim: Vec<u8>) -> Result<Uint8Array, JsError> {
+    let r = crate::release::oeffentlich(&geheim);
+    geheim.zeroize();
+    Ok(Uint8Array::from(&r.map_err(f)?[..]))
+}
+
+/// Hybrid release signature over a manifest; the secret copy is zeroised.
+#[wasm_bindgen(js_name = releaseSignieren)]
+pub fn release_signieren(mut geheim: Vec<u8>, manifest: &[u8]) -> Result<Uint8Array, JsError> {
+    let r = crate::release::signieren(&geheim, manifest);
+    geheim.zeroize();
+    Ok(Uint8Array::from(&r.map_err(f)?[..]))
+}
+
+/// `true` only if both halves of a release signature verify (service worker).
+#[wasm_bindgen(js_name = releasePruefen)]
+pub fn release_pruefen(oeffentlich: &[u8], manifest: &[u8], signatur: &[u8]) -> bool {
+    crate::release::pruefen(oeffentlich, manifest, signatur).is_ok()
+}
