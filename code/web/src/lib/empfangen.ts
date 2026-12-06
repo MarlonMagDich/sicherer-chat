@@ -15,6 +15,7 @@ import { updateErfolgt } from "./epochen";
 import { mitgliederGruppieren, type Gruppen } from "./gruppenliste";
 import {
   CHAT,
+  DATEI,
   inhaltLesen,
   regelUebernehmen,
   ziel,
@@ -101,6 +102,13 @@ export class Empfang {
   protected async sichern(c: Chat): Promise<void> {
     await this.u.ablage.schreibenJson(CHAT(c.gruppe), c);
     this.ereignisse.dispatchEvent(new CustomEvent("chat", { detail: c.gruppe }));
+  }
+
+  /** Deletes the local copies of the files of these messages. */
+  protected async dateienEntfernen(nachrichten: Nachricht[]): Promise<void> {
+    for (const n of nachrichten) {
+      if (n.datei) await this.u.ablage.entfernen(DATEI(n.id));
+    }
   }
 
   /** Contact or group behind a group id (mailbox, paused state). */

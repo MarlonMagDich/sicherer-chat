@@ -253,7 +253,7 @@
     </div>
   {/if}
 
-  <div class="verlauf" bind:this={verlauf} onscroll={() => (amEnde = !!verlauf && verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80)} aria-live="polite" aria-label="Nachrichten">
+  <div class="verlauf" bind:this={verlauf} onscroll={() => (amEnde = !!verlauf && verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80)} onloadcapture={() => { if (amEnde && verlauf) verlauf.scrollTop = verlauf.scrollHeight; }} aria-live="polite" aria-label="Nachrichten">
     {#if !nachrichten.length}
       <p class="leer">Noch keine Nachrichten. Schreib die erste.</p>
     {/if}
@@ -301,10 +301,14 @@
     height: calc(100dvh - 9rem); min-height: 22rem;
   }
   .chatkopf { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-  .titel { min-width: 0; }
-  .titel h1 { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
+  .titel { min-width: 0; flex: 1 1 0; }
+  .titel h1 { margin: 0; font-size: 1.35rem; overflow-wrap: break-word; }
   .untertitel { margin: 0; color: var(--leise); font-size: .85rem; }
   .info-knopf { margin-left: auto; flex-shrink: 0; }
+  @media (max-width: 600px) {
+    .chatkopf { flex-wrap: wrap; row-gap: .4rem; }
+    .titel { order: 3; flex-basis: 100%; }
+  }
   .absender { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; font-size: .8rem; font-weight: 700; color: var(--akzent); }
   .absender .marke { font-weight: 400; }
   .regel {
@@ -340,6 +344,7 @@
   .nachricht a { color: inherit; text-decoration: underline; }
   .meta { display: block; text-align: right; font-size: .72rem; color: var(--leise); margin-top: .15rem; }
   .blase.eigen .meta { color: inherit; opacity: .78; }
+  .blase.eigen :global(.knopf.zweit) { color: inherit; border-color: currentColor; }
   .eingabe { display: flex; gap: .5rem; align-items: flex-end; }
   .eingabe textarea {
     flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 9rem; min-height: 44px;
