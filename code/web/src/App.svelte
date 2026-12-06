@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Aktualisierung from "./ansichten/Aktualisierung.svelte";
   import Chat from "./ansichten/Chat.svelte";
   import Chatliste from "./ansichten/Chatliste.svelte";
   import Einstellungen from "./ansichten/Einstellungen.svelte";
@@ -101,6 +102,7 @@
     {/if}
   </div>
 </header>
+<Aktualisierung />
 
 {#if $ansicht === "laden"}
   <main class="inhalt" aria-busy="true"></main>
