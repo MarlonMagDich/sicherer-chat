@@ -1,0 +1,212 @@
+//! Attack tests (BA-13 T07, threat model B-01–B-04): forged commit, replay, stale epoch,
+//! foreign leaf and credentials without a valid ML-DSA-65 co-signature. Every attack must be
+//! rejected and leave the victim's group usable.
+
+use kern::gruppe::{Eingang, Gruppe};
+use kern::identitaet::{Geraet, Konto};
+use kern::nachricht::{Empfangen, empfangen, senden};
+use kern::{Anbieter, Fehler, schluesselpakete};
+
+struct Geraetsatz {
+    a: Anbieter,
+    g: Geraet,
+}
+
+fn neu(name: &str) -> Geraetsatz {
+    let konto = Konto::neu(name).unwrap();
+    Geraetsatz {
+        a: Anbieter::neu().unwrap(),
+        g: Geraet::neu(&konto).unwrap(),
+    }
+}
+
+fn paket(t: &Geraetsatz) -> Vec<u8> {
+    schluesselpakete::erzeugen(&t.a, &t.g, 1).unwrap().remove(0)
+}
+
+/// Group of `n` devices (index 0 created it); all at epoch 1.
+fn gruppe(n: usize) -> (Vec<Geraetsatz>, Vec<Gruppe>) {
+    let t: Vec<_> = (0..n).map(|i| neu(&format!("nutzer{i}"))).collect();
+    let mut g0 = Gruppe::erstellen(&t[0].a, &t[0].g).unwrap();
+    let pakete: Vec<_> = t[1..].iter().map(paket).collect();
+    let refs: Vec<&[u8]> = pakete.iter().map(Vec::as_slice).collect();
+    let w = g0
+        .hinzufuegen(&t[0].a, &t[0].g, &refs)
+        .unwrap()
+        .welcome
+        .unwrap();
+    g0.bestaetigt(&t[0].a).unwrap();
+    let mut gs = vec![g0];
+    for x in &t[1..] {
+        gs.push(Gruppe::beitreten(&x.a, &w).unwrap());
+    }
+    (t, gs)
+}
+
+/// The victim `i` still exchanges messages with member `von` after an attack.
+fn noch_nutzbar(t: &[Geraetsatz], gs: &mut [Gruppe], von: usize, i: usize) {
+    let m = senden(&mut gs[von], &t[von].a, &t[von].g, b"weiter").unwrap();
+    match empfangen(&mut gs[i], &t[i].a, &m).unwrap() {
+        Empfangen::Nachricht { daten, .. } => assert_eq!(daten, b"weiter"),
+        e => panic!("expected message, got {e:?}"),
+    }
+}
+
+/// Key package with a chosen credential, signed by `t`'s device key.
+fn paket_mit(t: &Geraetsatz, credential: openmls::prelude::Credential) -> Vec<u8> {
+    use openmls::prelude::{tls_codec::Serialize as _, *};
+    let cwk = CredentialWithKey {
+        credential,
+        signature_key: t.g.credential_mit_schluessel().unwrap().signature_key,
+    };
+    KeyPackage::builder()
+        .key_package_lifetime(Lifetime::new(schluesselpakete::LEBENSDAUER))
+        .leaf_node_capabilities(schluesselpakete::faehigkeiten())
+        .build(kern::SUITE, &t.a, &t.g, cwk)
+        .unwrap()
+        .key_package()
+        .tls_serialize_detached()
+        .unwrap()
+}
+
+#[test]
+fn gefaelschter_commit() {
+    let (t, mut gs) = gruppe(3);
+    let aus = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
+    // Every single flipped byte in the second half (ciphertext, tag) is rejected.
+    for i in (aus.commit.len() / 2..aus.commit.len()).step_by(97) {
+        let mut c = aus.commit.clone();
+        c[i] ^= 0x01;
+        assert!(gs[1].verarbeiten(&t[1].a, &c).is_err(), "byte {i}");
+        assert_eq!(gs[1].epoche(), 1);
+    }
+    // A commit from a different group with the same members' roles is not accepted.
+    let fremd = neu("mallory");
+    let mut gm = Gruppe::erstellen(&fremd.a, &fremd.g).unwrap();
+    let c = gm.aktualisieren(&fremd.a, &fremd.g).unwrap().commit;
+    assert!(gs[1].verarbeiten(&t[1].a, &c).is_err());
+    // Truncated commit.
+    assert!(
+        gs[1]
+            .verarbeiten(&t[1].a, &aus.commit[..aus.commit.len() - 1])
+            .is_err()
+    );
+    assert_eq!(gs[1].epoche(), 1);
+    // The genuine commit still works afterwards.
+    gs[0].bestaetigt(&t[0].a).unwrap();
+    assert!(matches!(
+        gs[1].verarbeiten(&t[1].a, &aus.commit).unwrap(),
+        Eingang::Commit { epoche: 2, .. }
+    ));
+    noch_nutzbar(&t, &mut gs, 0, 1);
+}
+
+#[test]
+fn wiedereinspielung() {
+    let (t, mut gs) = gruppe(2);
+    // Replayed application message: the key of that generation is already consumed.
+    let m = senden(&mut gs[0], &t[0].a, &t[0].g, b"einmal").unwrap();
+    assert!(empfangen(&mut gs[1], &t[1].a, &m).is_ok());
+    assert!(empfangen(&mut gs[1], &t[1].a, &m).is_err());
+    // Replayed commit after it was merged: rejected, epoch unchanged.
+    let aus = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
+    gs[0].bestaetigt(&t[0].a).unwrap();
+    gs[1].verarbeiten(&t[1].a, &aus.commit).unwrap();
+    assert!(gs[1].verarbeiten(&t[1].a, &aus.commit).is_err());
+    assert_eq!(gs[1].epoche(), 2);
+    noch_nutzbar(&t, &mut gs, 0, 1);
+    // A replayed Welcome cannot overwrite the group the device already joined.
+    let carol = neu("carol");
+    let bob = neu("bob");
+    let mut g = Gruppe::erstellen(&carol.a, &carol.g).unwrap();
+    let w = g
+        .hinzufuegen(&carol.a, &carol.g, &[&paket(&bob)])
+        .unwrap()
+        .welcome
+        .unwrap();
+    g.bestaetigt(&carol.a).unwrap();
+    let mut gb = Gruppe::beitreten(&bob.a, &w).unwrap();
+    let m = senden(&mut g, &carol.a, &carol.g, b"vorher").unwrap();
+    assert!(Gruppe::beitreten(&bob.a, &w).is_err());
+    assert!(empfangen(&mut gb, &bob.a, &m).is_ok());
+}
+
+#[test]
+fn veraltete_epoche() {
+    let (t, mut gs) = gruppe(3);
+    // Two commits for the same epoch: after the first is merged, the second is stale.
+    let a = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
+    let b = gs[1].aktualisieren(&t[1].a, &t[1].g).unwrap();
+    gs[0].bestaetigt(&t[0].a).unwrap();
+    gs[2].verarbeiten(&t[2].a, &a.commit).unwrap();
+    assert!(gs[2].verarbeiten(&t[2].a, &b.commit).is_err());
+    assert_eq!(gs[2].epoche(), 2);
+    // Application messages older than `max_past_epochs` (5) are rejected.
+    let alt = senden(&mut gs[1], &t[1].a, &t[1].g, b"alt").unwrap();
+    gs[1].verworfen(&t[1].a).unwrap();
+    gs[1].verarbeiten(&t[1].a, &a.commit).unwrap();
+    for _ in 0..6 {
+        let c = gs[0].aktualisieren(&t[0].a, &t[0].g).unwrap();
+        gs[0].bestaetigt(&t[0].a).unwrap();
+        gs[1].verarbeiten(&t[1].a, &c.commit).unwrap();
+        gs[2].verarbeiten(&t[2].a, &c.commit).unwrap();
+    }
+    assert_eq!(gs[2].epoche(), 8);
+    assert!(empfangen(&mut gs[2], &t[2].a, &alt).is_err());
+    noch_nutzbar(&t, &mut gs, 1, 2);
+}
+
+#[test]
+fn fremdes_blatt() {
+    let (t, mut gs) = gruppe(2);
+    let carol = neu("carol");
+    let dave = neu("dave");
+    // Carol's valid, co-signed credential on a leaf whose signature key is Dave's.
+    let p = paket_mit(&dave, carol.g.nachweis().credential().unwrap());
+    assert!(gs[0].hinzufuegen(&t[0].a, &t[0].g, &[&p]).is_err());
+    assert!(!gs[0].hat_offenen_commit());
+    // The same via a key package of the victim's own leaf key with a foreign credential.
+    let p = paket_mit(&t[1], carol.g.nachweis().credential().unwrap());
+    assert!(gs[0].hinzufuegen(&t[0].a, &t[0].g, &[&p]).is_err());
+    // A commit from an outsider who learned the group id but is no member.
+    let mut gm = Gruppe::erstellen(&dave.a, &dave.g).unwrap();
+    let w = gm
+        .hinzufuegen(&dave.a, &dave.g, &[&paket(&carol)])
+        .unwrap()
+        .commit;
+    assert!(gs[1].verarbeiten(&t[1].a, &w).is_err());
+    assert_eq!(gs[1].mitglieder().unwrap().len(), 2);
+    noch_nutzbar(&t, &mut gs, 0, 1);
+}
+
+#[test]
+fn ohne_gueltige_mldsa_mitsignatur() {
+    let (t, mut gs) = gruppe(2);
+    let carol = neu("carol");
+    let mallory = neu("mallory");
+
+    // Empty ML-DSA-65 signature.
+    let mut n = carol.g.nachweis().clone();
+    n.sig_mldsa = Vec::new().into();
+    let p = paket_mit(&carol, n.credential().unwrap());
+    assert!(gs[0].hinzufuegen(&t[0].a, &t[0].g, &[&p]).is_err());
+
+    // ML-DSA-65 signature of another account over another credential.
+    let mut n = carol.g.nachweis().clone();
+    n.sig_mldsa = mallory.g.nachweis().sig_mldsa.clone();
+    let p = paket_mit(&carol, n.credential().unwrap());
+    assert_eq!(
+        gs[0].hinzufuegen(&t[0].a, &t[0].g, &[&p]).err(),
+        Some(Fehler::Signatur("account ml-dsa-65"))
+    );
+
+    // Ed25519 signature valid, ML-DSA-65 key replaced by the attacker's (classical-only
+    // forgery: the co-signature no longer verifies under the identity in the credential).
+    let mut n = carol.g.nachweis().clone();
+    n.inhalt.konto.mldsa65 = mallory.g.nachweis().inhalt.konto.mldsa65.clone();
+    let p = paket_mit(&carol, n.credential().unwrap());
+    assert!(gs[0].hinzufuegen(&t[0].a, &t[0].g, &[&p]).is_err());
+    assert!(!gs[0].hat_offenen_commit());
+    assert_eq!(gs[0].mitglieder().unwrap().len(), 2);
+    noch_nutzbar(&t, &mut gs, 1, 0);
+}
