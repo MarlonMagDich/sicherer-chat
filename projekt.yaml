@@ -42,7 +42,16 @@ secrets: [] # names only; values in the vault under kv/werkstatt/sicherer-chat/�
 # approval table of the steering service (web page „Zugänge“ / project settings). An older list
 # here was transferred into that table once (durch: projekt.yaml); later additions have no effect.
 
-ziele: [] # target systems, e.g.:
+ziele: # target systems (BA-11)
+  - name: produktiv
+    host: 192.168.2.242          # LXC 114 sicherer-chat
+    ssh_user: root
+    pfad: /opt/sicherer-chat
+    ssh_schluessel: ssh-deploy
+    ausnahmen: [ "/.env", "/tunnel.token", "/daten/" ]
+    nach_deploy: "docker compose up -d --build --remove-orphans"
+    # explicit releases: web changes need code/scripts/release-signieren.sh before deploying
+    auto_nach_pruefung: false
 
 #  - name: produktiv
 #    host: 10.0.0.12
