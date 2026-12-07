@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Prepares /opt/sicherer-chat on LXC 114 and renders its secrets from the vault (BA-11 T04).
+# Runs on the Werkstatt host. Never prints secret values. Idempotent.
+#
+# Usage: scripts/setup-env.sh [--kein-neustart]
+#   --kein-neustart  only write the files, do not run `docker compose up -d`
+#
+# Writes on the LXC (all excluded from deploy via projekt.yaml `ausnahmen`):
+#   daten/         owner 10001:10001 (container user "chat"), mode 700 – SQLite DB and blobs
+#   .env           root, 600 – CHAT_VAPID_PRIVAT from vault entry vapid/privat (Web Push)
+#   tunnel.token   owner 65532 (cloudflared user), mode 400 – vault entry cloudflare-tunnel/passwort
+# The release public key needs no file: it is compiled into the web build
+# (web/src/release-schluessel.ts) and the Dockerfile checks the dist against release/manifest.sig.json.
+set -euo pipefail
+umask 077
+
+ZIEL="/opt/sicherer-chat"
+NEUSTART=1
+
+for arg in "$@"; do
+	case "$arg" in
+	--kein-neustart) NEUSTART=0 ;;
+	-h | --hilfe | --help) sed -n '2,13p' "$0"; exit 0 ;;
+	*) echo "Unknown option: $arg" >&2; exit 2 ;;
+	esac
+done
+
+for cmd in werkstatt-zugang ssh ssh-agent ssh-add; do
+	command -v "$cmd" >/dev/null || { echo "Missing: $cmd" >&2; exit 1; }
+done
+HOST="$(werkstatt-zugang wert ssh-deploy host)"
+
+# Private ssh-agent: the deploy key never touches the disk.
+eval "$(ssh-agent -s)" >/dev/null
+trap 'ssh-agent -k >/dev/null 2>&1 || true' EXIT
+ssh-add -q - <<<"$(werkstatt-zugang wert ssh-deploy schluessel)" 2>/dev/null
+
+SSH=(ssh -o BatchMode=yes -o LogLevel=ERROR -o StrictHostKeyChecking=accept-new "root@${HOST}")
+
+"${SSH[@]}" "set -e; install -d -m 755 '$ZIEL'; install -d -o 10001 -g 10001 -m 700 '$ZIEL/daten'"
+echo "daten/ ready on ${HOST}:${ZIEL} (owner 10001:10001, mode 700)."
+
+{
+	printf '# Rendered by scripts/setup-env.sh – do not edit, do not commit.\n'
+	printf 'CHAT_VAPID_PRIVAT=%s\n' "$(werkstatt-zugang wert vapid privat)"
+} | "${SSH[@]}" "set -e; umask 077; cat > '$ZIEL/.env.neu'; grep -q '^CHAT_VAPID_PRIVAT=.' '$ZIEL/.env.neu'; chown root:root '$ZIEL/.env.neu'; chmod 600 '$ZIEL/.env.neu'; mv -f '$ZIEL/.env.neu' '$ZIEL/.env'"
+echo ".env written (mode 600, CHAT_VAPID_PRIVAT)."
+
+# Tunnel token as a compose secret file, readable only by the cloudflared user.
+werkstatt-zugang wert cloudflare-tunnel passwort | tr -d '\n' |
+	"${SSH[@]}" "set -e; umask 077; cat > '$ZIEL/tunnel.token.neu'; test -s '$ZIEL/tunnel.token.neu'; chown 65532:65532 '$ZIEL/tunnel.token.neu'; chmod 400 '$ZIEL/tunnel.token.neu'; mv -f '$ZIEL/tunnel.token.neu' '$ZIEL/tunnel.token'"
+echo "tunnel.token written (owner 65532, mode 400)."
+
+if [[ "$NEUSTART" == 1 ]]; then
+	if "${SSH[@]}" "test -f '$ZIEL/compose.yaml'"; then
+		"${SSH[@]}" "cd '$ZIEL' && docker compose up -d --remove-orphans"
+		echo "Stack (re)started."
+	else
+		echo "No compose.yaml in ${ZIEL} yet – the stack starts with the first deploy."
+	fi
+fi
