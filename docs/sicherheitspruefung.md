@@ -65,7 +65,7 @@ Fix verification of round 1: wirksam for PA-01…PA-08, PC-01, PB-01 (client), P
 | PB2-04 | niedrig | `crates/server/src/dateien.rs:71-78` | B-14 | Blob quota checked after the write; no cap on parallel uploads, no body timeout. | offen |
 | PB2-05 | niedrig | `crates/server/src/konto.rs:149-150,194-215` | B-12 | Open mode: name checks limited only per IPv4/IPv6 /64. | offen |
 | PB2-06 | niedrig | `crates/server/src/kopplung.rs:47`, `relais.rs:78` | B-12 | `Bytes` and `WebSocketUpgrade` rejections still plain-text. | offen |
-| PC2-01 | mittel | `web/src/lib/passphrase.ts:29-35,54` | B-18 | Strength estimator overrates dictionary words (`Schmetterling1` „Stark“, `Ichbinmarlon` „Brauchbar“) – PC-05 incomplete. | offen |
+| PC2-01 | mittel | `web/src/lib/passphrase.ts:29-35,54` | B-18 | Strength estimator overrates dictionary words (`Schmetterling1` „Stark“, `Ichbinmarlon` „Brauchbar“) – PC-05 incomplete. | behoben: second estimate treats letter runs as dictionary words (15 bits per started 6 letters, + ≤ 2 bits for capitals), years as ~7 bits; the lower of both estimates counts (`passphrase.test.ts` PC2-01). |
 | PC2-02 | niedrig | `web/src/ansichten/Chatliste.svelte:51` | B-09 | Chat-list preview shows the raw file name (PC-10 incomplete). | offen |
 | PC2-03 | niedrig | `web/src/lib/empfangen.ts:331`, `web/src/lib/gruppenliste.ts:116`, `crates/kern/src/gruppeninfo.rs:83` | B-09 | Received group names keep `\p{Cf}` characters and may exceed the 60-character UI limit. | offen |
 | PC2-04 | niedrig | `web/src/lib/nachrichten.ts:150-157` | B-09 | PC-02 migration of old cache keys can hand a pre-upgrade copy to another chat with the same message id. | offen |

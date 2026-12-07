@@ -9,6 +9,12 @@ describe("passphrase (PC-05)", () => {
     expect(staerke("Passwort123456").text).toMatch(/häufiges Passwort/);
   });
 
+  it("PC2-01: single dictionary words and short phrases are not rated by length alone", () => {
+    for (const p of ["Schmetterling1", "Ichbinmarlon", "Donaudampfschiff", "Gartenzwerg2023!"]) {
+      expect(staerke(p).stufe, p).toBeLessThan(MINDESTSTUFE);
+    }
+  });
+
   it("several random words are accepted", () => {
     for (const p of ["eine lange Passphrase", "Pferd Tisch blau Wolke", "Kaktus-Regen-Spiegel 7"]) {
       expect(staerke(p).stufe, p).toBeGreaterThanOrEqual(MINDESTSTUFE);

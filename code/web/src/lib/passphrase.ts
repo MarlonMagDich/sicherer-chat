@@ -31,7 +31,34 @@ function bits(p: string): number {
   const vorrat = [26, 26, 10, 32, 1].reduce((s, n, i) => (klassen[i].test(p) ? s + n : s), 0);
   const verschieden = new Set(p).size;
   const laenge = Math.min(p.length, verschieden * 3);
-  return laenge * Math.log2(Math.max(vorrat, 2));
+  return Math.min(laenge * Math.log2(Math.max(vorrat, 2)), wortBits(p));
+}
+
+/** Bits per word-like chunk of letters (≈ a 32 000-word vocabulary; PC2-01). */
+const BITS_PRO_WORT = 15;
+const ZEICHEN_PRO_WORT = 6;
+
+/**
+ * Estimate as if letters were dictionary words (PC2-01): each letter run counts per started
+ * 6 letters as one word, plus a bit for capitals, never more than random letters would give;
+ * digits count per digit (a year 19xx/20xx as one guess of ~7 bits), other characters ~5 bits.
+ */
+function wortBits(p: string): number {
+  let b = 0;
+  for (const [t] of p.matchAll(/[A-Za-zÄÖÜäöüß]+|[0-9]+|\s+|[^A-Za-zÄÖÜäöüß0-9\s]/g)) {
+    if (/^[0-9]/.test(t)) b += /^(19|20)[0-9]{2}$/.test(t) ? 7 : t.length * Math.log2(10);
+    else if (/^\s/.test(t)) b += 1;
+    else if (/^[^A-Za-zÄÖÜäöüß]/.test(t)) b += 5;
+    else {
+      const gross = (t.match(/[A-ZÄÖÜ]/g) ?? []).length;
+      const gemischt = gross > 0 && gross < t.length;
+      const laenge = Math.min(t.length, new Set(t.toLowerCase()).size * 3);
+      const zufaellig = laenge * Math.log2(gemischt ? 52 : 26);
+      const woerter = Math.ceil(laenge / ZEICHEN_PRO_WORT) * BITS_PRO_WORT + Math.min(gross, 2);
+      b += Math.min(woerter, zufaellig);
+    }
+  }
+  return b;
 }
 
 /** Removes common passwords (case-insensitive); returns the rest and the number of hits. */
