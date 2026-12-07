@@ -17,4 +17,13 @@ describe("Links (R-13)", () => {
     expect(textTeile("http://localhost")).toEqual([{ text: "http://localhost" }]);
     expect(textTeile("")).toEqual([]);
   });
+
+  it("PC-10: unsichtbare Formatzeichen werden nie Teil eines Links", () => {
+    expect(textTeile("https://bank.example\u202E/moc.liame")).toEqual([
+      { text: "https://bank.example", href: "https://bank.example" },
+      { text: "\u202E/moc.liame" },
+    ]);
+    const teile = textTeile("www.a\u200Bb.de \u2066https://x.de/\u2069");
+    for (const t of teile) if (t.href) expect(t.href + t.text).not.toMatch(/\p{Cf}/u);
+  });
 });

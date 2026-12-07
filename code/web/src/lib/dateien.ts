@@ -171,9 +171,16 @@ export function istBild(typ: string): boolean {
   return /^image\/(png|jpeg|gif|webp|avif)$/u.test(typ);
 }
 
-/** Safe file name for „Speichern“ (no path parts, no control characters). */
+/**
+ * Safe file name for display and „Speichern“: no path parts, no control characters, no
+ * invisible format characters (`\p{Cf}`, e.g. U+202E that shows „gpj.exe“ as „exe.jpg“, PC-10).
+ */
 export function dateinameSauber(name: string): string {
-  const n = name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/gu, "_").replace(/^\.+/u, "").trim();
+  const n = name
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f]/gu, "_")
+    .replace(/^\.+/u, "")
+    .trim();
   return (n || "datei").slice(0, MAX_DATEINAME);
 }
 

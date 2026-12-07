@@ -75,10 +75,10 @@
 
 <div class="anhang" class:bild>
   {#if bild && (url || vorschau)}
-    <img src={url || vorschau} alt={datei.name} class:unscharf={!url} decoding="async" />
+    <img src={url || vorschau} alt={dateinameSauber(datei.name)} class:unscharf={!url} decoding="async" />
   {/if}
   <div class="datei">
-    <span class="name">{datei.name}</span>
+    <span class="name">{dateinameSauber(datei.name)}</span>
     <span class="groesse">{groesseText(datei.groesse)}</span>
     <button class="knopf zweit klein" type="button" onclick={speichern} disabled={laedt}>
       {laedt ? "Lädt …" : "Speichern"}

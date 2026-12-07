@@ -3,7 +3,9 @@
 
 export type Teil = { text: string; href?: string };
 
-const MUSTER = /\b(?:https?:\/\/|www\.)[^\s<>"]+/giu;
+// A link ends at invisible format characters (`\p{Cf}`: bidi controls, zero-width), so they never
+// become part of the target or the anchor text (PC-10); the anchor is bidi-isolated (Chat.svelte).
+const MUSTER = /\b(?:https?:\/\/|www\.)[^\s<>"\p{Cf}]+/giu;
 /** Trailing punctuation that usually ends a sentence, not the link. */
 const ENDE = /[.,:;!?)\]}'"»“”]+$/u;
 

@@ -68,5 +68,8 @@ describe("dateien", () => {
     expect(dateiinfoLesen({ ...gut, vorschau: "data:image/jpeg;base64,AAAA" })?.vorschau).toBe("data:image/jpeg;base64,AAAA");
     expect(dateinameSauber("../../etc/passwd")).toBe("_.._etc_passwd");
     expect(dateinameSauber("")).toBe("datei");
+    // PC-10: bidi and zero-width characters are removed.
+    expect(dateinameSauber("Rechnung\u202Efdp.exe")).toBe("Rechnungfdp.exe");
+    expect(dateinameSauber("a\u200B\u2066b\u2069\uFEFF.txt\u0085")).toBe("ab.txt_");
   });
 });

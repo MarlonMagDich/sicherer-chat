@@ -348,7 +348,8 @@
     border-radius: 16px 16px 4px 16px;
   }
   .nachricht { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .nachricht a { color: inherit; text-decoration: underline; }
+  /* PC-10: bidi controls around a link cannot reorder its visible text. */
+  .nachricht a { color: inherit; text-decoration: underline; unicode-bidi: isolate; }
   .meta { display: block; text-align: right; font-size: .72rem; color: var(--leise); margin-top: .15rem; }
   .blase.eigen .meta { color: inherit; opacity: .78; }
   .blase.eigen :global(.knopf.zweit) { color: inherit; border-color: currentColor; }
