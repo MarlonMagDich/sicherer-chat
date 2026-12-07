@@ -1,6 +1,6 @@
 # Concept – Sicherer Chat
 
-> **Steckbrief** · Zweck: Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de · Status: BA-06 von 15 (Prüfung) · Code: `code/` (Rust workspace `crates/kern` (OpenMLS, X-Wing) + `crates/server`, PWA `web/`, apps `app/` from BA-14; check `bash tests/pruefen.sh` from BA-02) · Läuft auf: – (BA-11: own LXC, Cloudflare tunnel; BA-14/15: Google Play, App Store) · Secrets: – · GitHub: public repo, Apache-2.0 (planned, BA-02)
+> **Steckbrief** · Zweck: Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de · Status: BA-11 von 15 (Prüfung) · Code: `code/` (Rust workspace `crates/kern` (OpenMLS, X-Wing) + `crates/server`, PWA `web/`, apps `app/` from BA-14; check `bash tests/pruefen.sh` from BA-02) · Läuft auf: https://chat.marlonmagdich.de – LXC 114 `sicherer-chat` (192.168.2.242, Docker: server + cloudflared, `/opt/sicherer-chat`) via Cloudflare tunnel `sicherer-chat`, deploy `werkstatt deployen sicherer-chat produktiv` after `scripts/release-signieren.sh` (BA-14/15: Google Play, App Store) · Secrets: vault `lxc-sicherer-chat`, `ssh-deploy`, `cloudflare-tunnel`, `vapid`, `release-signatur`, `erste-einladung` · GitHub: public repo MarlonMagDich/sicherer-chat, Apache-2.0
 
 Full worked-out concept (German, with threat model and architecture diagram): https://claude.ai/artifact/AuBhjq6myKyfgH4N1N8KS8 (as of 2026-12-04). This file is the binding summary.
 
