@@ -45,10 +45,11 @@ type Auftrag ={ art: "pruefen" | "aktivieren" | "status" };
 
 self.addEventListener("install", (ereignis) => {
   // First install pins the server's signed version (trust on first use); a failed check leaves
-  // the app unpinned (network) and the page shows the warning. A replaced sw.js keeps the pin.
+  // the app unpinned (network), the page shows the warning and retries the pin on its checks
+  // (PC-06). A replaced sw.js keeps the pin.
   ereignis.waitUntil(
     (async () => {
-      if (!(await versionen.aktiv())) await versionen.pruefen(true).catch(() => undefined);
+      if (!(await versionen.aktiv())) await versionen.pruefen().catch(() => undefined);
       await self.skipWaiting();
     })(),
   );

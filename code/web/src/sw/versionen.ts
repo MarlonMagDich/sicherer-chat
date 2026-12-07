@@ -134,10 +134,11 @@ export class Versionen {
 
   /**
    * Fetches the server's manifest and, if it is a correctly signed newer version, stages all
-   * its files (each hash checked). Never activates anything – except on the very first install
-   * (`erstinstallation`), where there is no pinned version yet (trust on first use).
+   * its files (each hash checked). Never activates anything – except while no version is pinned
+   * yet (trust on first use): from `install` and, if that check failed, from any later check
+   * the page asks for (PC-06). The first pin answers „aktuell“, not an update offer.
    */
-  async pruefen(erstinstallation = false): Promise<Pruefung> {
+  async pruefen(): Promise<Pruefung> {
     let text: string;
     let signatur: Uint8Array;
     try {
@@ -170,8 +171,6 @@ export class Versionen {
       // Same version: the pinned files stay; a re-signed different manifest under the same
       // version number is not an update.
       if (v === 0) return { stand: "aktuell", version: z.aktiv.version };
-    } else if (!erstinstallation) {
-      return { stand: "fehler", meldung: "not installed" };
     }
     if (z.bereit && versionVergleichen(m.version, z.bereit.version) < 0) {
       return { stand: "abgelehnt", grund: "rueckschritt", version: m.version };
@@ -210,7 +209,10 @@ export class Versionen {
       await this.u.caches.delete(VERSION_PRAEFIX + z.bereit.version);
     }
     await this.speichern({ ...z, bereit: { version: m.version, manifest: text } });
-    if (!z.aktiv) await this.aktivieren();
+    if (!z.aktiv) {
+      await this.aktivieren();
+      return { stand: "aktuell", version: m.version };
+    }
     return { stand: "bereit", version: m.version, notizen: m.notizen };
   }
 

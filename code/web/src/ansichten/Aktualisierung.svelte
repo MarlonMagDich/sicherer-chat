@@ -25,8 +25,10 @@
       const s = await stand();
       aktiv = s.aktiv;
       ungeprueft = !s.aktiv;
-      if (!s.aktiv) return;
       const p = await pruefen();
+      // Nothing pinned yet (first check failed): the worker pins now if it can (PC-06). This page
+      // itself came unchecked from the network, so the warning stays until the next load.
+      if (!s.aktiv) return;
       if (p.stand !== "bereit" || pruefung?.stand !== "bereit" || p.version !== pruefung.version) {
         spaeter = false;
       }

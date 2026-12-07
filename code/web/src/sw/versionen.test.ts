@@ -94,7 +94,7 @@ beforeEach(async () => {
   abrufe = [];
   server = build(geheim, "1.0.0", V1);
   v = new Versionen(umgebung());
-  expect(await v.pruefen(true)).toMatchObject({ stand: "bereit", version: "1.0.0" });
+  expect(await v.pruefen()).toEqual({ stand: "aktuell", version: "1.0.0" });
   expect((await v.aktiv())?.version).toBe("1.0.0");
 });
 
@@ -186,9 +186,22 @@ describe("Signierte Versionen im Service Worker", () => {
     speicher = new Speicher();
     v = new Versionen(umgebung());
     server = build(releaseNeu(), "1.0.0", V1);
-    expect(await v.pruefen(true)).toEqual({ stand: "abgelehnt", grund: "signatur" });
+    expect(await v.pruefen()).toEqual({ stand: "abgelehnt", grund: "signatur" });
     expect(await v.aktiv()).toBeUndefined();
     expect(await v.antwort(anfrage("/index.html"))).toBeUndefined();
+  });
+
+  it("PC-06: scheitert die erste Prüfung, pinnt eine spätere Prüfung der Seite nach", async () => {
+    speicher = new Speicher();
+    v = new Versionen(umgebung());
+    const gut = server;
+    server = { ...gut, sig: "kaputt" };
+    expect((await v.pruefen()).stand).toBe("fehler");
+    expect(await v.aktiv()).toBeUndefined();
+    server = gut;
+    expect(await v.pruefen()).toEqual({ stand: "aktuell", version: "1.0.0" });
+    expect((await v.aktiv())?.version).toBe("1.0.0");
+    expect(await inhalt("/index.html")).toBe("<p>eins</p>");
   });
 
   it("vergleicht Versionen numerisch", () => {
