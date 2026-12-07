@@ -3,7 +3,7 @@
   import { istEigenstaendig, mobilesSystem } from "../lib/geraet";
   import { linkHerkunft } from "../lib/herkunft";
   import type { Konto } from "../lib/konto";
-  import { MINDESTLAENGE, MINDESTSTUFE, nameGueltig, staerke } from "../lib/passphrase";
+  import { nameGueltig, passphraseErzeugen, type Vorschlag } from "../lib/passphrase";
   import HomeBildschirm from "../teile/HomeBildschirm.svelte";
 
   interface Props {
@@ -38,8 +38,8 @@
   // svelte-ignore state_referenced_locally
   let einladung = $state(einladungVorgabe);
   let name = $state("");
-  let passphrase = $state("");
-  let wiederholung = $state("");
+  // New accounts only get the generated passphrase (BA-16 T06, AE-01); no own input.
+  let vorschlag = $state<Vorschlag>(passphraseErzeugen());
   let verstanden = $state(false);
   let laeuft = $state(false);
   let fehler = $state("");
@@ -48,11 +48,9 @@
   let verfuegbar = $state<Verfuegbar>("");
   let verfuegbarText = $state("");
 
-  const st = $derived(staerke(passphrase));
   const nameOk = $derived(nameGueltig(name));
-  const gleich = $derived(passphrase === wiederholung);
   const bereit = $derived(
-    nameOk && verfuegbar !== "vergeben" && st.stufe >= MINDESTSTUFE && gleich && verstanden && !laeuft,
+    nameOk && verfuegbar !== "vergeben" && verstanden && !laeuft,
   );
 
   // Availability check (debounced). The server answers only with a valid invite.
@@ -88,8 +86,8 @@
     laeuft = true;
     fehler = "";
     try {
-      await konto.registrieren(name, einladung, passphrase);
-      passphrase = wiederholung = "";
+      await konto.registrieren(name, einladung, vorschlag.text);
+      vorschlag = { woerter: [], zahl: "", text: "" };
       // Never blocks the new account: a failed subscription can be retried in Einstellungen.
       if (pushWunsch && konto.p.push.erlaubnis() === "erlaubt") await konto.pushEinschalten().catch(() => undefined);
       fertig();
@@ -177,22 +175,20 @@
     </div>
 
     <div class="feld">
-      <label for="pass">Passphrase</label>
-      <input id="pass" type="password" bind:value={passphrase} autocomplete="new-password"
-        aria-describedby="pass-info" />
-      <p id="pass-info" class="info" class:gut={st.stufe === 3} class:schlecht={passphrase !== "" && st.stufe <= 1}
-        aria-live="polite">
-        {passphrase === "" ? `Mindestens ${MINDESTLAENGE} Zeichen, am besten mehrere zufällige Wörter.` : st.text}
-      </p>
-    </div>
-
-    <div class="feld">
-      <label for="pass2">Passphrase wiederholen</label>
-      <input id="pass2" type="password" bind:value={wiederholung} autocomplete="new-password"
-        aria-invalid={wiederholung !== "" && !gleich} aria-describedby="pass2-info" />
-      <p id="pass2-info" class="info" class:schlecht={wiederholung !== "" && !gleich} aria-live="polite">
-        {wiederholung !== "" && !gleich ? "Die Passphrasen stimmen nicht überein." : ""}
-      </p>
+      <p class="label" id="pass-titel">Deine Passphrase</p>
+      <p class="info">Zufällig erzeugt: 12 Wörter und eine Zahl. Schreib sie genau so auf – mit Leerzeichen und in dieser
+        Reihenfolge – auf Papier oder in einen Passwortmanager.</p>
+      <ol class="passphrase" aria-labelledby="pass-titel" translate="no">
+        {#each vorschlag.text.split(" ") as teil, i (i)}
+          <li class:zahl={teil === vorschlag.zahl}>{teil}</li>
+        {/each}
+      </ol>
+      <p class="info passtext" translate="no" data-passphrase={vorschlag.text}>{vorschlag.text}</p>
+      <div class="zeile">
+        <button class="knopf zweit klein" type="button" onclick={() => { vorschlag = passphraseErzeugen(); verstanden = false; }}>
+          Neuer Vorschlag
+        </button>
+      </div>
     </div>
 
     <div class="warnung" role="note">
@@ -230,6 +226,13 @@
   .hinweise ul { margin: .5rem 0 1rem; padding-left: 1.2rem; }
   .hinweise li { margin: .5rem 0; color: var(--leise); }
   .hinweise li strong { color: var(--text, inherit); }
+  .label { font-weight: 600; margin: 0 0 .25rem; }
+  .passphrase { list-style: none; padding: 0; margin: .75rem 0 .5rem; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .4rem; }
+  .passphrase li { padding: .45rem .6rem; border: 1px solid var(--rand, currentColor); border-radius: .5rem;
+    font-family: ui-monospace, monospace; font-size: 1rem; overflow-wrap: anywhere; }
+  .passphrase li.zahl { font-weight: 700; }
+  .passtext { font-family: ui-monospace, monospace; user-select: all; overflow-wrap: anywhere; }
   .warnung p { margin: 0 0 .5rem; }
   .haken { display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; }
   .rechtliches { margin: 1.5rem 0 0; color: var(--leise); font-size: .9rem; }

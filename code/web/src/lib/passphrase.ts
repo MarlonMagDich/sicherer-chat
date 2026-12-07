@@ -1,4 +1,6 @@
-// Passphrase rules and a rough strength hint (no external word lists).
+// Passphrase rules, a rough strength hint and the generator for new accounts (BA-16 T06).
+
+import { WOERTER } from "./woerter";
 
 export const MINDESTLAENGE = 12;
 
@@ -87,4 +89,42 @@ export function staerke(p: string): Staerke {
 /** Username rule of the server: `[a-z0-9_.]{3,32}`. */
 export function nameGueltig(name: string): boolean {
   return /^[a-z0-9_.]{3,32}$/.test(name);
+}
+
+/** Words in a generated passphrase (BA-16, AE-01): 12 capitalised words plus one number. */
+export const VORSCHLAG_WOERTER = 12;
+
+export interface Vorschlag {
+  /** The 12 words in order (the number is not counted). */
+  woerter: string[];
+  /** Two-digit number 10–99. */
+  zahl: string;
+  /** Text the account is created with: words and number separated by spaces. */
+  text: string;
+}
+
+/** Fills the array with random values (default `crypto.getRandomValues`; tests inject). */
+export type Zufallsquelle = (a: Uint32Array<ArrayBuffer>) => Uint32Array<ArrayBuffer>;
+
+/** Uniform integer in [0, n) from `crypto.getRandomValues` (rejection sampling, no modulo bias). */
+export function zufallsZahl(n: number, quelle: Zufallsquelle = (a) => crypto.getRandomValues(a)): number {
+  if (!Number.isInteger(n) || n < 1 || n > 2 ** 32) throw new RangeError("n");
+  const grenze = 2 ** 32 - (2 ** 32 % n);
+  const puffer = new Uint32Array(1);
+  for (;;) {
+    const x = quelle(puffer)[0];
+    if (x < grenze) return x % n;
+  }
+}
+
+/**
+ * New passphrase: 12 words from the German list (≈ 9.4 bits each, ≈ 113 bits) and a number
+ * 10–99 at a random position (≈ 10 bits more). Words may repeat, as in Diceware.
+ */
+export function passphraseErzeugen(quelle?: Zufallsquelle): Vorschlag {
+  const woerter = Array.from({ length: VORSCHLAG_WOERTER }, () => WOERTER[zufallsZahl(WOERTER.length, quelle)]);
+  const zahl = String(10 + zufallsZahl(90, quelle));
+  const teile = [...woerter];
+  teile.splice(zufallsZahl(VORSCHLAG_WOERTER + 1, quelle), 0, zahl);
+  return { woerter, zahl, text: teile.join(" ") };
 }
