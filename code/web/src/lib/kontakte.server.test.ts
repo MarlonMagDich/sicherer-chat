@@ -244,4 +244,24 @@ describe("Kontakte gegen den lokalen Server", () => {
     expect(ke?.zustand).toBe("schluessel_geaendert");
     expect(ke?.neueIdentitaet).toBe(b64(gustav.kb.identitaet()));
   }, 60_000);
+
+  it("PA2-02: Anfrage, deren Name im Verzeichnis einem anderen Konto gehört, wird verworfen", async () => {
+    // A patched client can put any name into its credential (the registration signature only
+    // covers what its own core signs). Simulated from the receiver's side: the directory entry
+    // of the claimed name „alice“ belongs to another account (bert's certificates).
+    const ida = clients.get("ida")!;
+    const echt = ida.api.verzeichnis.bind(ida.api);
+    const fremd = await echt("bert");
+    const spion = vi.spyOn(ida.api, "verzeichnis").mockImplementation((n) => (n === "alice" ? Promise.resolve(fremd) : echt(n)));
+    const vorher = ida.kb.gruppen().length;
+    await clients.get("alice")!.beziehungen.aufbauen("ida", "name");
+    await ida.eingangAbholen();
+    expect((await ida.beziehungen.anfragen()).map((a) => a.name)).not.toContain("alice");
+    expect(ida.kb.gruppen().length).toBe(vorher);
+    spion.mockRestore();
+    // With the matching directory entry a request arrives.
+    await clients.get("emil")!.beziehungen.aufbauen("ida", "name");
+    await ida.eingangAbholen();
+    expect((await ida.beziehungen.anfragen()).map((a) => a.name)).toContain("emil");
+  }, 60_000);
 });

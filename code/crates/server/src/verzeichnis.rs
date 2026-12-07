@@ -31,6 +31,35 @@ pub fn routen() -> Router<Zustand> {
     Router::new()
         .route("/api/schluesselpakete", get(status).post(hochladen))
         .route("/api/schluesselpakete/{name}", get(abrufen))
+        .route("/api/verzeichnis/{name}", get(verzeichnis))
+}
+
+/// Inbox certificates of all devices of `name` (consumes nothing). Clients check that the
+/// account behind a self-asserted username in a contact request really owns that name
+/// (BA-13 PA2-02). Limited per account only, so nobody can block lookups of a victim's name.
+async fn verzeichnis(
+    State(z): State<Zustand>,
+    s: Sitzung,
+    Pfad(name): Pfad<String>,
+) -> Result<Json<Value>, Fehler> {
+    z.begrenzer
+        .zaehlen(s.konto_schluessel("verzeichnis"), grenze::VERZEICHNIS, z.jetzt())?;
+    if !name_gueltig(&name) {
+        return Err(Fehler::NichtGefunden);
+    }
+    let conn = z.db();
+    let ausweise: Vec<Vec<u8>> = conn
+        .prepare(
+            "SELECT g.credential FROM geraete g JOIN konten k ON k.id = g.konto
+             WHERE k.name = ?1 ORDER BY g.id",
+        )?
+        .query_map([&name], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    if ausweise.is_empty() {
+        return Err(Fehler::NichtGefunden);
+    }
+    let ausweise: Vec<String> = ausweise.iter().map(|a| b64(a)).collect();
+    Ok(Json(json!({ "ausweise": ausweise })))
 }
 
 #[derive(Deserialize)]

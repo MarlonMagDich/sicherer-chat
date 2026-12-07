@@ -21,6 +21,8 @@ pub mod grenze {
     pub const NAMENSPRUEFUNG: (u32, u64) = (60, 3600);
     /// Key-package lookups per account (PB-02).
     pub const SCHLUESSELPAKETE: (u32, u64) = (60, 3600);
+    /// Directory lookups (name → inbox certificates) per account (PA2-02).
+    pub const VERZEICHNIS: (u32, u64) = (120, 3600);
     /// Key-package lookups of one name by all callers together (PB-02: draining).
     pub const SCHLUESSELPAKETE_ZIEL: (u32, u64) = (30, 3600);
     /// Contact-request deposits per sending account (PB-02: name probing by deposit).

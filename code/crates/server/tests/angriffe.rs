@@ -239,3 +239,26 @@ async fn token_raten() {
         "{status:?}"
     );
 }
+
+/// PA2-02: the directory returns the inbox certificates stored for a name without consuming
+/// anything; unknown names are `nicht_gefunden`; one caller's limit never blocks another.
+#[tokio::test]
+async fn verzeichnis_liefert_ausweise_ohne_verbrauch() {
+    let u = umgebung();
+    let (s, b) = u.http("GET", "/api/verzeichnis/bob", &u.alice, Body::empty()).await;
+    assert_eq!(s, StatusCode::OK);
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!(v["ausweise"], json!([b64(&[0u8])]));
+    let (s, _) = u.http("GET", "/api/verzeichnis/niemand", &u.alice, Body::empty()).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let mut abgewiesen = 0;
+    for _ in 0..130 {
+        let (s, _) = u.http("GET", "/api/verzeichnis/bob", &u.alice, Body::empty()).await;
+        if s == StatusCode::TOO_MANY_REQUESTS {
+            abgewiesen += 1;
+        }
+    }
+    assert_eq!(abgewiesen, 130 + 2 - 120);
+    let (s, _) = u.http("GET", "/api/verzeichnis/bob", &u.bob, Body::empty()).await;
+    assert_eq!(s, StatusCode::OK);
+}

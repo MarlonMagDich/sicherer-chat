@@ -290,6 +290,9 @@ export class Beziehungen {
     if ((await this.u.kontakte.zuGruppe(id)) || (await this.u.kontakte.zuName(erste.benutzername))) {
       return verwerfen();
     }
+    // The username in the credential is self-asserted: the server directory entry of that name
+    // must belong to the same account (PA2-02). Lookup errors discard too (fail closed).
+    if (!(await this.nameGehoert(erste.benutzername, erste.identitaet).catch(() => false))) return verwerfen();
     const l = await lokalLesen(this.u.ablage);
     if (l.anfragen.some((a) => a.name === erste.benutzername)) return verwerfen();
 
@@ -329,6 +332,14 @@ export class Beziehungen {
     const kontakt = await this.kontaktAnlegen(gruppe, erste.benutzername, erste.identitaet, weg, fremde, postfach, ausFoto);
     await this.u.speichern();
     return kontakt;
+  }
+
+  /** Whether the directory entry of `name` holds an inbox certificate of account `identitaet`. */
+  private async nameGehoert(name: string, identitaet: Uint8Array): Promise<boolean> {
+    for (const a of await this.u.api.verzeichnis(name)) {
+      if (await this.u.k.rufen("ausweisVon", a, identitaet)) return true;
+    }
+    return false;
   }
 
   private async postfach(gruppe: Uint8Array): Promise<Gruppenpostfach> {

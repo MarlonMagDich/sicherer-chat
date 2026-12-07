@@ -103,6 +103,7 @@ export function befehleErstellen() {
     verschliessen: (ausweis: Uint8Array, identitaet: Uint8Array, art: UmschlagArt, nutzlast: Uint8Array): Uint8Array =>
       k().verschliessen(ausweis, identitaet, art, nutzlast),
     ausweisGeraet: (ausweis: Uint8Array): Uint8Array => k().ausweisGeraet(ausweis),
+    ausweisVon: (ausweis: Uint8Array, identitaet: Uint8Array): boolean => k().ausweisVon(ausweis, identitaet),
     oeffnen: (umschlag: Uint8Array): Geoeffnet => k().oeffnen(umschlag) as Geoeffnet,
     sicherheitsnummer: (fremd: Uint8Array): Sicherheitsnummer => k().sicherheitsnummer(fremd) as Sicherheitsnummer,
     gruppeLoeschen: (gruppe: Uint8Array): void => k().gruppeLoeschen(gruppe),

@@ -374,6 +374,12 @@ impl Kern {
         ))
     }
 
+    /// Whether a directory inbox certificate belongs to the account `identitaet` (PA2-02).
+    #[wasm_bindgen(js_name = ausweisVon)]
+    pub fn ausweis_von(&self, ausweis: &[u8], identitaet: &[u8]) -> bool {
+        self.s.ausweis_von(ausweis, identitaet)
+    }
+
     /// `{ art, nutzlast }`.
     pub fn oeffnen(&self, umschlag: &[u8]) -> Result<JsValue, JsError> {
         let (art, n) = self.s.oeffnen(umschlag).map_err(f)?;

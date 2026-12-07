@@ -342,6 +342,16 @@ impl Sitzung {
         Ok(aw.inhalt.geraet_id)
     }
 
+    /// True when the inbox certificate `ausweis` (from the server directory entry of a name) is
+    /// signed by the account `identitaet`: binds a self-asserted username to that account
+    /// (BA-13 PA2-02).
+    pub fn ausweis_von(&self, ausweis: &[u8], identitaet: &[u8]) -> bool {
+        let Ok(id) = KontoIdentitaet::tls_deserialize_exact_bytes(identitaet) else {
+            return false;
+        };
+        Postfachausweis::tls_deserialize_exact_bytes(ausweis).is_ok_and(|aw| aw.pruefen(&id).is_ok())
+    }
+
     pub fn oeffnen(&self, bytes: &[u8]) -> Ergebnis<(Art, Vec<u8>)> {
         umschlag::oeffnen(&self.anbieter, &self.postfach, bytes)
     }

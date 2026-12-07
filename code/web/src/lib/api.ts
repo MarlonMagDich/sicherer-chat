@@ -279,6 +279,12 @@ export class Api {
     }));
   }
 
+  /** Inbox certificates of all devices of `name` (consumes nothing; PA2-02). */
+  async verzeichnis(name: string): Promise<Uint8Array[]> {
+    const v = (await this.mitSitzung("GET", `/api/verzeichnis/${encodeURIComponent(name)}`)) as { ausweise: string[] };
+    return v.ausweise.map(ausB64);
+  }
+
   // ---- devices (BA-09) ----
 
   /** One-time ticket that lets one new device join this account (10 min). */
