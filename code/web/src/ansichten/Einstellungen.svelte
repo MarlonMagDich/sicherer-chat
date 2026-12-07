@@ -353,6 +353,10 @@
         <span>Auf diesem Gerät benachrichtigen</span>
       </label>
       <p>Du siehst nur „Neue Nachricht“ – ohne Absender und Inhalt. Wer geschrieben hat, siehst du erst in der App.</p>
+      <p class="push-hinweis" role="note">Benachrichtigungen laufen über Apple bzw. Google, im Browser über den Push-Dienst deines Browsers. Diese
+      Dienste sehen, dass und wann dein Gerät eine Benachrichtigung bekommt – nicht von wem und nicht den Inhalt.</p>
+      <p>Ohne Benachrichtigungen holt der Chat neue Nachrichten nur ab, solange er geöffnet ist – du erfährst
+      dann erst beim nächsten Öffnen davon.</p>
     {:else}
       <p>Dieser Browser unterstützt keine Benachrichtigungen. Auf dem iPhone geht es, wenn du die App zum Home-Bildschirm hinzufügst.</p>
     {/if}
@@ -459,4 +463,5 @@
   @media (min-width: 40rem) {
     .einladung { grid-template-columns: 15rem minmax(0, 1fr); }
   }
+  .push-hinweis { color: var(--text); border-left: 3px solid var(--akzent); padding-left: .6rem; }
 </style>

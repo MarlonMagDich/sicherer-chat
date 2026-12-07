@@ -128,6 +128,10 @@
     <h2>Möchtest du Benachrichtigungen?</h2>
     <p>Bei einer neuen Nachricht zeigt dein Gerät nur „Neue Nachricht“ – ohne Absender und ohne Inhalt. Du kannst
       das später in den Einstellungen ändern.</p>
+    <p class="push-hinweis" role="note">Benachrichtigungen laufen über Apple bzw. Google, im Browser über den Push-Dienst deines Browsers. Diese
+      Dienste sehen, dass und wann dein Gerät eine Benachrichtigung bekommt – nicht von wem und nicht den Inhalt.</p>
+    <p>Ohne Benachrichtigungen holt der Chat neue Nachrichten nur ab, solange er geöffnet ist – du erfährst
+      dann erst beim nächsten Öffnen davon.</p>
     <div class="zeile">
       <button class="knopf" type="button" onclick={() => frageBeantworten(true)} disabled={frageLaeuft}>Ja, benachrichtigen</button>
       <button class="knopf zweit" type="button" onclick={() => frageBeantworten(false)} disabled={frageLaeuft}>Nein, danke</button>
@@ -279,4 +283,5 @@
   .rechtliches { margin: 1.5rem 0 0; color: var(--leise); font-size: .9rem; }
   .rechtliches a { color: var(--leise); }
   .haken input { width: 1.25rem; height: 1.25rem; margin: .15rem 0 0; flex: none; }
+  .push-hinweis { color: var(--text); border-left: 3px solid var(--akzent); padding-left: .6rem; }
 </style>
