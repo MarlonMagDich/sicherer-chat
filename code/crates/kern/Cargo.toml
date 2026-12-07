@@ -25,3 +25,8 @@ openmls = { version = "=0.10.0-rc.1", features = ["js"] }
 wasm-bindgen = "0.2"
 getrandom = { version = "0.4", features = ["wasm_js"] }
 js-sys = "0.3.107"
+
+# Reproducible wasm (BA-11): the producers section names the wasm-bindgen build (prebuilt
+# download "0.2.130 (hash)" vs cargo-installed "0.2.130"); strip it so both builders match.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O", "--strip-producers"]
