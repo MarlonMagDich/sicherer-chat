@@ -4,9 +4,13 @@
 // Argon2id(passphrase) from the crypto core (64 MiB, t = 3, 16-byte salt).
 //
 // Record layout: u8 version = 1 ‖ IV(12) ‖ ciphertext+tag.
+//
+// Record names are not stored in plaintext (PC-13): the stored key is `n1:` ‖ base64url(
+// HMAC-SHA-256(name key, name)); the random 32-byte name key is itself a record `namen`
+// (encrypted under the data key). Stores from before are migrated once on unlock.
 import { rufen } from "../kern";
 import type { Ableitung, Plattform } from "../plattform";
-import { wischen, zufall } from "./bytes";
+import { b64, wischen, zufall } from "./bytes";
 
 export type Ableiten = (
   passphrase: Uint8Array,
@@ -19,6 +23,9 @@ export type Ableiten = (
 export const STANDARD = { speicherKib: 64 * 1024, durchlaeufe: 3 } as const;
 const VERSION = 1;
 const AAD_PRAEFIX = "sicherer-chat/datensatz/v1\0";
+/** Stored name of the record holding the name key. */
+const NAMEN = "namen";
+const NAME_PRAEFIX = "n1:";
 
 const argon2id: Ableiten = (p, s, m, t) => rufen("argon2id", p, s, m, t);
 
@@ -28,6 +35,7 @@ function kodieren(passphrase: string): Uint8Array {
 
 export class Tresor {
   private schluessel: CryptoKey | undefined;
+  private namen: CryptoKey | undefined;
 
   constructor(
     private readonly p: Plattform,
@@ -36,7 +44,7 @@ export class Tresor {
   ) {}
 
   get offen(): boolean {
-    return this.schluessel !== undefined;
+    return this.schluessel !== undefined && this.namen !== undefined;
   }
 
   /** Whether this device holds an account store. */
@@ -62,6 +70,7 @@ export class Tresor {
     await this.p.speicher.leeren();
     const a = this.neueAbleitung();
     this.schluessel = await this.p.schluesselablage.einrichten(await this.kek(passphrase, a), a);
+    await this.namenOeffnen();
   }
 
   /** Opens the store; false for a wrong passphrase. */
@@ -69,12 +78,41 @@ export class Tresor {
     const a = await this.p.schluesselablage.ableitung();
     if (!a) return false;
     this.schluessel = await this.p.schluesselablage.entsperren(await this.kek(passphrase, a));
+    if (this.schluessel) await this.namenOeffnen();
     return this.offen;
   }
 
   /** Forgets the data key; records stay encrypted on the device. */
   sperren(): void {
     this.schluessel = undefined;
+    this.namen = undefined;
+  }
+
+  /** Loads (or creates) the name key and moves records with plaintext names (PC-13). */
+  private async namenOeffnen(): Promise<void> {
+    let roh = await this.rohLesen(NAMEN);
+    if (!roh) {
+      roh = zufall(32);
+      await this.rohSchreiben(NAMEN, roh);
+    }
+    try {
+      this.namen = await crypto.subtle.importKey("raw", roh as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    } finally {
+      wischen(roh);
+    }
+    for (const alt of await this.p.speicher.schluessel("daten")) {
+      if (alt === NAMEN || alt.startsWith(NAME_PRAEFIX)) continue;
+      const daten = await this.rohLesen(alt);
+      if (daten) await this.rohSchreiben(await this.intern(alt), daten);
+      await this.p.speicher.entfernen("daten", alt);
+    }
+  }
+
+  /** Stored name of a record. */
+  private async intern(name: string): Promise<string> {
+    if (!this.namen) throw new Error("Speicher gesperrt");
+    const mac = await crypto.subtle.sign("HMAC", this.namen, new TextEncoder().encode(name));
+    return NAME_PRAEFIX + b64(new Uint8Array(mac));
   }
 
   /** Re-wraps the data key under a new passphrase; records are untouched. */
@@ -102,6 +140,15 @@ export class Tresor {
   }
 
   async schreiben(name: string, daten: Uint8Array): Promise<void> {
+    await this.rohSchreiben(await this.intern(name), daten);
+  }
+
+  async lesen(name: string): Promise<Uint8Array | undefined> {
+    return this.rohLesen(await this.intern(name));
+  }
+
+  /** Writes a record under its stored name (bound as associated data). */
+  private async rohSchreiben(name: string, daten: Uint8Array): Promise<void> {
     const iv = zufall(12);
     const ct = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv: iv as BufferSource, additionalData: new TextEncoder().encode(AAD_PRAEFIX + name) },
@@ -115,7 +162,7 @@ export class Tresor {
     await this.p.speicher.schreiben("daten", name, satz);
   }
 
-  async lesen(name: string): Promise<Uint8Array | undefined> {
+  private async rohLesen(name: string): Promise<Uint8Array | undefined> {
     const k = this.k();
     const satz = await this.p.speicher.lesen("daten", name);
     if (!satz) return undefined;
@@ -147,7 +194,7 @@ export class Tresor {
     }
   }
 
-  entfernen(name: string): Promise<void> {
-    return this.p.speicher.entfernen("daten", name);
+  async entfernen(name: string): Promise<void> {
+    await this.p.speicher.entfernen("daten", await this.intern(name));
   }
 }

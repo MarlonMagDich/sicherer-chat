@@ -89,7 +89,11 @@ describe("Konto", () => {
     const g = server.registriert?.geraet as Record<string, string>;
     expect(g.postfach).not.toBe(konto.daten?.postfachToken);
     expect(server.uploads).toEqual([{ pakete: ZIEL, reserve: true }]);
-    expect(await p.speicher.schluessel("daten")).toEqual(["kern", "konto"]);
+    // Records „kern“ and „konto“ under hashed names, plus the name key (PC-13).
+    const namen = await p.speicher.schluessel("daten");
+    expect(namen).toHaveLength(3);
+    expect(namen).toContain("namen");
+    expect(namen.filter((n) => n.startsWith("n1:"))).toHaveLength(2);
     expect(konto.offen).toBe(true);
   });
 

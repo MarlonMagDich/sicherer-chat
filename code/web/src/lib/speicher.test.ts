@@ -43,15 +43,37 @@ describe("Tresor", () => {
   it("raw records are unreadable and bound to their name", async () => {
     await tresor.einrichten("pass wort eins");
     const klar = text.encode("sichtbar? nein sichtbar");
+    let a = "";
+    const gespeichert = async () => (a = (await p.speicher.schluessel("daten")).find((n) => n !== "namen")!);
     await tresor.schreiben("a", klar);
-    const roh = (await p.speicher.lesen("daten", "a"))!;
+    const roh = (await p.speicher.lesen("daten", await gespeichert()))!;
     expect(roh[0]).toBe(1);
     expect(Buffer.from(roh).includes(Buffer.from("sichtbar"))).toBe(false);
     const ablage = new TextDecoder().decode((await p.speicher.lesen("ablage", "datenschluessel"))!);
     expect(ablage).not.toContain("pass wort");
     // Swapping a record under another name fails authentication.
-    await p.speicher.schreiben("daten", "b", roh);
+    await tresor.schreiben("b", text.encode("anders"));
+    const b = (await p.speicher.schluessel("daten")).find((n) => n !== "namen" && n !== a)!;
+    await p.speicher.schreiben("daten", b, roh);
     await expect(tresor.lesen("b")).rejects.toThrow();
+  });
+
+  it("PC-13: record names are not stored in plaintext; old stores are migrated on unlock", async () => {
+    await tresor.einrichten("pass wort eins");
+    await tresor.schreiben("chat:gruppe-1", text.encode("x"));
+    const namen = await p.speicher.schluessel("daten");
+    expect(namen.join(" ")).not.toContain("gruppe-1");
+    // A store from before PC-13: record under its plaintext name.
+    const roh = tresor as unknown as { rohSchreiben(n: string, d: Uint8Array): Promise<void> };
+    await roh.rohSchreiben("datei:alt", text.encode("alte Datei"));
+    expect(await p.speicher.schluessel("daten")).toContain("datei:alt");
+    tresor.sperren();
+    expect(await tresor.entsperren("pass wort eins")).toBe(true);
+    expect(await p.speicher.schluessel("daten")).not.toContain("datei:alt");
+    expect(new TextDecoder().decode(await tresor.lesen("datei:alt"))).toBe("alte Datei");
+    expect(new TextDecoder().decode(await tresor.lesen("chat:gruppe-1"))).toBe("x");
+    await tresor.entfernen("datei:alt");
+    expect(await tresor.lesen("datei:alt")).toBeUndefined();
   });
 
   it("wrong passphrase does not open", async () => {
@@ -64,11 +86,12 @@ describe("Tresor", () => {
   it("passphrase change re-wraps without touching records", async () => {
     await tresor.einrichten("alt alt alt");
     await tresor.schreiben("kern", text.encode("x"));
-    const vorher = await p.speicher.lesen("daten", "kern");
+    const kern = (await p.speicher.schluessel("daten")).find((n) => n !== "namen")!;
+    const vorher = await p.speicher.lesen("daten", kern);
     const salzVorher = (await p.schluesselablage.ableitung())!.salz;
     expect(await tresor.passphraseAendern("falsch", "neu neu neu")).toBe(false);
     expect(await tresor.passphraseAendern("alt alt alt", "neu neu neu")).toBe(true);
-    expect(await p.speicher.lesen("daten", "kern")).toEqual(vorher);
+    expect(await p.speicher.lesen("daten", kern)).toEqual(vorher);
     expect((await p.schluesselablage.ableitung())!.salz).not.toEqual(salzVorher);
     tresor.sperren();
     expect(await tresor.entsperren("alt alt alt")).toBe(false);
