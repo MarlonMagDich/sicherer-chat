@@ -10,8 +10,8 @@ const config: CapacitorConfig = {
   android: {
     allowMixedContent: false,
     captureInput: true,
-    // Release builds never allow WebView debugging (T05); debug builds keep it for development.
-    webContentsDebuggingEnabled: false,
+    // `webContentsDebuggingEnabled` unset: Capacitor enables WebView debugging only in debuggable
+    // (debug) builds, never in release (T05); the CI smoke test drives the debug build (T09).
   },
   plugins: {
     PushNotifications: { presentationOptions: [] },

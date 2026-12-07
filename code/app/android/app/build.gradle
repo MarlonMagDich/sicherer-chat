@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "de.marlonmagdich.chat"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // CI sets both (BA-14 T07): versionCode = run number + offset, versionName = web version.
+        versionCode((System.getenv("APP_VERSION_CODE") ?: "1") as Integer)
+        versionName(System.getenv("APP_VERSION_NAME") ?: "0.0.0-lokal")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +23,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Upload key only from the environment (CI: GitHub secrets copied from the vault entry
+    // `android-upload-schluessel`); without it the release build stays unsigned.
+    signingConfigs {
+        release {
+            def datei = System.getenv("ANDROID_KEYSTORE_DATEI")
+            if (datei) {
+                storeFile file(datei)
+                storeType "pkcs12"
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORT")
+                keyAlias "upload"
+                keyPassword System.getenv("ANDROID_KEYSTORE_PASSWORT")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv("ANDROID_KEYSTORE_DATEI")) signingConfig signingConfigs.release
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

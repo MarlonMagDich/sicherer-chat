@@ -1,0 +1,170 @@
+# Android app (BA-14, D-21): web build (reproducible, checked against the signed release),
+# Capacitor sync, signed AAB, upload to the Play internal track with fastlane supply.
+# Secrets come from the vault via code/werkzeuge/github-secrets.sh and are never echoed.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "code/app/**"
+      - "code/web/**"
+      - "code/crates/kern/**"
+      - "code/release/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "code/app/**"
+      - "code/web/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+    inputs:
+      hochladen:
+        description: "Upload to the Play internal track"
+        type: boolean
+        default: true
+      status:
+        description: "Release status (draft until the app is published once)"
+        type: choice
+        options: [draft, completed]
+        default: draft
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WASM_PACK_VERSION: "0.15.1"
+  FASTLANE_VERSION: "2.242.0"
+
+jobs:
+  bauen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
+      version_name: ${{ steps.version.outputs.name }}
+      signiert: ${{ steps.signiert.outputs.ok }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.22.3"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/wasm-pack
+            ~/.cargo/registry
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml', 'code/app/android/**/*.gradle', 'code/app/android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Rust toolchain and wasm-pack
+        working-directory: code
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          command -v wasm-pack >/dev/null && wasm-pack --version | grep -q "$WASM_PACK_VERSION" \
+            || cargo install --locked wasm-pack --version "$WASM_PACK_VERSION"
+      - name: Web build (reproducible)
+        run: bash code/build/bauen.sh
+      - name: Web build matches the signed release
+        id: signiert
+        working-directory: code
+        run: |
+          cp release/manifest.sig.json web/dist/manifest.sig.json
+          cp release/versionen.json web/dist/versionen.json
+          if node werkzeuge/release.mjs pruefen; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
+            echo "::warning::web/dist does not match the signed release manifest (sign with scripts/release-signieren.sh before uploading)"
+            echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+          sha256sum web/dist/manifest.sig.json
+      - name: Version
+        id: version
+        working-directory: code
+        run: |
+          echo "code=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+          echo "name=$(node -p 'require("./web/package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Capacitor sync
+        working-directory: code/app
+        run: |
+          npm ci --no-audit --no-fund
+          npx cap sync android
+      - name: Firebase config and upload key
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          umask 077
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > code/app/android/app/google-services.json
+          else echo "::warning::GOOGLE_SERVICES_JSON missing – build without FCM"; fi
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.p12"
+            echo "ANDROID_KEYSTORE_DATEI=$RUNNER_TEMP/upload.p12" >> "$GITHUB_ENV"
+          else echo "::warning::ANDROID_KEYSTORE_B64 missing – release build unsigned"; fi
+      - name: Gradle (AAB release, APK debug)
+        working-directory: code/app/android
+        env:
+          ANDROID_KEYSTORE_PASSWORT: ${{ secrets.ANDROID_KEYSTORE_PASSWORT }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: ./gradlew --no-daemon --console=plain -q bundleRelease assembleDebug
+      - name: Remove secrets from the workspace
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12" code/app/android/app/google-services.json
+      - name: Checksums
+        working-directory: code/app/android/app/build/outputs
+        run: sha256sum bundle/release/*.aab apk/debug/*.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-${{ steps.version.outputs.code }}
+          path: |
+            code/app/android/app/build/outputs/bundle/release/*.aab
+            code/app/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  hochladen:
+    needs: [bauen]
+    # Uploads only builds whose bundled web code is the signed release.
+    if: >-
+      needs.bauen.outputs.signiert == 'true' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.hochladen))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-${{ needs.bauen.outputs.version_code }}
+          path: artefakt
+      - name: fastlane supply → internal track
+        env:
+          PLAY_DIENSTKONTO_JSON: ${{ secrets.PLAY_DIENSTKONTO_JSON }}
+          STATUS: ${{ inputs.status || 'draft' }}
+        run: |
+          if [ -z "$PLAY_DIENSTKONTO_JSON" ]; then echo "::error::PLAY_DIENSTKONTO_JSON missing"; exit 1; fi
+          umask 077
+          printf '%s' "$PLAY_DIENSTKONTO_JSON" > "$RUNNER_TEMP/play.json"
+          trap 'rm -f "$RUNNER_TEMP/play.json"' EXIT
+          gem install --no-document fastlane -v "$FASTLANE_VERSION" >/dev/null
+          fastlane run supply \
+            package_name:de.marlonmagdich.chat \
+            json_key:"$RUNNER_TEMP/play.json" \
+            aab:"$(ls artefakt/bundle/release/*.aab)" \
+            track:internal \
+            release_status:"$STATUS" \
+            metadata_path:code/app/fastlane/metadata/android \
+            skip_upload_apk:true \
+            skip_upload_changelogs:true
