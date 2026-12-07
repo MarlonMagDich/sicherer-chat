@@ -2,6 +2,7 @@
 // sections (BA-14 Android, BA-15 iOS) via `nativRegistrieren`; until then every environment,
 // including a native shell, gets the web implementation.
 import type { Plattform } from "./typen";
+import { WebArbeiter } from "./web/arbeiter";
 import { WebKamera } from "./web/kamera";
 import { WebPush } from "./web/push";
 import { WebSchluesselablage } from "./web/schluesselablage";
@@ -30,6 +31,7 @@ export function webPlattform(idb?: IDBFactory): Plattform {
     schluesselablage: new WebSchluesselablage(speicher),
     push: new WebPush(),
     kamera: new WebKamera(),
+    arbeiter: new WebArbeiter(),
   };
 }
 

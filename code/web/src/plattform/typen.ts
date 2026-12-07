@@ -73,10 +73,23 @@ export interface Kamera {
   qrAusBild(bild: Blob): Promise<string | null>;
 }
 
+/**
+ * Version-pinning worker (BA-10, PC-11): the web service worker; native apps have none (store
+ * signing), their implementation reports `verfuegbar() === false`.
+ */
+export interface Arbeiter {
+  verfuegbar(): boolean;
+  /** Registers the worker script (no-op when unavailable). */
+  registrieren(): void;
+  /** Sends one request to the active worker and waits for its single answer. */
+  auftrag<T>(nachricht: unknown): Promise<T>;
+}
+
 export interface Plattform {
   art: "web" | "nativ";
   speicher: Speicher;
   schluesselablage: Schluesselablage;
   push: Push;
   kamera: Kamera;
+  arbeiter: Arbeiter;
 }
