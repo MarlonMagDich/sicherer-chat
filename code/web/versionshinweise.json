@@ -1,3 +1,10 @@
 {
-  "0.1.0": ["Erste Version mit signierten Aktualisierungen"]
+  "0.2.0": [
+    "Android-App vorbereitet",
+    "Kontakte melden und blockieren",
+    "Datenschutzerklärung in den Einstellungen"
+  ],
+  "0.1.0": [
+    "Erste Version mit signierten Aktualisierungen"
+  ]
 }
