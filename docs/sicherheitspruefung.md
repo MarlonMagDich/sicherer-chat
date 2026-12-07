@@ -54,7 +54,7 @@ Fix verification of round 1: wirksam for PA-01…PA-08, PC-01, PB-01 (client), P
 
 | Id | Severity | Location | Threat | Finding | Status |
 |---|---|---|---|---|---|
-| PA2-01 | hoch | `web/src/lib/kontogruppe.ts:229-237,286,329-332` | B-02, B-03, B-20 | Own-device Welcome (weg 4) accepted when group and mailbox id match a sync item, without checking the GroupInfo signer; a malicious server (group ids visible) can feed a newly linked device a forked group it can read. | offen |
+| PA2-01 | hoch | `web/src/lib/kontogruppe.ts:229-237,286,329-332` | B-02, B-03, B-20 | Own-device Welcome (weg 4) accepted when group and mailbox id match a sync item, without checking the GroupInfo signer; a malicious server (group ids visible) can feed a newly linked device a forked group it can read. | behoben (`web/src/lib/eigeneswelcome.ts`: GroupInfo signer must be an own leaf; `eigeneswelcome.test.ts`, fails without the check; kontogruppe.ts split first, T-18) |
 | PA2-02 | mittel | `web/src/lib/beziehung.ts:317-322,361-368` | B-01, B-03 | Contact requests / invite codes: contact name taken from the self-asserted credential, not checked against the directory entry for that name → a registered account can pose as "alice" (only marker: „unverifiziert“). | offen |
 | PA2-03 | niedrig | `crates/kern/src/gruppeninfo.rs:143-158` | B-03 | Same username under two different accounts accepted in one group. | offen |
 | PA2-04 | niedrig | `crates/kern/src/gruppeninfo.rs:248`, `crates/kern/src/gruppe.rs:303-325` | B-04 | Admin ReInit to 0x004E still accepted although no successor group exists → group suspended. | offen |
