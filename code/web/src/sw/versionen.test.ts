@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { initSync, releaseNeu, releaseOeffentlich, releasePruefen, releaseSignieren } from "../kern/pkg/kern.js";
-import { Versionen, versionVergleichen, type Umgebung } from "./versionen";
+import { KOPFZEILEN, Versionen, versionVergleichen, type Umgebung } from "./versionen";
 
 const HERKUNFT = "https://chat.example";
 
@@ -108,6 +108,10 @@ describe("Signierte Versionen im Service Worker", () => {
     expect(await v.pruefen()).toEqual({ stand: "aktuell", version: "1.0.0" });
     const r = await v.antwort(anfrage("/index.html"));
     expect(r?.headers.get("content-security-policy")).toContain("default-src 'self'");
+    // PC-07: every server security header (values compared with the server in tests/csp.sh).
+    for (const k of ["strict-transport-security", "permissions-policy", "cross-origin-opener-policy", "x-content-type-options", "referrer-policy"]) {
+      expect(r?.headers.get(k), k).toBe(KOPFZEILEN[k]);
+    }
     // API, foreign files, other origins and non-GET go to the network.
     expect(await v.antwort(anfrage("/api/konto"))).toBeUndefined();
     expect(await v.antwort(anfrage("/versionen.json"))).toBeUndefined();

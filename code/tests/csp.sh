@@ -56,8 +56,15 @@ for pfad in / /index.html /sw.js "$asset" /beliebiger/pfad /api/push; do
     *) [ "$(wert "$k" cache-control)" = "no-cache" ] || nein "$pfad: cache '$(wert "$k" cache-control)'" ;;
   esac
 done
-# Files the service worker caches get the same CSP (sw/versionen.ts), not whatever the server sends.
+[ -n "$(wert "$(kopf /)" permissions-policy)" ] || nein "/: permissions-policy"
+# Files the service worker caches get the same security headers (sw/versionen.ts KOPFZEILEN),
+# not whatever the server sends: every header value the server sets must be in sw.js (PC-07).
 grep -qF "$csp_soll" "$dist/sw.js" || nein "sw.js does not carry the server CSP"
+k="$(kopf /)"
+for name in strict-transport-security referrer-policy permissions-policy x-content-type-options cross-origin-opener-policy; do
+  soll="$(wert "$k" "$name")"
+  [ -n "$soll" ] && grep -qF -- "$soll" "$dist/sw.js" || nein "sw.js does not carry the server header $name ('$soll')"
+done
 
 [ "$fehler" = 0 ] && echo "csp ok"
 exit "$fehler"

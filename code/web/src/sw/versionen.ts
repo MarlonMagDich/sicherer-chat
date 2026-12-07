@@ -16,6 +16,16 @@ export const CSP =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; " +
   "img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
+/** All security headers of the server (statisch.rs `KOPFZEILEN`), compared by tests/csp.sh (PC-07). */
+export const KOPFZEILEN: Readonly<Record<string, string>> = {
+  "content-security-policy": CSP,
+  "strict-transport-security": "max-age=63072000; includeSubDomains",
+  "referrer-policy": "no-referrer",
+  "permissions-policy": "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+  "x-content-type-options": "nosniff",
+  "cross-origin-opener-policy": "same-origin",
+};
+
 export interface Manifest {
   format: 1;
   app: "sicherer-chat";
@@ -95,9 +105,7 @@ function antwortFuer(pfad: string, inhalt: ArrayBuffer): Response {
   return new Response(inhalt, {
     headers: {
       "content-type": TYPEN[endung] ?? "application/octet-stream",
-      "content-security-policy": CSP,
-      "x-content-type-options": "nosniff",
-      "referrer-policy": "no-referrer",
+      ...KOPFZEILEN,
     },
   });
 }
