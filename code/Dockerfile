@@ -20,10 +20,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 RUN curl -sSf "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" -o /tmp/rustup-init \
  && chmod +x /tmp/rustup-init && /tmp/rustup-init -y --profile minimal --default-toolchain none \
  && rm /tmp/rustup-init
-RUN cargo install --locked wasm-pack --version "${WASM_PACK_VERSION}"
-
 WORKDIR /quelle
-COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
+# rustup has no default toolchain: the first cargo call installs the one pinned here.
+COPY rust-toolchain.toml ./
+RUN cargo install --locked wasm-pack --version "${WASM_PACK_VERSION}"
+COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY web/package.json web/package-lock.json web/index.html web/svelte.config.js web/tsconfig.json \
      web/vite.config.ts web/vite.sw.config.ts web/versionshinweise.json web/
