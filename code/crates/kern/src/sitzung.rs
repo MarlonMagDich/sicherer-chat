@@ -349,7 +349,8 @@ impl Sitzung {
         let Ok(id) = KontoIdentitaet::tls_deserialize_exact_bytes(identitaet) else {
             return false;
         };
-        Postfachausweis::tls_deserialize_exact_bytes(ausweis).is_ok_and(|aw| aw.pruefen(&id).is_ok())
+        Postfachausweis::tls_deserialize_exact_bytes(ausweis)
+            .is_ok_and(|aw| aw.pruefen(&id).is_ok())
     }
 
     pub fn oeffnen(&self, bytes: &[u8]) -> Ergebnis<(Art, Vec<u8>)> {

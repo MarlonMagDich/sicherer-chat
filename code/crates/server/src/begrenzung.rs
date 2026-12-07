@@ -23,13 +23,13 @@ pub mod grenze {
     pub const SCHLUESSELPAKETE: (u32, u64) = (60, 3600);
     /// Directory lookups (name → inbox certificates) per account (PA2-02).
     pub const VERZEICHNIS: (u32, u64) = (120, 3600);
-    /// Key-package lookups of one name by all callers together (PB-02: draining).
+    /// Key-package lookups of one name by one account (PB-02; per pair since PB2-02).
     pub const SCHLUESSELPAKETE_ZIEL: (u32, u64) = (30, 3600);
     /// Contact-request deposits per sending account (PB-02: name probing by deposit).
     pub const ANFRAGE: (u32, u64) = (100, 3600);
-    /// Contact requests into one account by all senders (PB-06).
-    pub const ANFRAGE_ZIEL: (u32, u64) = (100, 3600);
-    /// Deposits into one device inbox by all senders (PB-06).
+    /// Contact requests from one account into one account (PB-06; per pair since PB2-02).
+    pub const ANFRAGE_ZIEL: (u32, u64) = (10, 3600);
+    /// Deposits from one account into one device inbox (PB-06; per pair since PB2-02).
     pub const GERAET_ZIEL: (u32, u64) = (600, 3600);
     pub const KONTAKTCODE: (u32, u64) = (20, 3600);
     pub const EINWURF: (u32, u64) = (3000, 3600);
@@ -45,8 +45,8 @@ pub mod grenze {
 }
 
 /// Max counters in memory (PB-03). When full, ended windows are dropped first; if it is still
-/// full, requests with a *new* key are refused (existing keys keep counting), so a flood of
-/// fresh addresses cannot grow memory without bound.
+/// full, an arbitrary eighth of the counters is dropped (PB2-01: bounded memory without a
+/// service-wide lockout; the cost is that some counters restart).
 pub const MAX_SCHLUESSEL: usize = 100_000;
 
 /// One fixed window: start, length, amount counted so far.
@@ -99,7 +99,13 @@ impl Begrenzer {
         if !f.contains_key(&schluessel) && f.len() >= self.kapazitaet {
             f.retain(|_, w| w.start + w.dauer > jetzt);
             if f.len() >= self.kapazitaet {
-                return Err(Fehler::ZuViele);
+                // PB2-01: never refuse everyone. Drop an arbitrary eighth (HashMap order is
+                // randomly seeded per process); a flooder resets mostly its own fresh keys and
+                // needs ~kapazitaet new keys to reset one given counter.
+                let weg: Vec<String> = f.keys().take(self.kapazitaet / 8 + 1).cloned().collect();
+                for k in weg {
+                    f.remove(&k);
+                }
             }
         }
         let start = jetzt - jetzt % dauer;

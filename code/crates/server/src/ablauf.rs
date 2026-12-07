@@ -55,6 +55,10 @@ pub async fn aufraeumen(z: &Zustand) -> Result<Bericht, Fehler> {
             .collect::<Result<Vec<Vec<u8>>, _>>()?;
         b.codes = tx.execute("DELETE FROM einladungen WHERE ablauf_tag < ?1", [heute])?
             + tx.execute("DELETE FROM kontaktcodes WHERE ablauf_tag < ?1", [heute])?;
+        tx.execute(
+            "DELETE FROM einladungen_erstellt WHERE tag <= ?1",
+            [heute - crate::einladungen::EINLADUNGEN_FENSTER_TAGE],
+        )?;
         b.sitzungen = tx.execute("DELETE FROM sitzungen WHERE ablauf_tag < ?1", [heute])?;
         b.schluesselpakete = tx.execute(
             "DELETE FROM schluesselpakete WHERE tag <= ?1",

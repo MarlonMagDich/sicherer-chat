@@ -523,7 +523,7 @@ async fn verzeichnis_ratenbegrenzung_pro_sitzung() {
 #[tokio::test]
 async fn einladungen_pro_konto_begrenzt() {
     let u = Umgebung::mit(|k| k.einladungen_pro_konto = 2);
-    let (alice, _) = u.konto("alice").await;
+    let (alice, alice_geraet) = u.konto("alice").await;
     let mut codes = Vec::new();
     for i in 1..=2 {
         let (s, v) = u
@@ -550,6 +550,30 @@ async fn einladungen_pro_konto_begrenzt() {
         .json(Method::GET, "/api/einladungen", Some(&alice), None)
         .await;
     assert_eq!(v, json!({ "offen": 1, "max": 2 }));
+
+    // PB2-03: consumed invites still count, at most 2 × max per 30 days (here 4).
+    for name in ["carol", "dave"] {
+        let (s, v) = u
+            .json(Method::POST, "/api/einladungen", Some(&alice), None)
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        let (s, _, _) = u.registrieren(name, v["code"].as_str()).await;
+        assert_eq!(s, StatusCode::CREATED);
+    }
+    let (s, v) = u
+        .json(Method::POST, "/api/einladungen", Some(&alice), None)
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::CONFLICT, Some("einladungen_monat"))
+    );
+    u.uhr.vorstellen(31 * 86_400);
+    let (_, v) = anmelden(&u, &alice_geraet).await;
+    let alice = v["sitzung"].as_str().unwrap().to_string();
+    let (s, v) = u
+        .json(Method::POST, "/api/einladungen", Some(&alice), None)
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
 }
 
 #[tokio::test]

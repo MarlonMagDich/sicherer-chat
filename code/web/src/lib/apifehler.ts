@@ -14,6 +14,7 @@ export const FEHLERTEXTE: Record<string, string> = {
   signatur_ungueltig: "Die Anmeldung konnte nicht bestätigt werden. Bitte erneut versuchen.",
   einladung_ungueltig: "Der Einladungscode ist ungültig, abgelaufen oder schon benutzt.",
   einladungen_aufgebraucht: "Du hast schon die höchste Zahl offener Einladungen erstellt.",
+  einladungen_monat: "Du hast in den letzten 30 Tagen schon die höchste Zahl an Einladungen erstellt.",
   code_ungueltig: "Der Code ist ungültig oder abgelaufen.",
   kontaktcodes_aufgebraucht: "Du hast schon zu viele offene Kontaktcodes.",
   postfach_existiert: "Dieses Postfach gibt es schon.",

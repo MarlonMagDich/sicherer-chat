@@ -244,9 +244,10 @@ fn einwerfen(z: &Zustand, s: &Sitzung, b: &Befehl, heute: i64) -> Result<Value, 
         }
         "geraet" => {
             let adresse: [u8; 32] = aus_b64_fest(feld(&b.postfach, "postfach")?)?;
-            // Per target inbox (PB-06), counted for unknown addresses too.
+            // Per sender and target inbox (PB-06, PB2-02: never shared by all senders, so one
+            // account cannot block a victim's inbox), counted for unknown addresses too.
             z.begrenzer.zaehlen(
-                format!("postfach:{}:einwurf", b64(&adresse)),
+                s.konto_schluessel(&format!("postfach:{}:einwurf", b64(&adresse))),
                 grenze::GERAET_ZIEL,
                 z.jetzt(),
             )?;
@@ -266,9 +267,10 @@ fn einwerfen(z: &Zustand, s: &Sitzung, b: &Befehl, heute: i64) -> Result<Value, 
             if !name_gueltig(name) {
                 return Err(Fehler::NichtGefunden);
             }
-            // Per target account (PB-06), counted whether it exists or not (no oracle).
+            // Per sender and target account (PB-06, PB2-02), counted whether it exists or not
+            // (no oracle).
             z.begrenzer.zaehlen(
-                format!("name:{name}:anfrage"),
+                s.konto_schluessel(&format!("name:{name}:anfrage")),
                 grenze::ANFRAGE_ZIEL,
                 z.jetzt(),
             )?;

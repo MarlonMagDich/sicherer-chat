@@ -203,6 +203,15 @@ DROP TABLE geraete;
 ALTER TABLE geraete_neu RENAME TO geraete;
 CREATE INDEX geraete_konto ON geraete(konto);
 "#,
+    // PB2-03: invites created per account, also after they were consumed (day only, kept
+    // EINLADUNGEN_FENSTER_TAGE days).
+    r#"
+CREATE TABLE einladungen_erstellt (
+    konto INTEGER NOT NULL REFERENCES konten(id) ON DELETE CASCADE,
+    tag INTEGER NOT NULL
+) STRICT;
+CREATE INDEX einladungen_erstellt_konto ON einladungen_erstellt(konto, tag);
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.

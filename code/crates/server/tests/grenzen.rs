@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use server::begrenzung::{Begrenzer, ClientIp};
 use server::relais::befehl;
 use server::sitzung::{MAX_SITZUNGEN, Sitzung, sitzung_anlegen};
-use server::{Fehler, Konfig, TestUhr, Zustand, b64, zufall};
+use server::{Konfig, TestUhr, Zustand, b64, zufall};
 use tower::ServiceExt;
 
 const START: u64 = 1_798_804_800;
@@ -170,7 +170,8 @@ async fn grenzen_pro_geraet_nicht_pro_sitzung() {
         "zu_viele_anfragen"
     );
 
-    // Draining: carol's packages are handed out at most 30 times per hour, whoever asks.
+    // Draining: one account gets carol's packages at most 30 times per hour; the limit is per
+    // caller (PB2-02), so bob's lookups never block another account's.
     {
         let db = u.z.db();
         for _ in 0..50 {
@@ -183,22 +184,24 @@ async fn grenzen_pro_geraet_nicht_pro_sitzung() {
     }
     let c = u.sitzung(3);
     let mut abgewiesen = 0;
-    for i in 0..40 {
-        // Alternate between bob and carol herself (own lookups count for the name too).
-        let wer = if i % 2 == 0 { &b } else { &c };
+    for _ in 0..40 {
         let (s, _) = u
-            .http("GET", "/api/schluesselpakete/carol", wer, Body::empty())
+            .http("GET", "/api/schluesselpakete/carol", &b, Body::empty())
             .await;
         if s == StatusCode::TOO_MANY_REQUESTS {
             abgewiesen += 1;
         }
     }
     assert_eq!(abgewiesen, 10);
-    // Only bob's 15 accepted lookups consumed a package (carol has no other device).
     assert_eq!(
         u.anzahl("SELECT COUNT(*) FROM schluesselpakete WHERE geraet = 3"),
-        50 - 15
+        50 - 30
     );
+    // Another caller (carol herself) is not blocked by bob's exhausted budget.
+    let (s, _) = u
+        .http("GET", "/api/schluesselpakete/carol", &c, Body::empty())
+        .await;
+    assert_eq!(s, StatusCode::OK);
     // An hour later the budget is back.
     u.uhr.vorstellen(3600);
     let (s, _) = u
@@ -230,7 +233,8 @@ fn ipv6_pro_64_und_begrenzte_tabelle() {
         ip("203.0.113.9").schluessel("x")
     );
 
-    // Full table: ended windows are dropped, else new keys are refused, known keys still count.
+    // Full table: ended windows are dropped first; if it is still full, an eighth of the
+    // counters is dropped and the new key counts (PB2-01: a flood never locks out everyone).
     let b = Begrenzer::mit_kapazitaet(100);
     for i in 0..100 {
         b.zaehlen(format!("alt{i}"), (5, 60), 0).unwrap();
@@ -240,12 +244,28 @@ fn ipv6_pro_64_und_begrenzte_tabelle() {
     for i in 0..99 {
         b.zaehlen(format!("voll{i}"), (5, 3600), 120).unwrap();
     }
-    assert_eq!(
-        b.zaehlen("noch".into(), (5, 3600), 120),
-        Err(Fehler::ZuViele)
+    for i in 0..1000 {
+        b.zaehlen(format!("flut{i}"), (5, 3600), 120).unwrap();
+        assert!(b.anzahl() <= 100, "memory stays bounded");
+    }
+    b.zaehlen("noch".into(), (5, 3600), 120).unwrap();
+}
+
+/// PB2-01: a full replay cache forgets the challenges that expire first instead of refusing
+/// every login.
+#[test]
+fn volle_wiederholungssperre_sperrt_niemanden_aus() {
+    use server::herausforderung::Herausforderungen;
+    let h = Herausforderungen::mit_kapazitaet(16);
+    for _ in 0..100 {
+        assert!(h.verbrauchen(&h.ausstellen(START), START));
+    }
+    let frisch = h.ausstellen(START);
+    assert!(h.verbrauchen(&frisch, START));
+    assert!(
+        !h.verbrauchen(&frisch, START),
+        "a just used challenge is still single use"
     );
-    b.zaehlen("voll1".into(), (5, 3600), 120).unwrap();
-    assert_eq!(b.anzahl(), 100);
 }
 
 /// PB-04: challenges are stateless; issuing any number stores nothing, each verifies once.
@@ -272,10 +292,10 @@ async fn herausforderungen_ohne_speicher() {
     );
     // Another server instance (restart) does not accept them.
     assert!(!Herausforderungen::default().verbrauchen(&werte[2], START));
-    // Replay cache full: fails closed until entries expire.
+    // Replay cache full: the entries expiring first are forgotten (PB2-01), no lockout.
     assert!(h.verbrauchen(&werte[3], START));
     assert!(h.verbrauchen(&werte[4], START));
-    assert!(!h.verbrauchen(&werte[5], START));
+    assert!(h.verbrauchen(&werte[5], START));
     let spaeter = h.ausstellen(START + HERAUSFORDERUNG_SEKUNDEN);
     assert!(h.verbrauchen(&spaeter, START + HERAUSFORDERUNG_SEKUNDEN));
 
@@ -366,17 +386,21 @@ async fn speicher_kontingente() {
     );
     assert_eq!(u.rufen(&a, anfrage("bob", MAX_ANFRAGE))["ok"], true);
 
-    // Contact requests into bob: 100 per hour over all senders.
-    for i in 0..99 {
-        let wer = if i % 2 == 0 { &a } else { &c };
-        assert_eq!(u.rufen(wer, anfrage("bob", 10))["ok"], true);
+    // Contact requests into bob: 10 per hour per sender (PB2-02: never shared by all senders).
+    for _ in 0..9 {
+        assert_eq!(u.rufen(&a, anfrage("bob", 10))["ok"], true);
     }
     assert_eq!(
-        u.rufen(&c, anfrage("bob", 10))["fehler"],
+        u.rufen(&a, anfrage("bob", 10))["fehler"],
         "zu_viele_anfragen"
     );
     assert_eq!(
-        u.rufen(&c, anfrage("alice", 10))["ok"],
+        u.rufen(&c, anfrage("bob", 10))["ok"],
+        true,
+        "another sender is not blocked by alice"
+    );
+    assert_eq!(
+        u.rufen(&a, anfrage("alice", 10))["ok"],
         true,
         "other targets unaffected"
     );

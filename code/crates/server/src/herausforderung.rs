@@ -84,7 +84,14 @@ impl Herausforderungen {
         if v.len() >= self.kapazitaet {
             v.retain(|_, a| *a > jetzt);
             if v.len() >= self.kapazitaet {
-                return false;
+                // PB2-01: no lockout of all logins. Forget the eighth that expires first; a
+                // replay of one of those still needs the signed message (TLS-protected) within
+                // its remaining lifetime of at most 5 minutes.
+                let mut alle: Vec<([u8; 32], u64)> = v.iter().map(|(k, a)| (*k, *a)).collect();
+                alle.sort_unstable_by_key(|(_, a)| *a);
+                for (k, _) in alle.into_iter().take(self.kapazitaet / 8 + 1) {
+                    v.remove(&k);
+                }
             }
         }
         v.insert(*wert, ablauf).is_none()

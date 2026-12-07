@@ -42,8 +42,11 @@ async fn verzeichnis(
     s: Sitzung,
     Pfad(name): Pfad<String>,
 ) -> Result<Json<Value>, Fehler> {
-    z.begrenzer
-        .zaehlen(s.konto_schluessel("verzeichnis"), grenze::VERZEICHNIS, z.jetzt())?;
+    z.begrenzer.zaehlen(
+        s.konto_schluessel("verzeichnis"),
+        grenze::VERZEICHNIS,
+        z.jetzt(),
+    )?;
     if !name_gueltig(&name) {
         return Err(Fehler::NichtGefunden);
     }
@@ -161,10 +164,11 @@ async fn abrufen(
     if !name_gueltig(&name) {
         return Err(Fehler::NichtGefunden);
     }
-    // Per looked-up name (PB-02), counted whether the account exists or not (no oracle): many
-    // callers together cannot drain one account's one-time key packages.
+    // Per caller and looked-up name (PB-02, PB2-02), counted whether the account exists or not
+    // (no oracle). Not shared by all callers: one account must not block a victim's lookups.
+    // Draining by many accounts only falls back to the reusable last-resort package.
     z.begrenzer.zaehlen(
-        format!("name:{name}:schluesselpakete"),
+        s.konto_schluessel(&format!("name:{name}:schluesselpakete")),
         grenze::SCHLUESSELPAKETE_ZIEL,
         jetzt,
     )?;

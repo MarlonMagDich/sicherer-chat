@@ -38,6 +38,8 @@ pub const KONTAKTCODE_STUNDEN: u64 = 24;
 
 /// Max open contact codes per account.
 pub const MAX_KONTAKTCODES: i64 = 20;
+/// Window for the cap on created invites (2 × `einladungen_pro_konto` per window; PB2-03).
+pub const EINLADUNGEN_FENSTER_TAGE: i64 = 30;
 
 pub fn routen() -> Router<Zustand> {
     Router::new()
@@ -69,10 +71,24 @@ async fn einladung_erstellen(
     s: Sitzung,
 ) -> Result<(StatusCode, Json<Value>), Fehler> {
     let conn = z.db();
-    let offen = offene_einladungen(&conn, s.konto, z.heute())?;
+    let heute = z.heute();
+    let offen = offene_einladungen(&conn, s.konto, heute)?;
     if offen >= z.konfig.einladungen_pro_konto as i64 {
         return Err(Fehler::Grenze("einladungen_aufgebraucht"));
     }
+    // PB2-03: consumed invites count too, so one account cannot mint unlimited accounts.
+    let erstellt: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM einladungen_erstellt WHERE konto = ?1 AND tag > ?2",
+        params![s.konto, heute - EINLADUNGEN_FENSTER_TAGE],
+        |r| r.get(0),
+    )?;
+    if erstellt >= 2 * z.konfig.einladungen_pro_konto as i64 {
+        return Err(Fehler::Grenze("einladungen_monat"));
+    }
+    conn.execute(
+        "INSERT INTO einladungen_erstellt (konto, tag) VALUES (?1, ?2)",
+        params![s.konto, heute],
+    )?;
     let code = einladung_anlegen(&conn, Some(s.konto), z.jetzt())?;
     Ok((
         StatusCode::CREATED,
