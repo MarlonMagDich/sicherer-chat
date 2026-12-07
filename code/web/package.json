@@ -23,6 +23,9 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@capacitor-mlkit/barcode-scanning": "8.2.2",
+    "@capacitor/core": "9.1.1",
+    "@capacitor/push-notifications": "9.0.2",
     "jsqr": "^1.4.0",
     "qrcode-generator": "^2.0.4"
   }

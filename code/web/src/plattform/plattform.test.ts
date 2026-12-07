@@ -13,7 +13,7 @@ afterEach(() => {
 describe("platform selection", () => {
   it("web by default, native only with a registered native implementation", () => {
     expect(waehlen({ nativ: false }).art).toBe("web");
-    expect(waehlen({ nativ: true }, undefined).art).toBe("web");
+    expect(waehlen({ nativ: true }, null).art).toBe("web");
     const nativ: Plattform = { ...webPlattform(new IDBFactory()), art: "nativ" };
     expect(waehlen({ nativ: true }, () => nativ)).toBe(nativ);
     expect(waehlen({ nativ: false }, () => nativ).art).toBe("web");

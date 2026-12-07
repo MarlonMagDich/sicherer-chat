@@ -71,6 +71,11 @@ export interface Kamera {
   qrLesen(quelle: HTMLVideoElement): Promise<string | null>;
   /** Reads one QR code from an image file (photo, screenshot); null if none was recognised. */
   qrAusBild(bild: Blob): Promise<string | null>;
+  /**
+   * Native apps: opens the system scanner and returns one QR text (null if cancelled). When
+   * present, the UI uses it instead of `oeffnen`/`qrLesen`; it counts as a live camera scan.
+   */
+  scannen?(): Promise<string | null>;
 }
 
 /**

@@ -27,6 +27,15 @@
 
   async function starten() {
     fehler = "";
+    if (kamera.scannen) {
+      // Native system scanner (apps): one scan per tap, still a live camera scan.
+      const text = await kamera.scannen().catch(() => {
+        fehler = "Der Scanner ließ sich nicht öffnen. Du kannst stattdessen ein Foto des QR-Codes wählen.";
+        return null;
+      });
+      if (text) await gelesen(text, "kamera");
+      return;
+    }
     if (!video) return;
     try {
       stoppen = await kamera.oeffnen(video);

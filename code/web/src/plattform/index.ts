@@ -1,6 +1,6 @@
-// Picks the platform implementation once. The native slot is filled by the Capacitor app
-// sections (BA-14 Android, BA-15 iOS) via `nativRegistrieren`; until then every environment,
-// including a native shell, gets the web implementation.
+// Picks the platform implementation once: the native implementation (`nativ/`, BA-14 Android,
+// BA-15 iOS) inside a Capacitor app shell, the web implementation everywhere else.
+import { nativPlattform } from "./nativ";
 import type { Plattform } from "./typen";
 import { WebArbeiter } from "./web/arbeiter";
 import { WebKamera } from "./web/kamera";
@@ -15,7 +15,7 @@ export interface Umgebung {
   nativ: boolean;
 }
 
-let nativFabrik: (() => Plattform) | undefined;
+let nativFabrik: (() => Plattform) | undefined = () => nativPlattform();
 let gewaehlt: Plattform | undefined;
 
 export function nativRegistrieren(fabrik: () => Plattform): void {
@@ -35,7 +35,7 @@ export function webPlattform(idb?: IDBFactory): Plattform {
   };
 }
 
-export function waehlen(u: Umgebung, nativ = nativFabrik): Plattform {
+export function waehlen(u: Umgebung, nativ: (() => Plattform) | null = nativFabrik ?? null): Plattform {
   return u.nativ && nativ ? nativ() : webPlattform();
 }
 
