@@ -17,12 +17,14 @@
       <p class="kurz">
         Kurz gesagt: Deine Nachrichten, Bilder und Dateien sind Ende-zu-Ende verschlüsselt. Ich kann sie nicht lesen,
         der Server speichert sie nur verschlüsselt und löscht sie, sobald sie abgeholt sind. Es gibt keine Werbung, kein
-        Tracking und keine Analyse.
+        Tracking, keine Cookies und keine Analyse.
       </p>
 
       <h2>1. Verantwortlicher</h2>
       <p>Marlon Giugliani, Im Tiefen Brunnen 7, 78239 Rielasingen-Worblingen, Deutschland.<br />
-        Kontakt: siehe <a href="https://marlonmagdich.de/#impressum">Impressum</a>.</p>
+        Telefon: <a href="tel:+4977319110098">+49 7731 9110098</a>, E-Mail:
+        <a href="mailto:support@wannwosaufen.de">support@wannwosaufen.de</a> (siehe auch <a href="/impressum.html">Impressum</a>).
+        Ein Datenschutzbeauftragter ist nicht benannt, weil keine Pflicht dazu besteht.</p>
 
       <h2>2. Worum es geht</h2>
       <p>Diese Erklärung gilt für „Sicherer Chat“ unter chat.marlonmagdich.de und für die Apps für Android und iOS. Web
@@ -42,36 +44,86 @@
           deine Anmerkung und dein Benutzername auf deinem Gerät verschlüsselt, sodass nur ich sie lesen kann. Sie
           werden ohne Verbindung zu deinem Konto gespeichert und nach spätestens 90 Tagen gelöscht.</li>
       </ul>
-      <p>IP-Adressen speichert der Server nicht. Zur Abwehr von Missbrauch zählt er Anfragen kurzzeitig im Arbeitsspeicher.</p>
+      <p>IP-Adressen speichert der Server nicht, auch nicht in Protokollen. Zur Abwehr von Missbrauch zählt er Anfragen
+        kurzzeitig im Arbeitsspeicher (Art. 6 Abs. 1 lit. f DSGVO, berechtigtes Interesse am sicheren Betrieb).</p>
 
-      <h2>4. Auf deinem Gerät</h2>
+      <h2>4. Wo der Server steht</h2>
+      <p>Den Server betreibe ich selbst auf eigener Hardware in Deutschland; es gibt keinen Hosting-Anbieter. Zur
+        Wiederherstellung nach einem Ausfall wird der Datenbestand täglich gesichert; die Sicherungen bleiben auf meinem
+        Server und werden nach 14 Tagen überschrieben.</p>
+
+      <h2>5. Wie lange Daten gespeichert werden</h2>
+      <ul>
+        <li><strong>Konto und Geräte:</strong> bis du das Konto oder das Gerät löschst.</li>
+        <li><strong>Anmeldung eines Geräts:</strong> 30 Tage, danach meldet sich das Gerät neu an.</li>
+        <li><strong>Öffentliche Schlüsselpakete:</strong> höchstens 60 Tage.</li>
+        <li><strong>Nachrichten und Dateien:</strong> bis alle Geräte sie abgeholt haben, höchstens 4 Tage.</li>
+        <li><strong>Ungenutzte Gruppen-Postfächer:</strong> 60 Tage nach der letzten Nutzung.</li>
+        <li><strong>Einladungen:</strong> Kontakt-Codes 24 Stunden, Einladungen zur Anmeldung 7 Tage oder bis du sie
+          zurückziehst.</li>
+        <li><strong>Benachrichtigungs-Adressen:</strong> bis du Benachrichtigungen ausschaltest, das Gerät löschst oder
+          sie 30 Tage nicht erneuert werden.</li>
+        <li><strong>Meldungen:</strong> höchstens 90 Tage.</li>
+        <li><strong>Sicherungen:</strong> gelöschte Daten verschwinden spätestens nach 14 Tagen auch aus den
+          Sicherungen.</li>
+      </ul>
+
+      <h2>6. Auf deinem Gerät</h2>
       <p>Kontakte, Nachrichten und Schlüssel liegen verschlüsselt auf deinem Gerät, geschützt durch deine Passphrase; in
         der Android-App zusätzlich durch einen Schlüssel im Android-Keystore. Sicherungen in die Cloud sind in der App
         abgeschaltet. Kontaktliste, Kamera oder Standort werden nicht ausgelesen; der QR-Scanner liest nur QR-Codes, die
-        Bilder verlassen das Gerät nicht.</p>
+        Bilder verlassen das Gerät nicht. Diese Speicherung ist für den Chat technisch unbedingt erforderlich
+        (§ 25 Abs. 2 Nr. 2 TDDDG). Cookies werden nicht gesetzt.</p>
 
-      <h2>5. Dienstleister</h2>
+      <h2>7. Dienstleister und Empfänger</h2>
       <ul>
-        <li><strong>Cloudflare, Inc.</strong> leitet die Verbindung zum Server weiter (Schutz vor Angriffen). Cloudflare
-          sieht dabei deine IP-Adresse und Zeitpunkte, aber keine Inhalte. Grundlage: berechtigtes Interesse am sicheren
-          Betrieb (Art. 6 Abs. 1 lit. f DSGVO); Übermittlung in die USA nach dem EU-US Data Privacy Framework.</li>
-        <li><strong>Google (Firebase Cloud Messaging)</strong> stellt Benachrichtigungen an Android-Geräte zu, nur wenn
-          du sie einschaltest. Google erhält das Geräte-Token und den Zeitpunkt, keine Inhalte.</li>
-        <li><strong>Apple</strong> und die Push-Dienste der Browser (z. B. Google, Mozilla) stellen Benachrichtigungen
-          an iPhones bzw. Browser zu, ebenfalls ohne Inhalte.</li>
+        <li><strong>Cloudflare, Inc.</strong> (101 Townsend St, San Francisco, CA 94107, USA) leitet die Verbindung
+          zum Server über einen verschlüsselten Tunnel weiter (Schutz vor Angriffen, keine offenen Ports am Server).
+          Cloudflare sieht dabei deine IP-Adresse, Zeitpunkte und technische Verbindungsdaten, aber keine Inhalte – die
+          sind zusätzlich Ende-zu-Ende verschlüsselt. Cloudflare arbeitet als Auftragsverarbeiter. Grundlage:
+          berechtigtes Interesse am sicheren Betrieb (Art. 6 Abs. 1 lit. f DSGVO); Übermittlung in die USA nach dem
+          EU-US Data Privacy Framework, ergänzend Standardvertragsklauseln. Analyse-Funktionen von Cloudflare sind nicht
+          eingeschaltet. Mehr: <a href="https://www.cloudflare.com/de-de/privacypolicy/" target="_blank"
+            rel="noopener noreferrer">Datenschutzerklärung von Cloudflare</a>.</li>
+        <li><strong>Google (Firebase Cloud Messaging)</strong>, Google Ireland Ltd., stellt Benachrichtigungen an die
+          Android-App zu, nur wenn du sie einschaltest. Google erhält das Geräte-Token und den Zeitpunkt, keine Inhalte.</li>
+        <li><strong>Apple Push Notification Service</strong>, Apple Distribution International Ltd., stellt
+          Benachrichtigungen an die iPhone-App und an die Web-App auf dem iPhone zu, ebenfalls ohne Inhalte.</li>
+        <li><strong>Push-Dienste der Browser</strong> (z. B. Google für Chrome, Mozilla für Firefox, Microsoft für
+          Edge) stellen Benachrichtigungen an die Web-App zu. Welcher Dienst das ist, bestimmt dein Browser. Sie erhalten
+          eine zufällige Adresse und eine verschlüsselte Benachrichtigung ohne Inhalt.</li>
+        <li>Für Benachrichtigungen ist deine Einwilligung die Grundlage (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1
+          TDDDG). Du kannst sie jederzeit in den Einstellungen oder im Betriebssystem widerrufen. Dabei kann es zu
+          Übermittlungen in die USA kommen (EU-US Data Privacy Framework).</li>
+        <li><strong>App-Stores:</strong> Wenn du die App bei Google Play oder im App Store lädst, verarbeiten Google
+          bzw. Apple dabei Daten nach ihren eigenen Datenschutzbestimmungen.</li>
       </ul>
 
-      <h2>6. Löschen</h2>
+      <h2>8. Kontakt per E-Mail</h2>
+      <p>Wenn du mir schreibst, verarbeite ich deine Adresse und Nachricht, um zu antworten (Art. 6 Abs. 1 lit. f
+        DSGVO). Die E-Mails lösche ich, sobald die Anfrage erledigt ist, außer gesetzliche Aufbewahrungspflichten
+        stehen dem entgegen.</p>
+
+      <h2>9. Löschen</h2>
       <p>In den Einstellungen kannst du dein Konto jederzeit löschen. Dann entfernt der Server alle Daten zu deinem
         Konto und deinen Geräten; die Daten auf deinem Gerät werden ebenfalls gelöscht.</p>
 
-      <h2>7. Deine Rechte</h2>
-      <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit
-        und Widerspruch (Art. 15–21 DSGVO). Wende dich dazu an mich (Kontakt im Impressum). Du kannst dich außerdem bei
-        einer Datenschutz-Aufsichtsbehörde beschweren, etwa beim Landesbeauftragten für den Datenschutz und die
-        Informationsfreiheit Baden-Württemberg.</p>
+      <h2>10. Deine Rechte</h2>
+      <p>Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der
+        Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen Verarbeitungen aufgrund
+        berechtigten Interesses (Art. 21). Eine Einwilligung kannst du jederzeit für die Zukunft widerrufen (Art. 7
+        Abs. 3). Wende dich dazu an <a href="mailto:support@wannwosaufen.de">support@wannwosaufen.de</a>. Weil der Server
+        Inhalte nur verschlüsselt kennt, kann ich dir dazu keine Klartexte nennen – die hast nur du auf deinen Geräten.</p>
+      <p>Du kannst dich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77 DSGVO), etwa beim
+        Landesbeauftragten für den Datenschutz und die Informationsfreiheit Baden-Württemberg, Lautenschlagerstraße 20,
+        70173 Stuttgart.</p>
 
-      <p class="stand">Stand: Dezember 2026</p>
+      <h2>11. Sonstiges</h2>
+      <p>Es gibt keine automatisierte Entscheidungsfindung und kein Profiling. Ohne Benutzername und öffentliche
+        Schlüssel kann der Chat nicht funktionieren; alle anderen Angaben sind freiwillig. Ändert sich etwas an der
+        Verarbeitung, passe ich diese Erklärung an.</p>
+
+      <p class="stand">Stand: Dezember 2026 · <a href="/impressum.html">Impressum</a></p>
     </main>
     <script type="module" src="/src/datenschutz.ts"></script>
   </body>
