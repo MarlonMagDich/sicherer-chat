@@ -3,6 +3,7 @@
   import { istEigenstaendig, mobilesSystem } from "../lib/geraet";
   import { linkHerkunft } from "../lib/herkunft";
   import type { Konto } from "../lib/konto";
+  import { abfrageBestanden, type Frage, fragenErzeugen } from "../lib/abfrage";
   import { nameGueltig, passphraseErzeugen, type Vorschlag } from "../lib/passphrase";
   import HomeBildschirm from "../teile/HomeBildschirm.svelte";
 
@@ -15,7 +16,7 @@
   let { konto, einladungVorgabe = "", fertig, zurueck }: Props = $props();
 
   // Guided registration (BA-16): question about notifications → home-screen guide → notes → form.
-  type Schritt = "frage" | "homebildschirm" | "hinweise" | "formular";
+  type Schritt = "frage" | "homebildschirm" | "hinweise" | "formular" | "abfrage";
   const system = mobilesSystem(navigator.userAgent, navigator.maxTouchPoints ?? 0);
   // Only mobile browsers outside the home screen; native apps and installed PWAs skip it.
   // svelte-ignore state_referenced_locally
@@ -80,9 +81,27 @@
     name = (e.currentTarget as HTMLInputElement).value.trim().toLowerCase();
   }
 
-  async function absenden(e: SubmitEvent) {
+  // Recall check (T07): the passphrase is hidden; a wrong answer returns to it (new questions).
+  let fragen = $state<Frage[]>([]);
+  let antworten = $state<string[]>([]);
+
+  function absenden(e: SubmitEvent) {
     e.preventDefault();
     if (!bereit) return;
+    fehler = "";
+    fragen = fragenErzeugen(vorschlag);
+    antworten = fragen.map(() => "");
+    schritt = "abfrage";
+  }
+
+  async function pruefen(e: SubmitEvent) {
+    e.preventDefault();
+    if (laeuft) return;
+    if (!abfrageBestanden(fragen, antworten)) {
+      fehler = "Mindestens eine Antwort stimmt nicht. Schau dir deine Passphrase noch einmal an und speichere sie sicher.";
+      schritt = "formular";
+      return;
+    }
     laeuft = true;
     fehler = "";
     try {
@@ -94,6 +113,7 @@
     } catch (f) {
       fehler = f instanceof ApiFehler ? f.message : "Das Konto konnte nicht erstellt werden. Bitte erneut versuchen.";
       if (f instanceof ApiFehler && f.code === "name_vergeben") verfuegbar = "vergeben";
+      schritt = "formular";
     } finally {
       laeuft = false;
     }
@@ -140,6 +160,26 @@
       <button class="knopf zweit" type="button" onclick={() => (schritt = "frage")}>Zurück</button>
     </div>
   </div>
+  {:else if schritt === "abfrage"}
+  <form class="formular karte schritt" onsubmit={pruefen} novalidate aria-labelledby="abfrage-titel">
+    <h2 id="abfrage-titel">Hast du sie gespeichert?</h2>
+    <p>Beantworte die Fragen mit deiner gespeicherten Passphrase.</p>
+    {#each fragen as f, i (f.text)}
+      <div class="feld">
+        <label for={`abfrage-${i}`}>{f.text}</label>
+        <input id={`abfrage-${i}`} bind:value={antworten[i]} autocomplete="off" autocapitalize="off" spellcheck="false"
+          inputmode={f.text.startsWith("Welche Zahl") ? "numeric" : "text"} />
+      </div>
+    {/each}
+    <div class="zeile">
+      <button class="knopf" type="submit" disabled={laeuft || antworten.some((a) => a.trim() === "")}>
+        {laeuft ? "Konto wird erstellt …" : "Prüfen und Konto erstellen"}
+      </button>
+      <button class="knopf zweit" type="button" onclick={() => (schritt = "formular")} disabled={laeuft}>
+        Passphrase noch einmal zeigen
+      </button>
+    </div>
+  </form>
   {:else}
   <p class="einleitung">Kein Telefon, keine E-Mail: nur ein Benutzername und eine Passphrase, die dieses Gerät schützt.</p>
 
@@ -204,7 +244,7 @@
 
     <div class="zeile">
       <button class="knopf" type="submit" disabled={!bereit}>
-        {laeuft ? "Konto wird erstellt …" : "Konto erstellen"}
+        Weiter
       </button>
       <button class="knopf zweit" type="button" onclick={zurueck} disabled={laeuft}>Zurück</button>
     </div>
