@@ -2,6 +2,7 @@
 // node tests/browser_melden.mjs http://127.0.0.1:<port> <screenshot dir>
 // BA-14 T06: report and block a contact (two browser contexts against the local server).
 import { createRequire } from "node:module";
+import { passphraseUndAbfrage, vorFormular } from "./registrierung.mjs";
 const puppeteer = createRequire("/srv/werkstatt/projekte/werkstatt-web/code/package.json")("puppeteer-core");
 const [basis, ziel] = process.argv.slice(2);
 const browser = await puppeteer.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -29,13 +30,9 @@ async function pruefen(p, name, b) {
 }
 async function registrieren(p, name) {
   await p.goto(basis + "/");
-  await p.locator(text("Konto erstellen")).click();
+  await vorFormular(p);
   await p.locator("#name").fill(name);
-  await p.locator("#pass").fill(PASS);
-  await p.locator("#pass2").fill(PASS);
-  await p.locator('input[type="checkbox"]').click();
-  await p.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
-  await p.locator('button[type="submit"]').click();
+  await passphraseUndAbfrage(p);
   await p.waitForSelector("#chats-titel");
 }
 async function nav(p, wohin) {

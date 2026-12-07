@@ -57,6 +57,8 @@ export interface Einstellungen {
   selbstloeschen: Regel;
   /** „Neue Nachricht“ push on this device (BA-09; per device, not synced). */
   push?: boolean;
+  /** Tutorial after registration still to show (BA-16 T08); absent for older accounts. */
+  einfuehrungOffen?: boolean;
 }
 
 export const STANDARD_EINSTELLUNGEN: Einstellungen = { sperrMinuten: 15, selbstloeschen: STANDARD_REGEL };

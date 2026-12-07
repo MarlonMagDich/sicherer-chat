@@ -11,6 +11,7 @@ import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync }
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { passphraseUndAbfrage, vorFormular } from "./registrierung.mjs";
 
 const puppeteer = createRequire("/srv/werkstatt/projekte/werkstatt-web/code/package.json")("puppeteer-core");
 const [ziel] = process.argv.slice(2);
@@ -135,13 +136,9 @@ async function lauf(b, h, mobil) {
   //    manifest hash matches the published one.
   bereitstellen("99.0.0", "v2", ["Schnellere Zustellung", "Neue Ansicht „Versionen“"]);
   await p.goto(basis + "/", { waitUntil: "networkidle0" });
-  await p.locator("::-p-text(Konto erstellen)").click();
+  await vorFormular(p);
   await p.locator("#name").fill(`pruefer${b}`);
-  await p.locator("#pass").fill("eine lange Passphrase 42");
-  await p.locator("#pass2").fill("eine lange Passphrase 42");
-  await p.locator('input[type="checkbox"]').click();
-  await p.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
-  await p.locator('button[type="submit"]').click();
+  await passphraseUndAbfrage(p);
   await p.waitForSelector("#chats-titel");
   await p.locator("nav ::-p-text(Einstellungen)").click();
   await p.locator("::-p-text(Versionen anzeigen)").click();

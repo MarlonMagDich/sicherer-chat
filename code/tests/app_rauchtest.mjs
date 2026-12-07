@@ -10,6 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import { passphraseUndAbfrage, vorFormular } from "./registrierung.mjs";
 
 const [basis, ziel] = process.argv.slice(2);
 const puppeteer = createRequire(import.meta.url)(process.env.PUPPETEER ?? "puppeteer-core");
@@ -65,16 +66,11 @@ async function appSeite() {
 
 async function registrieren(p, start, name, code) {
   await p.goto(`${start}/#einladung=${encodeURIComponent(code)}`);
-  if (!(await p.$("#name"))) await p.locator(text("Konto erstellen")).click();
-  await p.waitForSelector("#name");
+  await vorFormular(p);
   const vorgabe = await p.$eval("#einladung", (e) => e.value);
   if (vorgabe !== code) await p.locator("#einladung").fill(code);
   await p.locator("#name").fill(name);
-  await p.locator("#pass").fill(PASS);
-  await p.locator("#pass2").fill(PASS);
-  await p.locator('input[type="checkbox"]').click();
-  await p.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
-  await p.locator('button[type="submit"]').click();
+  await passphraseUndAbfrage(p, { timeout: 90_000 });
   await p.waitForSelector("#chats-titel", { timeout: 90_000 });
 }
 const nav = (p, wohin) => p.locator(`nav ::-p-text(${wohin})`).click();

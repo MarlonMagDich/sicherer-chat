@@ -13,6 +13,7 @@
   import Versionen from "./ansichten/Versionen.svelte";
   import Sicherheit from "./ansichten/Sicherheit.svelte";
   import Koppeln from "./ansichten/Koppeln.svelte";
+  import Einfuehrung from "./ansichten/Einfuehrung.svelte";
   import { kernSelbsttest } from "./kern";
   import { Api } from "./lib/api";
   import { Konto } from "./lib/konto";
@@ -34,6 +35,16 @@
   let versionenOffen = $state(false);
   let sicherheitOffen = $state(false);
   let gruppenInfo = $state(false);
+  // Tutorial once after registration (BA-16 T08); also after an unlock if it was not finished.
+  let einfuehrung = $state(false);
+  function nachEntsperren() {
+    einfuehrung = konto.daten?.einstellungen.einfuehrungOffen === true;
+    app.entsperrt();
+  }
+  async function einfuehrungFertig() {
+    einfuehrung = false;
+    await konto.einstellungenSetzen({ einfuehrungOffen: false }).catch(() => undefined);
+  }
 
   void app.starten(location.hash).then(() => {
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
@@ -94,7 +105,7 @@
 <header class="kopf">
   <div class="kopf-innen">
     <span class="logo"><span class="logo-mmd">mmd</span><span class="logo-punkt">.</span> <span class="logo-name">sicherer chat</span></span>
-    {#if offen}
+    {#if offen && !einfuehrung}
       <nav class="navigation" aria-label="Hauptmenü">
         <button class="nav" type="button" aria-current={$ansicht === "uebersicht" ? "page" : undefined}
           onclick={() => { offenerChat = ""; gruppeNeu = false; gruppenInfo = false; app.zeigen("uebersicht"); }}>Chats</button>
@@ -113,7 +124,7 @@
   <main class="inhalt" aria-busy="true"></main>
 {:else if $ansicht === "registrieren"}
   <main class="inhalt">
-    <Registrieren {konto} einladungVorgabe={$einladung} fertig={app.entsperrt} zurueck={() => app.zeigen("start")} />
+    <Registrieren {konto} einladungVorgabe={$einladung} fertig={nachEntsperren} zurueck={() => app.zeigen("start")} />
   </main>
 {:else if $ansicht === "koppeln"}
   <main class="inhalt">
@@ -121,7 +132,11 @@
   </main>
 {:else if $ansicht === "gesperrt"}
   <main class="inhalt">
-    <Entsperren {konto} entsperrt={app.entsperrt} zurueckgesetzt={app.zurueckgesetzt} />
+    <Entsperren {konto} entsperrt={nachEntsperren} zurueckgesetzt={app.zurueckgesetzt} />
+  </main>
+{:else if einfuehrung && $ansicht === "uebersicht"}
+  <main class="inhalt">
+    <Einfuehrung name={konto.daten?.name ?? ""} fertig={einfuehrungFertig} />
   </main>
 {:else if $ansicht === "uebersicht"}
   <main class="inhalt">

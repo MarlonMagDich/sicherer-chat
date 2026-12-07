@@ -107,6 +107,7 @@
     try {
       await konto.registrieren(name, einladung, vorschlag.text);
       vorschlag = { woerter: [], zahl: "", text: "" };
+      await konto.einstellungenSetzen({ einfuehrungOffen: true });
       // Never blocks the new account: a failed subscription can be retried in Einstellungen.
       if (pushWunsch && konto.p.push.erlaubnis() === "erlaubt") await konto.pushEinschalten().catch(() => undefined);
       fertig();

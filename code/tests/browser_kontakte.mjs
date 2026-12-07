@@ -2,6 +2,7 @@
 // node tests/browser_kontakte.mjs http://127.0.0.1:<port> <screenshot dir>
 // BA-06 T10: two (three) browser contexts against the local server; QR via injected image.
 import { createRequire } from "node:module";
+import { passphraseUndAbfrage, vorFormular } from "./registrierung.mjs";
 const puppeteer = createRequire("/srv/werkstatt/projekte/werkstatt-web/code/package.json")("puppeteer-core");
 const [basis, ziel] = process.argv.slice(2);
 const browser = await puppeteer.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -28,13 +29,9 @@ async function pruefen(p, name, b) {
 }
 async function registrieren(p, name) {
   await p.goto(basis + "/");
-  await p.locator(text("Konto erstellen")).click();
+  await vorFormular(p);
   await p.locator("#name").fill(name);
-  await p.locator("#pass").fill(PASS);
-  await p.locator("#pass2").fill(PASS);
-  await p.locator('input[type="checkbox"]').click();
-  await p.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
-  await p.locator('button[type="submit"]').click();
+  await passphraseUndAbfrage(p);
   await p.waitForSelector(text("Hallo"));
 }
 async function kontakte(p) {

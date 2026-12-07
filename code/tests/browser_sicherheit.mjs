@@ -3,6 +3,7 @@
 // BA-13 T10: Einstellungen → „Mehr zur Sicherheit“ shows the review status („KI-gestützte
 // Sicherheitsprüfung, kein professionelles Audit“) at 390 and 1280 px; no audit claim.
 import { createRequire } from "node:module";
+import { passphraseUndAbfrage, vorFormular } from "./registrierung.mjs";
 const puppeteer = createRequire("/srv/werkstatt/projekte/werkstatt-web/code/package.json")("puppeteer-core");
 const [basis, ziel] = process.argv.slice(2);
 const browser = await puppeteer.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -21,13 +22,9 @@ for (const [b, h, mobil, s] of [[390, 844, true, "-390"], [1280, 800, false, "-1
   p.setDefaultTimeout(20000);
   try {
     await p.goto(basis + "/");
-    await p.locator("::-p-text(Konto erstellen)").click();
+    await vorFormular(p);
     await p.locator("#name").fill(`sicher${b}${Date.now() % 100000}`);
-    await p.locator("#pass").fill(PASS);
-    await p.locator("#pass2").fill(PASS);
-    await p.locator('input[type="checkbox"]').click();
-    await p.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
-    await p.locator('button[type="submit"]').click();
+    await passphraseUndAbfrage(p);
     await p.waitForSelector("#chats-titel");
     bericht.schritte.push(`ok registrieren${s}`);
     await p.locator("nav ::-p-text(Einstellungen)").click();

@@ -7,6 +7,7 @@
 import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
+import { passphraseUndAbfrage, vorFormular } from "./registrierung.mjs";
 const puppeteer = createRequire("/srv/werkstatt/projekte/werkstatt-web/code/package.json")("puppeteer-core");
 const [basis, ziel] = process.argv.slice(2);
 const einladungen = (process.env.EINLADUNGEN ?? "").split(",").filter(Boolean);
@@ -62,16 +63,11 @@ async function pruefen(p, name, b) {
 }
 async function registrieren(p, name, code) {
   await p.goto(`${basis}/#einladung=${encodeURIComponent(code)}`);
-  if (!(await p.$("#name"))) await p.locator(text("Konto erstellen")).click();
-  await p.waitForSelector("#name");
+  await vorFormular(p);
   const vorgabe = await p.$eval("#einladung", (e) => e.value);
   if (vorgabe !== code) await p.locator("#einladung").fill(code);
   await p.locator("#name").fill(name);
-  await p.locator("#pass").fill(PASS);
-  await p.locator("#pass2").fill(PASS);
-  await p.locator('input[type="checkbox"]').click();
-  await p.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
-  await p.locator('button[type="submit"]').click();
+  await passphraseUndAbfrage(p);
   await p.waitForSelector("#chats-titel", { timeout: 60000 });
 }
 async function nav(p, wohin) {
