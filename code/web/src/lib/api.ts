@@ -48,8 +48,17 @@ export interface Schluesselstatus {
 
 export interface Einladung {
   code: string;
+  /** Server id of the invite (base64url SHA-256; the server never keeps the code). */
+  id: string;
   offen: number;
   max: number;
+}
+
+/** One open invite of this account as the server lists it (BA-16). */
+export interface OffeneEinladung {
+  id: string;
+  /** Last valid day (days since the Unix epoch). */
+  ablauf_tag: number;
 }
 
 export interface ApiOptionen {
@@ -249,8 +258,17 @@ export class Api {
     return (await this.mitSitzung("POST", "/api/einladungen")) as Einladung;
   }
 
-  async einladungen(): Promise<{ offen: number; max: number }> {
-    return (await this.mitSitzung("GET", "/api/einladungen")) as { offen: number; max: number };
+  async einladungen(): Promise<{ offen: number; max: number; einladungen: OffeneEinladung[] }> {
+    return (await this.mitSitzung("GET", "/api/einladungen")) as {
+      offen: number;
+      max: number;
+      einladungen: OffeneEinladung[];
+    };
+  }
+
+  /** Revokes an own, unused invite by id or code (BA-16, AE-02). */
+  async einladungZurueckziehen(idOderCode: string): Promise<void> {
+    await this.mitSitzung("DELETE", `/api/einladungen/${encodeURIComponent(idOderCode)}`);
   }
 
   async schluesselStatus(): Promise<Schluesselstatus> {

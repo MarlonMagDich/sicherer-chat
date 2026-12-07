@@ -1,6 +1,7 @@
 <script lang="ts">
   import { linkHerkunft } from "../lib/herkunft";
   import { ApiFehler, type Einladung } from "../lib/api";
+  import type { EigeneEinladung } from "../lib/konto";
   import type { Konto } from "../lib/konto";
   import { MINDESTLAENGE, MINDESTSTUFE, staerke } from "../lib/passphrase";
   import { dauerText, NACH_ANSEHEN_WAHL, STANDARD_REGEL, UNGESEHEN_WAHL } from "../lib/selbstloeschen";
@@ -87,15 +88,40 @@
   let einladung: Einladung | undefined = $state();
   let einladungLaeuft = $state(false);
   let einladungFehler = $state("");
-  let kopiert = $state(false);
-  const link = $derived(einladung ? `${linkHerkunft()}/#einladung=${encodeURIComponent(einladung.code)}` : "");
+  /** What was copied last: "code", "link" or an open invite's id (feedback next to its button). */
+  let kopiert = $state("");
+  const einladungsLink = (code: string) => `${linkHerkunft()}/#einladung=${encodeURIComponent(code)}`;
+  const link = $derived(einladung ? einladungsLink(einladung.code) : "");
+
+  // Open invites (BA-16 T10, AE-02): revoke, copy the link of those created on this device.
+  let offene: EigeneEinladung[] = $state([]);
+  let offeneMax = $state(0);
+  let offeneGeladen = $state(false);
+  let zurueckziehenLaeuft = $state("");
+  const ablaufText = (tag: number) =>
+    new Date(tag * 86_400_000).toLocaleDateString("de-DE", { day: "numeric", month: "long", timeZone: "UTC" });
+
+  async function offeneLaden() {
+    try {
+      const l = await konto.offeneEinladungen();
+      offene = l.einladungen;
+      offeneMax = l.max;
+      offeneGeladen = true;
+    } catch (f) {
+      einladungFehler = fehlerText(f, "Die offenen Einladungen konnten nicht geladen werden.");
+    }
+  }
+  $effect(() => {
+    void offeneLaden();
+  });
 
   async function einladen() {
     einladungLaeuft = true;
     einladungFehler = "";
-    kopiert = false;
+    kopiert = "";
     try {
-      einladung = await konto.api.einladungErstellen();
+      einladung = await konto.einladungErstellen();
+      await offeneLaden();
     } catch (f) {
       einladungFehler = fehlerText(f, "Die Einladung konnte nicht erstellt werden.");
     } finally {
@@ -103,13 +129,28 @@
     }
   }
 
-  async function kopieren() {
-    if (!einladung) return;
+  async function kopieren(text: string, was: string) {
     try {
-      await navigator.clipboard.writeText(einladung.code);
-      kopiert = true;
+      await navigator.clipboard.writeText(text);
+      kopiert = was;
     } catch {
       einladungFehler = "Kopieren nicht möglich. Bitte den Code markieren und kopieren.";
+    }
+  }
+
+  async function zurueckziehen(e: EigeneEinladung) {
+    zurueckziehenLaeuft = e.id;
+    einladungFehler = "";
+    try {
+      await konto.einladungZurueckziehen(e.id);
+      if (einladung?.id === e.id) einladung = undefined;
+    } catch (f) {
+      // Already used or expired: the list below is refreshed either way.
+      if (!(f instanceof ApiFehler && f.code === "nicht_gefunden"))
+        einladungFehler = fehlerText(f, "Die Einladung konnte nicht zurückgezogen werden.");
+    } finally {
+      zurueckziehenLaeuft = "";
+      await offeneLaden();
     }
   }
 
@@ -223,14 +264,41 @@
         <div>
           <p class="code" aria-label="Einladungscode">{einladung.code}</p>
           <div class="zeile">
-            <button class="knopf zweit" type="button" onclick={kopieren}>Code kopieren</button>
-            <span class="info gut" role="status">{kopiert ? "Kopiert." : ""}</span>
+            <button class="knopf zweit" type="button" onclick={() => kopieren(einladung!.code, "code")}>Code kopieren</button>
+            <button class="knopf zweit" type="button" onclick={() => kopieren(link, "link")}>Link kopieren</button>
+            <span class="info gut" role="status">{kopiert === "code" ? "Code kopiert" : kopiert === "link" ? "Link kopiert" : ""}</span>
           </div>
-          <p>Offene Einladungen: {einladung.offen} von {einladung.max}.</p>
         </div>
       </div>
     {/if}
   </div>
+  {#if offeneGeladen}
+    <div class="karte">
+      <h3>Offene Einladungen</h3>
+      <p>{offene.length} von {offeneMax} offen. Eine zurückgezogene Einladung kann niemand mehr nutzen.</p>
+      {#if offene.length > 0}
+        <ul class="offene">
+          {#each offene as e (e.id)}
+            <li>
+              <div>
+                <span class="code klein-code" translate="no">{e.code ?? "Auf einem anderen Gerät erstellt"}</span>
+                <span class="leise">gültig bis {ablaufText(e.ablauf_tag)}</span>
+              </div>
+              <div class="zeile">
+                {#if e.code}
+                  <button class="knopf zweit klein" type="button" onclick={() => kopieren(einladungsLink(e.code!), e.id)}>Link kopieren</button>
+                {/if}
+                <button class="knopf gefahr klein" type="button" onclick={() => zurueckziehen(e)} disabled={zurueckziehenLaeuft !== ""}>
+                  {zurueckziehenLaeuft === e.id ? "Wird zurückgezogen …" : "Zurückziehen"}
+                </button>
+                {#if kopiert === e.id}<span class="info gut" role="status">Link kopiert</span>{/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  {/if}
 
   <h2>Sicherheit</h2>
   <div class="karte">
@@ -372,6 +440,11 @@
   .einstellungen h1 { margin-bottom: .25rem; }
   .name { font-size: 1.2rem; font-weight: 700; color: var(--text) !important; }
   .abstand { margin-top: .9rem; }
+  .offene { list-style: none; padding: 0; margin: .75rem 0 0; display: grid; gap: .75rem; }
+  .offene li { display: grid; gap: .4rem; padding-top: .75rem; border-top: 1px solid var(--rand); }
+  .offene li > div:first-child { display: flex; flex-direction: column; gap: .15rem; }
+  .klein-code { font-family: ui-monospace, monospace; font-size: .85rem; overflow-wrap: anywhere; }
+  .leise { color: var(--leise); font-size: .9rem; }
   .einladung { display: grid; gap: 1rem; margin-top: 1rem; align-items: start; }
   .code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.05rem;

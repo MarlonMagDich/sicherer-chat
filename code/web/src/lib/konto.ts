@@ -5,7 +5,7 @@
 // session and the device signer; nothing decrypted stays reachable.
 import * as kern from "../kern";
 import type { Plattform } from "../plattform";
-import { Api, ApiFehler, type Verbindung } from "./api";
+import { Api, ApiFehler, type Einladung, type OffeneEinladung, type Verbindung } from "./api";
 import { Beziehungen, type Relais } from "./beziehung";
 import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
 import { auffuellen } from "./schluessel";
@@ -48,6 +48,13 @@ export interface Kontodaten {
   /** Device inbox token (base64url); the server only knows its SHA-256. */
   postfachToken: string;
   einstellungen: Einstellungen;
+  /** Codes of invites created on this device, by server id (BA-16: „Link kopieren“ later). */
+  einladungen?: Record<string, string>;
+}
+
+/** Open invite with its code if this device created it. */
+export interface EigeneEinladung extends OffeneEinladung {
+  code?: string;
 }
 
 export interface Einstellungen {
@@ -397,6 +404,37 @@ export class Konto {
     const schluessel = await this.pushSchluessel();
     const abo = schluessel ? await this.p.push.abonnieren(schluessel) : null;
     if (abo) await this.api.pushSetzen(abo);
+  }
+
+  // ---- registration invites (BA-16 T10) ----
+
+  /** Creates an invite and keeps its code locally (the server only knows its hash). */
+  async einladungErstellen(): Promise<Einladung> {
+    const e = await this.api.einladungErstellen();
+    await this.einladungenMerken({ ...(this.daten?.einladungen ?? {}), [e.id]: e.code });
+    return e;
+  }
+
+  /** Open invites from the server, with codes known on this device; forgets used ones. */
+  async offeneEinladungen(): Promise<{ max: number; einladungen: EigeneEinladung[] }> {
+    const { max, einladungen } = await this.api.einladungen();
+    const lokal = this.daten?.einladungen ?? {};
+    const behalten = Object.fromEntries(Object.entries(lokal).filter(([id]) => einladungen.some((e) => e.id === id)));
+    if (Object.keys(behalten).length !== Object.keys(lokal).length) await this.einladungenMerken(behalten);
+    return { max, einladungen: einladungen.map((e) => ({ ...e, code: behalten[e.id] })) };
+  }
+
+  async einladungZurueckziehen(id: string): Promise<void> {
+    await this.api.einladungZurueckziehen(id);
+    const rest = { ...(this.daten?.einladungen ?? {}) };
+    delete rest[id];
+    await this.einladungenMerken(rest);
+  }
+
+  private async einladungenMerken(einladungen: Record<string, string>): Promise<void> {
+    if (!this.daten) throw new Error("Konto gesperrt");
+    this.daten = { ...this.daten, einladungen };
+    await this.tresor.schreibenJson("konto", this.daten);
   }
 
   async einstellungenSetzen(e: Partial<Einstellungen>): Promise<void> {
