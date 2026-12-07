@@ -14,8 +14,8 @@
   }
   let { konto, einladungVorgabe = "", fertig, zurueck }: Props = $props();
 
-  // Guided registration (BA-16): question about notifications → home-screen guide → form.
-  type Schritt = "frage" | "homebildschirm" | "formular";
+  // Guided registration (BA-16): question about notifications → home-screen guide → notes → form.
+  type Schritt = "frage" | "homebildschirm" | "hinweise" | "formular";
   const system = mobilesSystem(navigator.userAgent, navigator.maxTouchPoints ?? 0);
   // Only mobile browsers outside the home screen; native apps and installed PWAs skip it.
   // svelte-ignore state_referenced_locally
@@ -32,7 +32,7 @@
       await konto.p.push.erlaubnisAnfragen().catch(() => undefined);
       frageLaeuft = false;
     }
-    schritt = ja && anleitungNoetig ? "homebildschirm" : "formular";
+    schritt = ja && anleitungNoetig ? "homebildschirm" : "hinweise";
   }
 
   // svelte-ignore state_referenced_locally
@@ -118,9 +118,29 @@
     <button class="knopf zweit" type="button" onclick={zurueck}>Zurück</button>
   </div>
   {:else if schritt === "homebildschirm"}
-  <HomeBildschirm {system} einladung={einladung.trim()} weiter={() => (schritt = "formular")} />
+  <HomeBildschirm {system} einladung={einladung.trim()} weiter={() => (schritt = "hinweise")} />
   <div class="zeile">
     <button class="knopf zweit" type="button" onclick={() => (schritt = "frage")}>Zurück</button>
+  </div>
+  {:else if schritt === "hinweise"}
+  <div class="karte schritt hinweise">
+    <h2>Gut zu wissen</h2>
+    <ul>
+      <li><strong>Kein privates Fenster.</strong> Im privaten bzw. Inkognito-Modus löscht der Browser beim Schließen
+        alles – Konto, Kontakte und Nachrichten wären dann weg.</li>
+      <li><strong>Neues Handy?</strong> Verbinde es mit deinem Konto: auf dem alten Gerät unter Einstellungen →
+        Geräte → „Gerät hinzufügen“, auf dem neuen „Mit bestehendem Konto verbinden“.</li>
+      <li><strong>Mehrere Geräte.</strong> Auf dieselbe Weise nutzt du den Chat gleichzeitig auf Handy, Tablet und
+        Computer.</li>
+      <li><strong>Verschlüsselt auf dem Gerät.</strong> Was auf deinem Gerät gespeichert ist, ist mit AES-256-GCM
+        verschlüsselt; den Schlüssel leitet Argon2id aus deiner Passphrase ab. Symmetrische Verschlüsselung mit
+        256 Bit gilt nach heutigem Stand auch gegen Quantencomputer als sicher – so gut wie deine Passphrase und wie
+        sicher du sie aufbewahrst.</li>
+    </ul>
+    <div class="zeile">
+      <button class="knopf" type="button" onclick={() => (schritt = "formular")}>Verstanden, weiter</button>
+      <button class="knopf zweit" type="button" onclick={() => (schritt = "frage")}>Zurück</button>
+    </div>
   </div>
   {:else}
   <p class="einleitung">Kein Telefon, keine E-Mail: nur ein Benutzername und eine Passphrase, die dieses Gerät schützt.</p>
@@ -207,6 +227,9 @@
   .einleitung { color: var(--leise); margin: 0 0 1.25rem; }
   .schritt h2 { margin: 0 0 .5rem; font-size: 1.15rem; text-transform: none; letter-spacing: 0; }
   .schritt { margin-bottom: 1rem; }
+  .hinweise ul { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+  .hinweise li { margin: .5rem 0; color: var(--leise); }
+  .hinweise li strong { color: var(--text, inherit); }
   .warnung p { margin: 0 0 .5rem; }
   .haken { display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; }
   .rechtliches { margin: 1.5rem 0 0; color: var(--leise); font-size: .9rem; }
