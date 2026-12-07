@@ -183,9 +183,11 @@ export function kontaktWert(k: Kontakt): KontaktWert {
 
 /**
  * Applies the synced verification state, way and creation time to the local contact (a peer
- * may have reached this device directly, with its own way and time).
+ * may have reached this device directly, with its own way and time). Only for the same account
+ * identity: a verification of other keys never carries over (PC-12).
  */
 export function zustandUebernehmen(k: Kontakt, w: KontaktWert): Kontakt {
+  if (w.identitaet !== k.identitaet) return k;
   const zustand = k.zustand === "schluessel_geaendert" ? { vorher: w.zustand } : { zustand: w.zustand };
   const neu: Kontakt = { ...k, ...zustand, weg: w.weg, angelegt: w.angelegt };
   return kontaktWert(neu).zustand === kontaktWert(k).zustand && neu.weg === k.weg && neu.angelegt === k.angelegt ? k : neu;
