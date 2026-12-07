@@ -14,6 +14,7 @@ export const FEHLERTEXTE: Record<string, string> = {
   epoche_veraltet: "Der Chat hat sich inzwischen geändert. Bitte erneut versuchen.",
   zu_viele_anfragen: "Zu viele Anfragen. Bitte warte etwas und versuche es dann erneut.",
   zu_gross: "Die Daten sind zu groß.",
+  speicher_voll: "Der Server hat gerade keinen Speicherplatz frei. Versuche es später erneut.",
   intern: "Auf dem Server ist ein Fehler aufgetreten. Bitte später erneut versuchen.",
   anmeldung_fehlgeschlagen: "Die Anmeldung am Server ist fehlgeschlagen.",
   signatur_ungueltig: "Die Anmeldung konnte nicht bestätigt werden. Bitte erneut versuchen.",

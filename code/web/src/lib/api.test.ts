@@ -81,6 +81,7 @@ describe("Api", () => {
     const offline = new Api({ fetch: (async () => { throw new TypeError("x"); }) as typeof fetch });
     await expect(offline.herausforderung()).rejects.toMatchObject({ code: "netzwerk" });
     expect(fehlertext("unbekannt")).toMatch(/^Unbekannter Fehler/);
+    expect(fehlertext("speicher_voll")).toBe("Der Server hat gerade keinen Speicherplatz frei. Versuche es später erneut.");
   });
 
   it("without device keys a session request fails with nicht_angemeldet", async () => {
