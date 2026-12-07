@@ -43,7 +43,10 @@
         const r = await konto.pushEinschalten();
         pushAn = r === "an";
         if (r === "verweigert") {
-          pushHinweis = "Dein Browser hat Benachrichtigungen abgelehnt. Du kannst sie in den Website-Einstellungen erlauben.";
+          pushHinweis =
+            konto.p.art === "nativ"
+              ? "Benachrichtigungen sind für die App abgeschaltet. Du kannst sie in den Android-Einstellungen erlauben."
+              : "Dein Browser hat Benachrichtigungen abgelehnt. Du kannst sie in den Website-Einstellungen erlauben.";
         } else if (r === "nicht_verfuegbar") {
           pushHinweis = "Benachrichtigungen sind hier gerade nicht verfügbar.";
         }
@@ -55,6 +58,29 @@
       // The native switch flips on click; show the real state (also after a refusal).
       schalter.checked = pushAn;
     }
+  }
+
+  // ---- screen protection (apps, BA-14)
+  const bildschirm = $derived(konto.p.bildschirm);
+  let schutzAn = $state(false);
+  let schutzHinweis = $state("");
+  $effect(() => {
+    bildschirm?.an().then(
+      (an) => (schutzAn = an),
+      () => undefined,
+    );
+  });
+
+  async function schutzUmschalten(e: Event) {
+    const schalter = e.currentTarget as HTMLInputElement;
+    schutzHinweis = "";
+    try {
+      await bildschirm?.setzen(schalter.checked);
+      schutzAn = schalter.checked;
+    } catch {
+      schutzHinweis = "Das hat nicht geklappt. Bitte versuche es noch einmal.";
+    }
+    schalter.checked = schutzAn;
   }
 
   // ---- invite
@@ -230,6 +256,18 @@
       <p class="info">Ohne Bedienung sperrt sich die App; zum Öffnen brauchst du die Passphrase.</p>
     </div>
   </div>
+
+  {#if bildschirm}
+    <div class="karte">
+      <h3>Bildschirmschutz</h3>
+      <label class="schalter">
+        <input type="checkbox" role="switch" checked={schutzAn} onchange={schutzUmschalten} data-test="bildschirmschutz" />
+        <span>Bildschirmfotos und Aufnahmen verhindern</span>
+      </label>
+      <p>Die App erscheint dann auch in der Übersicht der geöffneten Apps nur als leere Fläche.</p>
+      {#if schutzHinweis}<p class="fehlertext" role="alert">{schutzHinweis}</p>{/if}
+    </div>
+  {/if}
 
   <div class="karte">
     <h3>Benachrichtigungen</h3>

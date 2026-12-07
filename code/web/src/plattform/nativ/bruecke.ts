@@ -12,9 +12,10 @@ export interface SchluesselablagePlugin {
   vergessen(): Promise<void>;
 }
 
-/** Screen protection (FLAG_SECURE) of the app window. */
+/** Screen protection (FLAG_SECURE) of the app window; the choice is kept on the device. */
 export interface BildschirmPlugin {
   schutz(o: { an: boolean }): Promise<void>;
+  stand(): Promise<{ an: boolean }>;
 }
 
 export const schluesselablagePlugin = registerPlugin<SchluesselablagePlugin>("Schluesselablage");

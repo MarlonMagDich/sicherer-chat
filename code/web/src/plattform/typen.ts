@@ -95,8 +95,16 @@ export interface Arbeiter {
   auftrag<T>(nachricht: unknown): Promise<T>;
 }
 
+/** Screen protection (apps): hides the window from screenshots, recordings and the app switcher. */
+export interface Bildschirmschutz {
+  an(): Promise<boolean>;
+  setzen(an: boolean): Promise<void>;
+}
+
 export interface Plattform {
   art: "web" | "nativ";
+  /** Apps only; stored on the device, active from app start (before unlock). */
+  bildschirm?: Bildschirmschutz;
   speicher: Speicher;
   schluesselablage: Schluesselablage;
   push: Push;

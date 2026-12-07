@@ -3,7 +3,7 @@ import type { Plattform } from "../typen";
 import { WebSchluesselablage } from "../web/schluesselablage";
 import { IdbSpeicher } from "../web/speicher";
 import { NativArbeiter } from "./arbeiter";
-import { schluesselablagePlugin, type SchluesselablagePlugin } from "./bruecke";
+import { bildschirmPlugin, schluesselablagePlugin, type SchluesselablagePlugin } from "./bruecke";
 import { NativKamera } from "./kamera";
 import { NativPush } from "./push";
 import { VersiegelterSpeicher } from "./speicher";
@@ -17,5 +17,9 @@ export function nativPlattform(idb?: IDBFactory, siegel: SchluesselablagePlugin 
     push: new NativPush(),
     kamera: new NativKamera(),
     arbeiter: new NativArbeiter(),
+    bildschirm: {
+      an: async () => (await bildschirmPlugin.stand()).an,
+      setzen: (an) => bildschirmPlugin.schutz({ an }),
+    },
   };
 }
