@@ -42,6 +42,8 @@ pub mod grenze {
     pub const GERAETETICKET: (u32, u64) = (20, 3600);
     /// Push subscription changes per session (BA-09).
     pub const PUSH_ABO: (u32, u64) = (30, 3600);
+    /// Reports per account and day (BA-14).
+    pub const MELDUNG: (u32, u64) = (10, 86_400);
 }
 
 /// Max counters in memory (PB-03). When full, ended windows are dropped first; if it is still

@@ -342,6 +342,11 @@ export class Api {
     await this.mitSitzung("PUT", "/api/push", abo);
   }
 
+  /** Hands a sealed report to the server (BA-14). */
+  async meldungSenden(umschlag: Uint8Array): Promise<void> {
+    await this.mitSitzung("POST", "/api/meldungen", { daten: b64(umschlag) });
+  }
+
   /** Push off for this device. */
   async pushLoeschen(): Promise<void> {
     await this.mitSitzung("DELETE", "/api/push");

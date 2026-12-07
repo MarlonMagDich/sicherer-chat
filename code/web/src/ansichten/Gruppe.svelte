@@ -5,6 +5,7 @@
   import type { Kontakt } from "../lib/kontakte";
   import { MAX_GRUPPENNAME, MAX_MITGLIEDER, mitgliedArt, type Gruppeneintrag, type Gruppenmitglied } from "../lib/gruppen";
   import GruppeNeu from "./GruppeNeu.svelte";
+  import Melden from "./Melden.svelte";
 
   interface Props {
     konto: Konto;
@@ -18,7 +19,8 @@
   let eintrag: Gruppeneintrag | undefined = $state();
   let kontakte: Kontakt[] = $state([]);
   let beendet = $state(false);
-  let seite: "info" | "hinzufuegen" = $state("info");
+  let seite: "info" | "hinzufuegen" | "melden" = $state("info");
+  let gemeldetHinweis = $state(false);
   let fehler = $state("");
   let laeuft = $state(false);
   let neuerName = $state("");
@@ -82,7 +84,9 @@
   const admins = $derived(eintrag?.mitglieder.filter((m) => m.admin).length ?? 0);
 </script>
 
-{#if seite === "hinzufuegen" && eintrag}
+{#if seite === "melden"}
+  <Melden {konto} {gruppe} zurueck={() => (seite = "info")} gemeldet={() => ((seite = "info"), (gemeldetHinweis = true))} />
+{:else if seite === "hinzufuegen" && eintrag}
   <GruppeNeu {konto} gruppe={eintrag} fertig={() => { seite = "info"; void laden(); }} zurueck={() => (seite = "info")} />
 {:else}
   <section class="gruppe" aria-labelledby="gruppe-titel">
@@ -158,6 +162,15 @@
           </li>
         {/each}
       </ul>
+
+      <div class="karte">
+        <h3>Melden</h3>
+        <p>Schicke ausgewählte Nachrichten dieser Gruppe verschlüsselt an den Betreiber, etwa bei Spam oder Belästigung.</p>
+        <div class="zeile abstand">
+          <button class="knopf zweit" type="button" onclick={() => ((gemeldetHinweis = false), (seite = "melden"))}>Gruppe melden</button>
+        </div>
+        {#if gemeldetHinweis}<p class="info" role="status">Danke für deine Meldung.</p>{/if}
+      </div>
 
       {#if !beendet && !eintrag.verlassen}
         <div class="karte gefahrzone">

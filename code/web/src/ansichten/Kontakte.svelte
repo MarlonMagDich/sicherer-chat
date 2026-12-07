@@ -7,6 +7,8 @@
   import KontaktCode from "./KontaktCode.svelte";
   import KontaktName from "./KontaktName.svelte";
   import KontaktQr from "./KontaktQr.svelte";
+  import Melden from "./Melden.svelte";
+  import type { Blockiert } from "../lib/melden";
   import Sicherheitsnummer from "./Sicherheitsnummer.svelte";
 
   interface Props {
@@ -17,7 +19,7 @@
   }
   let { konto, kontaktcode = "", codeVerbraucht }: Props = $props();
 
-  type Seite = "liste" | "qr" | "name" | "code" | "anfragen" | "kontakt";
+  type Seite = "liste" | "qr" | "name" | "code" | "anfragen" | "kontakt" | "melden";
   // svelte-ignore state_referenced_locally
   let seite: Seite = $state(kontaktcode ? "code" : "liste");
   // svelte-ignore state_referenced_locally
@@ -31,6 +33,44 @@
     kontakte = await konto.schluesselPruefen();
     if (gewaehlt) gewaehlt = kontakte.find((k) => k.gruppe === gewaehlt?.gruppe);
     anfragen = (await konto.beziehungen.anfragen()).length;
+    blockiert = await konto.blockierte();
+  }
+
+  // ---- block (BA-14)
+  let blockiert: Blockiert[] = $state([]);
+  let blockierenFragen = $state(false);
+  let blockierenLaeuft = $state(false);
+  let blockierenFehler = $state("");
+  let hinweis = $state("");
+
+  async function blockieren() {
+    if (!gewaehlt) return;
+    blockierenLaeuft = true;
+    blockierenFehler = "";
+    try {
+      const name = gewaehlt.name;
+      await konto.kontaktBlockieren(gewaehlt.gruppe);
+      gewaehlt = undefined;
+      zurueck();
+      hinweis = `${name} ist blockiert.`;
+    } catch {
+      blockierenFehler = "Das hat nicht geklappt. Bitte versuche es noch einmal.";
+    } finally {
+      blockierenLaeuft = false;
+    }
+  }
+
+  async function freigeben(b: Blockiert) {
+    await konto.blockierungAufheben(b.identitaet);
+    blockiert = await konto.blockierte();
+  }
+
+  function gemeldet(warBlockiert: boolean) {
+    const name = gewaehlt?.name ?? "";
+    if (warBlockiert) gewaehlt = undefined;
+    zurueck();
+    if (!warBlockiert && gewaehlt) seite = "kontakt";
+    hinweis = warBlockiert ? `Danke für deine Meldung. ${name} ist blockiert.` : "Danke für deine Meldung.";
   }
   void laden();
   $effect(() => {
@@ -83,6 +123,9 @@
   function zurueck() {
     loeschenFragen = false;
     loeschenFehler = "";
+    blockierenFragen = false;
+    blockierenFehler = "";
+    hinweis = "";
     seite = "liste";
     void laden();
   }
@@ -96,6 +139,8 @@
   <KontaktCode {konto} {zurueck} {vorgabe} />
 {:else if seite === "anfragen"}
   <Anfragen {konto} {zurueck} />
+{:else if seite === "melden" && gewaehlt}
+  <Melden {konto} gruppe={gewaehlt.gruppe} zurueck={() => (seite = "kontakt")} {gemeldet} />
 {:else if seite === "kontakt" && gewaehlt}
   <section class="kontakte" aria-labelledby="kontakt-titel">
     <div class="zeile">
@@ -121,6 +166,29 @@
         <Sicherheitsnummer {konto} kontakt={gewaehlt} geaendert={(k) => (gewaehlt = k)} />
       {/key}
     </div>
+    {#if hinweis}<p class="karte hinweis" role="status">{hinweis}</p>{/if}
+    <div class="karte gefahrzone">
+      <h3>Melden oder blockieren</h3>
+      <p>
+        Wenn {gewaehlt.name} dich belästigt oder dir Spam schickt: Mit „Melden“ schickst du ausgewählte Nachrichten
+        verschlüsselt an den Betreiber. „Blockieren“ löscht den Chat; Kontaktanfragen von {gewaehlt.name} werden danach
+        unbemerkt verworfen.
+      </p>
+      {#if blockierenFragen}
+        <div class="zeile abstand">
+          <button class="knopf gefahr" type="button" onclick={blockieren} disabled={blockierenLaeuft}>
+            {blockierenLaeuft ? "Wird blockiert …" : "Endgültig blockieren"}
+          </button>
+          <button class="knopf zweit" type="button" onclick={() => (blockierenFragen = false)}>Abbrechen</button>
+        </div>
+      {:else}
+        <div class="zeile abstand">
+          <button class="knopf zweit" type="button" onclick={() => (seite = "melden")}>Melden</button>
+          <button class="knopf zweit" type="button" onclick={() => (blockierenFragen = true)}>Kontakt blockieren</button>
+        </div>
+      {/if}
+      {#if blockierenFehler}<p class="fehlertext" role="alert">{blockierenFehler}</p>{/if}
+    </div>
     <div class="karte gefahrzone">
       <h3>Kontakt löschen</h3>
       <p>Der gemeinsame Chat wird auf dem Server und auf diesem Gerät entfernt. {gewaehlt.name} kann dir danach nicht mehr schreiben, bis ihr euch neu hinzufügt.</p>
@@ -142,6 +210,7 @@
 {:else}
   <section class="kontakte" aria-labelledby="kontakte-titel">
     <h1 id="kontakte-titel">Kontakte</h1>
+    {#if hinweis}<p class="karte hinweis" role="status">{hinweis}</p>{/if}
     {#if anfragen > 0}
       <button class="karte hinweis" type="button" onclick={() => (seite = "anfragen")}>
         <h3>{anfragen === 1 ? "1 neue Kontaktanfrage" : `${anfragen} neue Kontaktanfragen`}</h3>
@@ -176,10 +245,25 @@
         <li class="leer">{kontakte.length ? "Kein Kontakt passt zur Suche." : "Noch keine Kontakte."}</li>
       {/each}
     </ul>
+    {#if blockiert.length}
+      <div class="karte">
+        <h3>Blockiert</h3>
+        <p>Kontaktanfragen dieser Konten werden verworfen. Nach dem Freigeben könnt ihr euch wieder hinzufügen.</p>
+        <ul class="liste" aria-label="Blockierte Konten">
+          {#each blockiert as b (b.identitaet)}
+            <li class="blockiert">
+              <span class="name">{b.name}</span>
+              <button class="knopf zweit klein" type="button" onclick={() => freigeben(b)}>Freigeben</button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
   </section>
 {/if}
 
 <style>
+  .blockiert { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem 0; }
   .kontakte { display: grid; gap: .75rem; max-width: 40rem; }
   .kontakte h1 { margin: 0 0 .25rem; }
   .abstand { margin-top: .75rem; }

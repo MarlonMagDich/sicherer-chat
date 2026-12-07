@@ -212,6 +212,14 @@ CREATE TABLE einladungen_erstellt (
 ) STRICT;
 CREATE INDEX einladungen_erstellt_konto ON einladungen_erstellt(konto, tag);
 "#,
+    // BA-14 T06: sealed reports (no account link, day only).
+    r#"
+CREATE TABLE meldungen (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    daten BLOB NOT NULL,
+    tag INTEGER NOT NULL
+) STRICT;
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.

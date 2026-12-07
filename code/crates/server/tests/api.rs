@@ -1750,3 +1750,81 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
             .unwrap();
     assert_eq!(wecker, 0);
 }
+
+#[tokio::test]
+async fn meldungen_nur_chiffrat_begrenzt_und_fuer_betreiber_lesbar() {
+    let u = Umgebung::neu();
+    let (s1, _) = u.konto("alice").await;
+    let melden = |daten: String| Some(json!({ "daten": daten }));
+    // Without a session: refused.
+    let (s, _) = u
+        .json(
+            Method::POST,
+            "/api/meldungen",
+            None,
+            melden(server::b64(b"x")),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    // Empty, not base64, too large: refused.
+    for falsch in [
+        String::new(),
+        "%%%".into(),
+        server::b64(&vec![7; server::meldungen::MAX_MELDUNG + 1]),
+    ] {
+        let (s, _) = u
+            .json(Method::POST, "/api/meldungen", Some(&s1), melden(falsch))
+            .await;
+        assert!(
+            s == StatusCode::BAD_REQUEST || s == StatusCode::PAYLOAD_TOO_LARGE,
+            "{s}"
+        );
+    }
+    let chiffrat = vec![0xA5; 3000];
+    let (s, v) = u
+        .json(
+            Method::POST,
+            "/api/meldungen",
+            Some(&s1),
+            melden(server::b64(&chiffrat)),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    // Stored: ciphertext and day only, no account or device link.
+    let spalten: Vec<String> =
+        u.z.db()
+            .prepare("SELECT name FROM pragma_table_info('meldungen')")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+    assert_eq!(spalten, ["id", "daten", "tag"]);
+    let liste = server::meldungen::liste(&u.z).unwrap();
+    let teile: Vec<&str> = liste.split(' ').collect();
+    assert_eq!(teile[0], "1");
+    assert_eq!(server::aus_b64(teile[2]).unwrap(), chiffrat);
+    assert!(server::meldungen::loeschen(&u.z, 1).unwrap());
+    assert_eq!(server::meldungen::liste(&u.z).unwrap(), "");
+    // At most 10 attempts per account and day (refused ones count: 4 so far).
+    for i in 0..6 {
+        let (s, _) = u
+            .json(
+                Method::POST,
+                "/api/meldungen",
+                Some(&s1),
+                melden(server::b64(&[i])),
+            )
+            .await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+    let (s, _) = u
+        .json(
+            Method::POST,
+            "/api/meldungen",
+            Some(&s1),
+            melden(server::b64(&[1])),
+        )
+        .await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+}

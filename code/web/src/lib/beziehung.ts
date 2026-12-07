@@ -16,6 +16,7 @@ import { welcomeAnnehmen, type Gruppen } from "./gruppenliste";
 import type { Mitglied } from "../kern";
 import { ApiFehler, type Api, type FremdesGeraet } from "./api";
 import { ausB64, b64, zufall } from "./bytes";
+import { blockierteLesen } from "./melden";
 import { codeNormal, fingerabdruck, geraetVon, gleich, qrGeheimnisLesen, qrGeheimnisSenden, rahmenKodieren, rahmenLesen } from "./rahmen";
 
 export * from "./rahmen";
@@ -290,6 +291,8 @@ export class Beziehungen {
     if ((await this.u.kontakte.zuGruppe(id)) || (await this.u.kontakte.zuName(erste.benutzername))) {
       return verwerfen();
     }
+    // Blocked accounts (BA-14): discarded unseen, the sender learns nothing.
+    if ((await blockierteLesen(this.u.ablage)).some((x) => x.identitaet === b64(erste.identitaet))) return verwerfen();
     // The username in the credential is self-asserted: the server directory entry of that name
     // must belong to the same account (PA2-02). Lookup errors discard too (fail closed).
     if (!(await this.nameGehoert(erste.benutzername, erste.identitaet).catch(() => false))) return verwerfen();

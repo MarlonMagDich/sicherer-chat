@@ -15,6 +15,8 @@ import { Gruppen } from "./gruppenliste";
 import { STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { schluesselPruefen } from "./schluesselwechsel";
 import { Tresor } from "./speicher";
+import { blockierteLesen, blockierungAufheben, blockierungSetzen, type Blockiert, type Meldung } from "./melden";
+import { MELDESTELLE_SCHLUESSEL } from "../meldestelle-schluessel";
 import { geraetenameLesen, standardGeraetename, type Kopplungsdaten } from "./abgleich";
 import {
   ABFRAGE_MS,
@@ -313,6 +315,37 @@ export class Konto {
     // The other own devices delete it too (sync item, BA-09).
     await this.nachrichten.eintragSetzen(`kontakt:${gruppe}`, null).catch(() => undefined);
     this.ereignisse.dispatchEvent(new Event("kontakte"));
+  }
+
+  // ---- block and report (BA-14)
+
+  /** Blocks a contact: put on the local list, then the contact is deleted like `kontaktLoeschen`. */
+  async kontaktBlockieren(gruppe: string): Promise<void> {
+    const k = await this.kontakte.zuGruppe(gruppe);
+    if (!k) return;
+    await blockierungSetzen(this.tresor, { name: k.name, identitaet: k.identitaet });
+    await this.kontaktLoeschen(gruppe);
+  }
+
+  blockierte(): Promise<Blockiert[]> {
+    return blockierteLesen(this.tresor);
+  }
+
+  async blockierungAufheben(identitaet: string): Promise<void> {
+    await blockierungAufheben(this.tresor, identitaet);
+    await this.speichern();
+  }
+
+  /** Seals the report to the operator's key in the crypto worker and hands it to the server. */
+  async melden(m: Meldung): Promise<void> {
+    const schluessel = Uint8Array.from(atob(MELDESTELLE_SCHLUESSEL), (c) => c.charCodeAt(0));
+    const umschlag = await this.k.rufen("meldungVerschliessen", schluessel, new TextEncoder().encode(JSON.stringify(m)));
+    await this.api.meldungSenden(umschlag);
+  }
+
+  /** Own username (for reports). */
+  get name(): string {
+    return this.daten?.name ?? "";
   }
 
   /** Locks: worker terminated, data key, session and account data dropped. */

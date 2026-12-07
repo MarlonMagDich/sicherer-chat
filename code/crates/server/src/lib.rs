@@ -16,6 +16,7 @@ pub mod herausforderung;
 pub mod kontingent;
 pub mod konto;
 pub mod kopplung;
+pub mod meldungen;
 pub mod ordnung;
 pub mod postfaecher;
 pub mod push;
@@ -360,6 +361,7 @@ pub fn app(zustand: Zustand, web: &Path) -> Router {
         .merge(konto::routen())
         .merge(kopplung::routen())
         .merge(push::routen())
+        .merge(meldungen::routen())
         .merge(geraete::routen())
         .merge(einladungen::routen())
         .merge(verzeichnis::routen())

@@ -1,6 +1,6 @@
 // Command table of the crypto worker. Holds the one device session; every method runs inside
 // the worker (worker.ts) – or directly in tests after initSync.
-import { Kern, Kopplung, argon2id, selbsttest } from "./pkg/kern.js";
+import { Kern, Kopplung, argon2id, meldungVerschliessen, selbsttest } from "./pkg/kern.js";
 import type {
   Ausgang,
   Empfang,
@@ -35,6 +35,9 @@ export function befehleErstellen() {
     selbsttest: (): string => selbsttest(),
     argon2id: (passwort: Uint8Array, salz: Uint8Array, speicherKib: number, durchlaeufe: number): Uint8Array =>
       argon2id(passwort, salz, speicherKib, durchlaeufe),
+    /** Report sealed to the operator's report key (BA-14). */
+    meldungVerschliessen: (betreiber: Uint8Array, nutzlast: Uint8Array): Uint8Array =>
+      meldungVerschliessen(betreiber, nutzlast),
     neu: (name: string): void => setzen(Kern.neu(name)),
     laden: (zustand: Uint8Array): void => setzen(Kern.laden(zustand)),
     /** New device: starts a link (ephemeral X-Wing key + device key); QR payload and channel. */

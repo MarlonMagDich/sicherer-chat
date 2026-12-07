@@ -90,3 +90,32 @@ pub fn release_signieren(mut geheim: Vec<u8>, manifest: &[u8]) -> Result<Uint8Ar
 pub fn release_pruefen(oeffentlich: &[u8], manifest: &[u8], signatur: &[u8]) -> bool {
     crate::release::pruefen(oeffentlich, manifest, signatur).is_ok()
 }
+
+/// New report key pair (BA-14; `werkzeuge/meldestelle.mjs` only): `{ geheim, oeffentlich }`.
+#[wasm_bindgen(js_name = meldestelleNeu)]
+pub fn meldestelle_neu() -> Result<JsValue, JsError> {
+    let a = crate::anbieter::Anbieter::neu().map_err(f)?;
+    let k = crate::umschlag::Postfachschluessel::neu(&a).map_err(f)?;
+    let geheim = k.exportieren().map_err(f)?;
+    Ok(obj(&[
+        ("geheim", b(&geheim)),
+        ("oeffentlich", b(k.oeffentlich())),
+    ]))
+}
+
+/// Seals a report to the operator's report key (envelope type `Meldung`).
+#[wasm_bindgen(js_name = meldungVerschliessen)]
+pub fn meldung_verschliessen(betreiber: &[u8], nutzlast: &[u8]) -> Result<Uint8Array, JsError> {
+    let a = crate::anbieter::Anbieter::neu().map_err(f)?;
+    let u = crate::umschlag::meldung_verschliessen(&a, betreiber, nutzlast).map_err(f)?;
+    Ok(Uint8Array::from(&u[..]))
+}
+
+/// Operator: opens a report; the secret copy is zeroised.
+#[wasm_bindgen(js_name = meldungOeffnen)]
+pub fn meldung_oeffnen(mut geheim: Vec<u8>, umschlag: &[u8]) -> Result<Uint8Array, JsError> {
+    let a = crate::anbieter::Anbieter::neu().map_err(f);
+    let r = a.and_then(|a| crate::umschlag::meldung_oeffnen(&a, &geheim, umschlag).map_err(f));
+    geheim.zeroize();
+    Ok(Uint8Array::from(&r?[..]))
+}

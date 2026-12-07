@@ -1,6 +1,7 @@
 // Two (and more) simulated clients against the local server binary (BA-06 T02/T09): real wasm
 // core per client, real HTTP + WebSocket, fake IndexedDB. Needs `target/debug/server`
 // (built by `cargo test` / `cargo build -p server`).
+import { meldungBauen } from "./melden";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -229,6 +230,42 @@ describe("Kontakte gegen den lokalen Server", () => {
     // Deleting again (or from the other side) is fine.
     await bert.kontaktLoeschen(kb.gruppe);
     expect(await bert.kontakte.alle()).toEqual([]);
+  }, 60_000);
+
+  it("BA-14: Blockieren löscht den Kontakt, spätere Anfragen werden still verworfen; Melden erreicht den Server", async () => {
+    const [clara, dora] = ["clara", "dora"].map((n) => clients.get(n)!);
+    // From the rejected request above, clara still has dora as a contact.
+    const alt = await clara.kontakte.zuName("dora");
+    if (alt) await clara.kontaktLoeschen(alt.gruppe);
+    await clara.beziehungen.aufbauen("dora", "name");
+    await dora.eingangAbholen();
+    const a = (await dora.beziehungen.anfragen()).find((x) => x.name === "clara");
+    const kd = await dora.beziehungen.annehmen(a!.gruppe);
+    // Report first (sealed to the operator key, the server only takes ciphertext), then block.
+    const m = meldungBauen({
+      melder: dora.name,
+      chat: "kontakt",
+      kontakt: { name: kd.name, identitaet: kd.identitaet },
+      grund: "spam",
+      kommentar: "",
+      nachrichten: [{ id: "x", eigen: false, text: "Kauf jetzt!", zeit: 1, empfangen: 1 }],
+    });
+    await dora.melden(m);
+    await dora.kontaktBlockieren(kd.gruppe);
+    expect((await dora.kontakte.alle()).map((x) => x.name)).not.toContain("clara");
+    expect((await dora.blockierte()).map((b) => b.name)).toEqual(["clara"]);
+    await clara.kontaktLoeschen((await clara.kontakte.zuName("dora"))!.gruppe);
+    await clara.beziehungen.aufbauen("dora", "name");
+    const vorher = dora.kb.gruppen().length;
+    await dora.eingangAbholen();
+    expect((await dora.beziehungen.anfragen()).map((x) => x.name)).not.toContain("clara");
+    expect(dora.kb.gruppen().length).toBe(vorher);
+    // Unblocked: the next request shows up again.
+    await dora.blockierungAufheben(kd.identitaet);
+    await clara.kontaktLoeschen((await clara.kontakte.zuName("dora"))!.gruppe);
+    await clara.beziehungen.aufbauen("dora", "name");
+    await dora.eingangAbholen();
+    expect((await dora.beziehungen.anfragen()).map((x) => x.name)).toContain("clara");
   }, 60_000);
 
   it("Schlüsselwechsel: fremdes Konto in der Kontaktgruppe pausiert den Chat", async () => {

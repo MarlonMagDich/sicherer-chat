@@ -354,7 +354,10 @@ impl Sitzung {
     }
 
     pub fn oeffnen(&self, bytes: &[u8]) -> Ergebnis<(Art, Vec<u8>)> {
-        umschlag::oeffnen(&self.anbieter, &self.postfach, bytes)
+        match umschlag::oeffnen(&self.anbieter, &self.postfach, bytes)? {
+            (Art::Meldung, _) => Err(Fehler::Format("report in a device inbox")),
+            o => Ok(o),
+        }
     }
 
     /// Safety number with the account `fremd` (TLS identity).

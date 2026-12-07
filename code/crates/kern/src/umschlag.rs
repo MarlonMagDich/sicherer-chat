@@ -27,6 +27,8 @@ pub enum Art {
     Kontaktanfrage = 2,
     /// Device linking package (BA-09), sealed to the ephemeral key of the linking QR code.
     Kopplung = 3,
+    /// User report (BA-14), sealed to the operator's report key ([`meldung_verschliessen`]).
+    Meldung = 4,
 }
 
 impl TryFrom<u8> for Art {
@@ -36,6 +38,7 @@ impl TryFrom<u8> for Art {
             1 => Ok(Art::Welcome),
             2 => Ok(Art::Kontaktanfrage),
             3 => Ok(Art::Kopplung),
+            4 => Ok(Art::Meldung),
             _ => Err(Fehler::Format("envelope content type")),
         }
     }
@@ -189,4 +192,40 @@ pub fn oeffnen(
     );
     let (art, rest) = innen.split_first().ok_or(Fehler::Format("envelope"))?;
     Ok((Art::try_from(*art)?, entpolstern(rest)?))
+}
+
+/// Seals a report to the operator's report key (published in the web build, no certificate).
+pub fn meldung_verschliessen(a: &Anbieter, betreiber: &[u8], nutzlast: &[u8]) -> Ergebnis<Vec<u8>> {
+    verschliessen(a, betreiber, Art::Meldung, nutzlast)
+}
+
+/// Operator side: opens a report with the exported report key pair.
+pub fn meldung_oeffnen(a: &Anbieter, schluessel: &[u8], bytes: &[u8]) -> Ergebnis<Vec<u8>> {
+    let k = Postfachschluessel::importieren(schluessel)?;
+    match oeffnen(a, &k, bytes)? {
+        (Art::Meldung, n) => Ok(n),
+        _ => Err(Fehler::Format("not a report")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meldung_nur_fuer_den_betreiber() {
+        let a = Anbieter::neu().unwrap();
+        let betreiber = Postfachschluessel::neu(&a).unwrap();
+        let geheim = betreiber.exportieren().unwrap();
+        let text = br#"{"v":1,"grund":"Spam"}"#;
+        let u = meldung_verschliessen(&a, betreiber.oeffentlich(), text).unwrap();
+        assert!(!u.windows(text.len()).any(|w| w == text));
+        assert_eq!(meldung_oeffnen(&a, &geheim, &u).unwrap(), text);
+        // Another key cannot open it; a Welcome envelope is not a report.
+        let fremd = Postfachschluessel::neu(&a).unwrap().exportieren().unwrap();
+        assert!(meldung_oeffnen(&a, &fremd, &u).is_err());
+        let w = verschliessen(&a, betreiber.oeffentlich(), Art::Welcome, b"x").unwrap();
+        assert!(meldung_oeffnen(&a, &geheim, &w).is_err());
+        assert!(u.len() <= 80 * 1024);
+    }
 }
