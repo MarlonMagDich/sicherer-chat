@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.2.0",
+    "datum": "2026-12-07",
+    "commit": "a5507fc7fcb65eb3887bd496122512f8ccc343f9",
+    "manifest": "8ffbb27e8164e0038b91c1aae8295b6d80077014febf2ee2942e2ff80e89f172",
+    "notizen": [
+      "Geführte Anmeldung mit sicherer Passphrase und kurzer Einführung",
+      "Einladungen zurückziehen und Link kopieren",
+      "Impressum und ausführlichere Datenschutzerklärung",
+      "Android-App vorbereitet",
+      "Kontakte melden und blockieren",
+      "Datenschutzerklärung in den Einstellungen"
+    ],
+    "release": "https://github.com/MarlonMagDich/sicherer-chat/releases/tag/v0.2.0"
+  },
+  {
     "version": "0.1.0",
     "datum": "2026-12-07",
     "commit": "5c931cb79cf9ce71305101ae4df2aab55de40c5d",
