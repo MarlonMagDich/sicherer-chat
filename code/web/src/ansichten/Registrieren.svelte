@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ApiFehler } from "../lib/api";
+  import { linkHerkunft } from "../lib/herkunft";
   import type { Konto } from "../lib/konto";
   import { MINDESTLAENGE, MINDESTSTUFE, nameGueltig, staerke } from "../lib/passphrase";
 
@@ -148,6 +149,12 @@
       <button class="knopf zweit" type="button" onclick={zurueck} disabled={laeuft}>Zurück</button>
     </div>
   </form>
+
+  <p class="rechtliches">
+    <a href={`${konto.p.art === "nativ" ? linkHerkunft() : ""}/datenschutz.html`} target="_blank" rel="noopener noreferrer">Datenschutz</a>
+    ·
+    <a href={`${konto.p.art === "nativ" ? linkHerkunft() : ""}/impressum.html`} target="_blank" rel="noopener noreferrer">Impressum</a>
+  </p>
 </section>
 
 <style>
@@ -155,5 +162,7 @@
   .einleitung { color: var(--leise); margin: 0 0 1.25rem; }
   .warnung p { margin: 0 0 .5rem; }
   .haken { display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; }
+  .rechtliches { margin: 1.5rem 0 0; color: var(--leise); font-size: .9rem; }
+  .rechtliches a { color: var(--leise); }
   .haken input { width: 1.25rem; height: 1.25rem; margin: .15rem 0 0; flex: none; }
 </style>

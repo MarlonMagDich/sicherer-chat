@@ -241,10 +241,11 @@
     </div>
   </div>
   <div class="karte">
-    <h3>Datenschutz</h3>
+    <h3>Datenschutz und Impressum</h3>
     <p>Was der Server speichert, welche Dienstleister beteiligt sind und wie du alles löschst.</p>
     <div class="zeile">
       <a class="knopf zweit" href={`${konto.p.art === "nativ" ? linkHerkunft() : ""}/datenschutz.html`} target="_blank" rel="noopener noreferrer">Datenschutzerklärung</a>
+      <a class="knopf zweit" href={`${konto.p.art === "nativ" ? linkHerkunft() : ""}/impressum.html`} target="_blank" rel="noopener noreferrer">Impressum</a>
     </div>
   </div>
   <div class="karte">
