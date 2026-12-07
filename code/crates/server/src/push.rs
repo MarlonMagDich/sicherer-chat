@@ -11,8 +11,8 @@
 //! API (JSON):
 //! - `GET /api/push` → `{vapid: <public key b64url> | null, arten: [...]}`
 //! - `PUT /api/push {art, ziel}` (session): one subscription per device; `art` = `webpush`
-//!   (`ziel` = endpoint URL of a known push service). `fcm` (BA-14) and `apns` (BA-15) are
-//!   further [`Anbieter`] implementations.
+//!   (`ziel` = endpoint URL of a known push service) or `fcm` (`ziel` = FCM registration token,
+//!   [`crate::fcm`], BA-14); `apns` (BA-15) is a further [`Anbieter`].
 //! - `DELETE /api/push` (session): push off for this device.
 //!
 //! Wake-ups: mailboxes are not linked to accounts, so a device with push on is remembered for
@@ -73,10 +73,16 @@ pub struct Verteiler {
 }
 
 impl Verteiler {
-    pub fn neu(vapid: Option<Arc<Vapid>>, lokal: bool) -> Self {
+    pub fn neu(k: &crate::Konfig) -> Self {
         let mut anbieter: HashMap<&'static str, Arc<dyn Anbieter>> = HashMap::new();
-        if let Some(v) = vapid {
-            anbieter.insert("webpush", Arc::new(WebPush::neu(v, lokal)));
+        if let Some(v) = k.vapid.clone() {
+            anbieter.insert("webpush", Arc::new(WebPush::neu(v, k.push_lokal)));
+        }
+        if let Some(f) = k.fcm.clone() {
+            anbieter.insert(
+                "fcm",
+                Arc::new(crate::fcm::Fcm::neu(f, k.fcm_basis.clone())),
+            );
         }
         Self {
             anbieter,

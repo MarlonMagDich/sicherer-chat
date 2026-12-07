@@ -7,7 +7,8 @@
 #
 # Writes on the LXC (all excluded from deploy via projekt.yaml `ausnahmen`):
 #   daten/         owner 10001:10001 (container user "chat"), mode 700 – SQLite DB and blobs
-#   .env           root, 600 – CHAT_VAPID_PRIVAT from vault entry vapid/privat (Web Push)
+#   .env           root, 600 – CHAT_VAPID_PRIVAT from vault entry vapid/privat (Web Push),
+#                  CHAT_FCM_DIENSTKONTO (base64 of the JSON) from fcm-dienstkonto/json if present
 #   tunnel.token   owner 65532 (cloudflared user), mode 400 – vault entry cloudflare-tunnel/passwort
 # The release public key needs no file: it is compiled into the web build
 # (web/src/release-schluessel.ts) and the Dockerfile checks the dist against release/manifest.sig.json.
@@ -44,8 +45,12 @@ echo "daten/ ready on ${HOST}:${ZIEL} (owner 10001:10001, mode 700)."
 {
 	printf '# Rendered by scripts/setup-env.sh – do not edit, do not commit.\n'
 	printf 'CHAT_VAPID_PRIVAT=%s\n' "$(werkstatt-zugang wert vapid privat)"
+	# FCM (BA-14) is optional: without the entry the server simply offers no `fcm` push.
+	if werkstatt-zugang liste 2>/dev/null | grep -q '/fcm-dienstkonto '; then
+		printf 'CHAT_FCM_DIENSTKONTO=%s\n' "$(werkstatt-zugang wert fcm-dienstkonto json | base64 -w0)"
+	fi
 } | "${SSH[@]}" "set -e; umask 077; cat > '$ZIEL/.env.neu'; grep -q '^CHAT_VAPID_PRIVAT=.' '$ZIEL/.env.neu'; chown root:root '$ZIEL/.env.neu'; chmod 600 '$ZIEL/.env.neu'; mv -f '$ZIEL/.env.neu' '$ZIEL/.env'"
-echo ".env written (mode 600, CHAT_VAPID_PRIVAT)."
+echo ".env written (mode 600, CHAT_VAPID_PRIVAT$(werkstatt-zugang liste 2>/dev/null | grep -q "/fcm-dienstkonto " && echo ", CHAT_FCM_DIENSTKONTO"))."
 
 # Tunnel token as a compose secret file, readable only by the cloudflared user.
 werkstatt-zugang wert cloudflare-tunnel passwort | tr -d '\n' |

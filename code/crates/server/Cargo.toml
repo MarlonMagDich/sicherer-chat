@@ -25,6 +25,8 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 # Web Push (BA-09): VAPID ES256 signature, HTTPS to the push services (empty body).
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+# FCM (BA-14): RS256 for the service account JWT (already in the tree via rustls).
+aws-lc-rs = "1.19"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]

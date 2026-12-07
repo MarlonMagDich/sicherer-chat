@@ -53,10 +53,15 @@ export interface PushAbo {
 
 /** Push subscription; payload-free by design (D-22). */
 export interface Push {
+  /** Provider this implementation subscribes with (`webpush`, `fcm`, `apns`). */
+  readonly art: string;
   verfuegbar(): boolean;
   /** Current permission: granted, denied or not asked yet. */
   erlaubnis(): "erlaubt" | "verweigert" | "offen";
-  /** Asks for permission if needed, subscribes with the server key; null if refused. */
+  /**
+   * Asks for permission if needed and subscribes; null if refused. `serverSchluessel` is the
+   * VAPID key (Web Push only; native providers ignore it).
+   */
   abonnieren(serverSchluessel: Uint8Array<ArrayBuffer>): Promise<PushAbo | null>;
   abbestellen(): Promise<void>;
 }

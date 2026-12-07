@@ -14,4 +14,16 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(this);
         getBridge().setWebViewClient(new AppWebViewClient(getBridge()));
     }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        WeckDienst.sichtbar = true;
+    }
+
+    @Override
+    public void onPause() {
+        WeckDienst.sichtbar = false;
+        super.onPause();
+    }
 }

@@ -9,6 +9,7 @@ pub mod cli;
 pub mod dateien;
 pub mod db;
 pub mod einladungen;
+pub mod fcm;
 pub mod fehler;
 pub mod geraete;
 pub mod herausforderung;
@@ -86,6 +87,11 @@ pub struct Konfig {
     /// `CHAT_VAPID_PRIVAT` (access entry `vapid`, field `privat`) + `CHAT_VAPID_KONTAKT`
     /// (default `https://chat.marlonmagdich.de`); push is off without it (BA-09).
     pub vapid: Option<Arc<push::Vapid>>,
+    /// `CHAT_FCM_DIENSTKONTO` (access entry `fcm-dienstkonto`, field `json`; JSON or base64 of
+    /// it): Firebase service account for Android pushes (BA-14); FCM is off without it.
+    pub fcm: Option<Arc<fcm::Dienstkonto>>,
+    /// Tests only (no env var): FCM endpoint of a local fake instead of Google.
+    pub fcm_basis: Option<String>,
     /// Tests only (no env var): accept `http://127.0.0.1` Web Push endpoints.
     pub push_lokal: bool,
     /// `CHAT_MIN_FREI_MB`: free space the data directory keeps; below it new deposits and
@@ -112,6 +118,8 @@ impl Default for Konfig {
             vertrauter_proxy: None,
             einladungen_pro_konto: 5,
             vapid: None,
+            fcm: None,
+            fcm_basis: None,
             push_lokal: false,
             min_frei: 1024 * 1024 * 1024,
             quote_einwurf: 256 * 1024 * 1024,
@@ -160,6 +168,19 @@ impl Konfig {
             let kontakt =
                 var("CHAT_VAPID_KONTAKT").unwrap_or_else(|| "https://chat.marlonmagdich.de".into());
             k.vapid = Some(Arc::new(push::Vapid::lesen(&v, kontakt)?));
+        }
+        if let Some(v) = var("CHAT_FCM_DIENSTKONTO") {
+            // The JSON key file, or its base64 form (single-line `.env`).
+            let json = if v.trim_start().starts_with('{') {
+                v
+            } else {
+                use base64::Engine;
+                let b = base64::engine::general_purpose::STANDARD
+                    .decode(v.trim())
+                    .map_err(|_| "CHAT_FCM_DIENSTKONTO: neither JSON nor base64")?;
+                String::from_utf8(b).map_err(|_| "CHAT_FCM_DIENSTKONTO: not UTF-8")?
+            };
+            k.fcm = Some(Arc::new(fcm::Dienstkonto::lesen(&json, false)?));
         }
         Ok(k)
     }
@@ -216,7 +237,7 @@ impl std::ops::Deref for Zustand {
 
 impl Zustand {
     pub fn neu(konfig: Konfig, conn: Connection, uhr: Arc<dyn Uhr>) -> Self {
-        let push = push::Verteiler::neu(konfig.vapid.clone(), konfig.push_lokal);
+        let push = push::Verteiler::neu(&konfig);
         Self(Arc::new(Innen {
             push,
             konfig,

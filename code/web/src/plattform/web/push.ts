@@ -3,6 +3,8 @@
 import type { Push, PushAbo } from "../typen";
 
 export class WebPush implements Push {
+  readonly art = "webpush";
+
   verfuegbar(): boolean {
     return (
       typeof navigator !== "undefined" &&

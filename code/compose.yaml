@@ -6,7 +6,7 @@ services:
     build: .
     image: sicherer-chat-server
     restart: unless-stopped
-    env_file: .env             # CHAT_VAPID_PRIVAT (push); written by scripts/setup-env.sh
+    env_file: .env             # CHAT_VAPID_PRIVAT, CHAT_FCM_DIENSTKONTO (push); scripts/setup-env.sh
     environment:
       CHAT_ADRESSE: "0.0.0.0:8080"
       CHAT_DATEN: /daten

@@ -330,10 +330,11 @@ export class Api {
     await this.mitSitzung("DELETE", `/api/geraete/${id}`);
   }
 
-  /** Push (BA-09): the server's VAPID key (null = push off on the server). */
-  async pushInfo(): Promise<{ vapid: string | null }> {
-    const v = (await this.roh("GET", "/api/push")) as { vapid?: unknown };
-    return { vapid: typeof v.vapid === "string" ? v.vapid : null };
+  /** Push (BA-09, BA-14): the server's VAPID key (null = Web Push off) and enabled providers. */
+  async pushInfo(): Promise<{ vapid: string | null; arten: string[] }> {
+    const v = (await this.roh("GET", "/api/push")) as { vapid?: unknown; arten?: unknown };
+    const arten = Array.isArray(v.arten) ? v.arten.filter((a): a is string => typeof a === "string") : [];
+    return { vapid: typeof v.vapid === "string" ? v.vapid : null, arten };
   }
 
   /** Stores this device's push subscription (one per device). */

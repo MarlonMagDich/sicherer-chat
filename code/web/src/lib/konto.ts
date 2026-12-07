@@ -333,9 +333,9 @@ export class Konto {
   /** Turns „Neue Nachricht“ pushes on for this device (asks for permission). */
   async pushEinschalten(): Promise<"an" | "verweigert" | "nicht_verfuegbar"> {
     if (!this.p.push.verfuegbar()) return "nicht_verfuegbar";
-    const { vapid } = await this.api.pushInfo();
-    if (!vapid) return "nicht_verfuegbar";
-    const abo = await this.p.push.abonnieren(new Uint8Array(ausB64(vapid)));
+    const schluessel = await this.pushSchluessel();
+    if (!schluessel) return "nicht_verfuegbar";
+    const abo = await this.p.push.abonnieren(schluessel);
     if (!abo) return "verweigert";
     await this.api.pushSetzen(abo);
     await this.einstellungenSetzen({ push: true });
@@ -348,11 +348,19 @@ export class Konto {
     await this.p.push.abbestellen().catch(() => undefined);
   }
 
+  /** Key to subscribe with if the server serves this platform's provider, else null. */
+  private async pushSchluessel(): Promise<Uint8Array<ArrayBuffer> | null> {
+    const { vapid, arten } = await this.api.pushInfo();
+    if (!arten.includes(this.p.push.art)) return null;
+    if (this.p.push.art !== "webpush") return new Uint8Array(0);
+    return vapid ? new Uint8Array(ausB64(vapid)) : null;
+  }
+
   /** After unlock: re-sends the subscription (it may have rotated); never asks again. */
   private async pushErneuern(): Promise<void> {
     if (!this.daten?.einstellungen.push || this.p.push.erlaubnis() !== "erlaubt") return;
-    const { vapid } = await this.api.pushInfo();
-    const abo = vapid ? await this.p.push.abonnieren(new Uint8Array(ausB64(vapid))) : null;
+    const schluessel = await this.pushSchluessel();
+    const abo = schluessel ? await this.p.push.abonnieren(schluessel) : null;
     if (abo) await this.api.pushSetzen(abo);
   }
 
