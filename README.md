@@ -5,6 +5,14 @@ Ende-zu-Ende- und quantensicher verschlüsselter Chat mit deinen Kontakten – u
 
 > Im Aufbau, noch nicht nutzbar.
 
+## Sicherheit
+
+**KI-gestützte Sicherheitsprüfung, kein professionelles Audit.** Vor dem Start hat ein Team
+aus KI-Agenten das System anhand eines schriftlichen Bedrohungsmodells geprüft
+(`docs/bedrohungsmodell.md`). Gefundene Schwachstellen wurden behoben oder mit Begründung
+als Restrisiko festgehalten (`docs/sicherheitspruefung.md`). Ein unabhängiges, professionelles
+Audit hat nicht stattgefunden.
+
 ## Development notes
 
 - **Protocol:** [OpenMLS](https://github.com/openmls/openmls) with ciphersuite 0x004E

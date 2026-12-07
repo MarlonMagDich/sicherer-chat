@@ -15,8 +15,10 @@
     geraeteOeffnen: () => void;
     /** Opens „Versionen“. */
     versionenOeffnen: () => void;
+    /** Opens „Sicherheit“ (review status, BA-13). */
+    sicherheitOeffnen: () => void;
   }
-  let { konto, sperrzeitGeaendert, geloescht, geraeteOeffnen, versionenOeffnen }: Props = $props();
+  let { konto, sperrzeitGeaendert, geloescht, geraeteOeffnen, versionenOeffnen, sicherheitOeffnen }: Props = $props();
 
   const fehlerText = (f: unknown, sonst: string) => (f instanceof ApiFehler ? f.message : sonst);
 
@@ -209,6 +211,13 @@
     <p>Die App läuft nur in einer signierten, geprüften Version. Prüfwerte aller Versionen sind veröffentlicht.</p>
     <div class="zeile">
       <button class="knopf zweit" type="button" onclick={versionenOeffnen}>Versionen anzeigen</button>
+    </div>
+  </div>
+  <div class="karte">
+    <h3>Sicherheitsprüfung</h3>
+    <p>KI-gestützte Sicherheitsprüfung, kein professionelles Audit.</p>
+    <div class="zeile">
+      <button class="knopf zweit" type="button" onclick={sicherheitOeffnen}>Mehr zur Sicherheit</button>
     </div>
   </div>
   <div class="karte">

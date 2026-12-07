@@ -10,6 +10,7 @@
   import Registrieren from "./ansichten/Registrieren.svelte";
   import Geraete from "./ansichten/Geraete.svelte";
   import Versionen from "./ansichten/Versionen.svelte";
+  import Sicherheit from "./ansichten/Sicherheit.svelte";
   import Koppeln from "./ansichten/Koppeln.svelte";
   import { kernSelbsttest } from "./kern";
   import { Api } from "./lib/api";
@@ -30,6 +31,7 @@
   let gruppeNeu = $state(false);
   let geraeteOffen = $state(false);
   let versionenOffen = $state(false);
+  let sicherheitOffen = $state(false);
   let gruppenInfo = $state(false);
 
   void app.starten(location.hash).then(() => {
@@ -98,7 +100,7 @@
         <button class="nav" type="button" aria-current={$ansicht === "kontakte" ? "page" : undefined}
           onclick={() => { kontakteNeu++; app.zeigen("kontakte"); }}>Kontakte</button>
         <button class="nav" type="button" aria-current={$ansicht === "einstellungen" ? "page" : undefined}
-          onclick={() => { geraeteOffen = false; versionenOffen = false; app.zeigen("einstellungen"); }}>Einstellungen</button>
+          onclick={() => { geraeteOffen = false; versionenOffen = false; sicherheitOffen = false; app.zeigen("einstellungen"); }}>Einstellungen</button>
         <button class="knopf zweit klein" type="button" onclick={app.sperren}>Sperren</button>
       </nav>
     {/if}
@@ -148,9 +150,12 @@
       <Geraete {konto} zurueck={() => (geraeteOffen = false)} />
     {:else if versionenOffen}
       <Versionen zurueck={() => (versionenOffen = false)} />
+    {:else if sicherheitOffen}
+      <Sicherheit zurueck={() => (sicherheitOffen = false)} />
     {:else}
       <Einstellungen {konto} sperrzeitGeaendert={app.sperrzeit} geloescht={app.zurueckgesetzt}
-        geraeteOeffnen={() => (geraeteOffen = true)} versionenOeffnen={() => (versionenOffen = true)} />
+        geraeteOeffnen={() => (geraeteOffen = true)} versionenOeffnen={() => (versionenOffen = true)}
+        sicherheitOeffnen={() => (sicherheitOffen = true)} />
     {/if}
   </main>
 {:else}
