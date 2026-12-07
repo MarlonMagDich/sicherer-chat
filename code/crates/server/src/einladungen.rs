@@ -15,7 +15,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{delete, post};
 use axum::{Json, Router};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 use crate::begrenzung::grenze;
 use crate::konto::Sitzung;
-use crate::{Eingabe, Fehler, Zustand, db, hash, zufall};
+use crate::{Eingabe, Fehler, Pfad, Zustand, aus_b64_fest, b64, db, hash, zufall};
 
 const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 /// Expiry hour (4 bytes) + 16 random bytes (128 bits, PB-12) = 32 characters.
@@ -47,6 +47,7 @@ pub fn routen() -> Router<Zustand> {
             "/api/einladungen",
             post(einladung_erstellen).get(einladungen_zaehlen),
         )
+        .route("/api/einladungen/{code}", delete(einladung_zurueckziehen))
         .route("/api/kontaktcodes", post(kontaktcode_erstellen))
         .route("/api/kontaktcodes/einloesen", post(kontaktcode_einloesen))
 }
@@ -59,11 +60,56 @@ fn offene_einladungen(conn: &Connection, konto: i64, heute: i64) -> Result<i64, 
     )?)
 }
 
+/// Open invites of the caller (BA-16 T09): count, limit and per invite its id (base64url of the
+/// stored hash – the server never knows the code) and expiry day. Soonest expiry first.
 async fn einladungen_zaehlen(State(z): State<Zustand>, s: Sitzung) -> Result<Json<Value>, Fehler> {
-    let offen = offene_einladungen(&z.db(), s.konto, z.heute())?;
-    Ok(Json(
-        json!({ "offen": offen, "max": z.konfig.einladungen_pro_konto }),
-    ))
+    let conn = z.db();
+    let mut abfrage = conn.prepare(
+        "SELECT hash, ablauf_tag FROM einladungen WHERE konto = ?1 AND ablauf_tag >= ?2
+         ORDER BY ablauf_tag, hash",
+    )?;
+    let einladungen = abfrage
+        .query_map(params![s.konto, z.heute()], |r| {
+            let h: Vec<u8> = r.get(0)?;
+            let tag: i64 = r.get(1)?;
+            Ok(json!({ "id": b64(&h), "ablauf_tag": tag }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(json!({
+        "offen": einladungen.len(),
+        "max": z.konfig.einladungen_pro_konto,
+        "einladungen": einladungen,
+    })))
+}
+
+/// Hash for a path segment: an invite code (as shared) or the id from the list.
+fn einladung_hash(text: &str, jetzt: u64) -> Result<[u8; 32], Fehler> {
+    if text.len() == 43
+        && let Ok(h) = aus_b64_fest::<32>(text)
+    {
+        return Ok(h);
+    }
+    pruefen(text, jetzt).ok_or(Fehler::NichtGefunden)
+}
+
+/// Revokes an open invite (BA-16 T09, AE-02). Only the creator, only while unused – a used
+/// invite is already gone. Unknown, foreign and used invites all answer 404 (no oracle). The
+/// creation counter (`einladungen_erstellt`) stays, so revoking does not raise the monthly cap.
+async fn einladung_zurueckziehen(
+    State(z): State<Zustand>,
+    s: Sitzung,
+    Pfad(code): Pfad<String>,
+) -> Result<StatusCode, Fehler> {
+    let h = einladung_hash(&code, z.jetzt())?;
+    let geloescht = z.db().execute(
+        "DELETE FROM einladungen WHERE hash = ?1 AND konto = ?2 AND ablauf_tag >= ?3",
+        params![h, s.konto, z.heute()],
+    )?;
+    if geloescht == 1 {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Fehler::NichtGefunden)
+    }
 }
 
 async fn einladung_erstellen(
@@ -90,9 +136,14 @@ async fn einladung_erstellen(
         params![s.konto, heute],
     )?;
     let code = einladung_anlegen(&conn, Some(s.konto), z.jetzt())?;
+    let id = pruefen(&code, z.jetzt())
+        .map(|h| b64(&h))
+        .ok_or(Fehler::Intern)?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({ "code": code, "offen": offen + 1, "max": z.konfig.einladungen_pro_konto })),
+        Json(
+            json!({ "code": code, "id": id, "offen": offen + 1, "max": z.konfig.einladungen_pro_konto }),
+        ),
     ))
 }
 

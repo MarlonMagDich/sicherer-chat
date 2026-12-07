@@ -549,7 +549,12 @@ async fn einladungen_pro_konto_begrenzt() {
     let (_, v) = u
         .json(Method::GET, "/api/einladungen", Some(&alice), None)
         .await;
-    assert_eq!(v, json!({ "offen": 1, "max": 2 }));
+    assert_eq!(
+        (v["offen"].as_i64(), v["max"].as_i64()),
+        (Some(1), Some(2)),
+        "{v}"
+    );
+    assert_eq!(v["einladungen"].as_array().map(Vec::len), Some(1), "{v}");
 
     // PB2-03: consumed invites still count, at most 2 × max per 30 days (here 4).
     for name in ["carol", "dave"] {
@@ -574,6 +579,144 @@ async fn einladungen_pro_konto_begrenzt() {
         .json(Method::POST, "/api/einladungen", Some(&alice), None)
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+#[tokio::test]
+async fn einladung_zurueckziehen_nur_eigene_unbenutzte() {
+    let u = Umgebung::neu();
+    let (alice, _) = u.konto("alice").await;
+    let (mallory, _) = u.konto("mallory").await;
+    let mut einladungen = Vec::new();
+    for _ in 0..3 {
+        let (s, v) = u
+            .json(Method::POST, "/api/einladungen", Some(&alice), None)
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        let code = v["code"].as_str().unwrap().to_string();
+        let id = v["id"].as_str().unwrap().to_string();
+        assert_eq!(id.len(), 43);
+        einladungen.push((code, id));
+    }
+    // List: own open invites with id and expiry, nobody else's.
+    let (_, v) = u
+        .json(Method::GET, "/api/einladungen", Some(&alice), None)
+        .await;
+    let ids: Vec<&str> = v["einladungen"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 3, "{v}");
+    for (_, id) in &einladungen {
+        assert!(ids.contains(&id.as_str()));
+    }
+    assert!(v["einladungen"][0]["ablauf_tag"].as_i64().is_some());
+    let (_, v) = u
+        .json(Method::GET, "/api/einladungen", Some(&mallory), None)
+        .await;
+    assert_eq!(v["einladungen"], json!([]), "{v}");
+
+    // Another account can neither revoke by code nor by id (same 404 as unknown).
+    let (code0, id0) = &einladungen[0];
+    for weg in [code0, id0] {
+        let (s, v) = u
+            .json(
+                Method::DELETE,
+                &format!("/api/einladungen/{weg}"),
+                Some(&mallory),
+                None,
+            )
+            .await;
+        assert_eq!(
+            (s, v["fehler"].as_str()),
+            (StatusCode::NOT_FOUND, Some("nicht_gefunden")),
+            "{v}"
+        );
+    }
+    // Without a session: rejected.
+    let (s, _) = u
+        .json(
+            Method::DELETE,
+            &format!("/api/einladungen/{id0}"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // The creator revokes by code; the invite cannot be redeemed any more, revoking again is 404.
+    let (s, _) = u
+        .json(
+            Method::DELETE,
+            &format!("/api/einladungen/{code0}"),
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, v, _) = u.registrieren("bob", Some(code0)).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("einladung_ungueltig")),
+        "{v}"
+    );
+    let (s, _) = u
+        .json(
+            Method::DELETE,
+            &format!("/api/einladungen/{code0}"),
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // … and by id from the list.
+    let (code1, id1) = &einladungen[1];
+    let (s, _) = u
+        .json(
+            Method::DELETE,
+            &format!("/api/einladungen/{id1}"),
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _, _) = u.registrieren("bob", Some(code1)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // A used invite cannot be revoked (already consumed).
+    let (code2, id2) = &einladungen[2];
+    let (s, _, _) = u.registrieren("carol", Some(code2)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _) = u
+        .json(
+            Method::DELETE,
+            &format!("/api/einladungen/{id2}"),
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, v) = u
+        .json(Method::GET, "/api/einladungen", Some(&alice), None)
+        .await;
+    assert_eq!(
+        (v["offen"].as_i64(), v["einladungen"].clone()),
+        (Some(0), json!([])),
+        "{v}"
+    );
+
+    // Garbage path segments are a plain 404.
+    let (s, _) = u
+        .json(
+            Method::DELETE,
+            "/api/einladungen/kein-code",
+            Some(&alice),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
