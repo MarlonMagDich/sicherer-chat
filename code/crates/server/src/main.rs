@@ -1,5 +1,6 @@
 //! Sicherer Chat server binary: `server` serves; `server einladung` and
-//! `server registrierung offen|einladung` are operator commands (see `cli.rs`).
+//! `server registrierung offen|einladung` are operator commands (see `cli.rs`);
+//! `server gesundheit` probes the running server (container healthcheck).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -16,6 +17,15 @@ async fn main() -> std::process::ExitCode {
         }
     };
     let argumente: Vec<String> = std::env::args().skip(1).collect();
+    if argumente == ["gesundheit"] {
+        return match gesundheit_pruefen(&konfig.adresse) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("gesundheit: {e}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(ergebnis) = server::cli::ausfuehren(&argumente, &konfig) {
         return match ergebnis {
             Ok(ausgabe) => {
@@ -48,6 +58,31 @@ async fn main() -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     }
     std::process::ExitCode::SUCCESS
+}
+
+/// GET /api/gesundheit on the configured address (no curl in the runtime image).
+fn gesundheit_pruefen(adresse: &str) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let zeit = std::time::Duration::from_secs(3);
+    let ziel: SocketAddr = adresse.parse().map_err(|_| "CHAT_ADRESSE is not ip:port")?;
+    let ziel = match ziel.ip() {
+        ip if ip.is_unspecified() && ip.is_ipv4() => {
+            SocketAddr::from(([127, 0, 0, 1], ziel.port()))
+        }
+        ip if ip.is_unspecified() => SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, ziel.port())),
+        _ => ziel,
+    };
+    let mut s = std::net::TcpStream::connect_timeout(&ziel, zeit).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(zeit)).map_err(|e| e.to_string())?;
+    s.write_all(b"GET /api/gesundheit HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .map_err(|e| e.to_string())?;
+    let mut antwort = Vec::new();
+    s.read_to_end(&mut antwort).map_err(|e| e.to_string())?;
+    if antwort.starts_with(b"HTTP/1.1 200") {
+        Ok(())
+    } else {
+        Err("no 200".into())
+    }
 }
 
 async fn starten(zustand: Zustand) -> std::io::Result<()> {
@@ -109,6 +144,30 @@ mod tests {
         );
         let body = antwort.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], br#"{"ok":true}"#);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gesundheit_befehl_prueft_laufenden_server() {
+        let d = web();
+        let z = Zustand::neu(
+            Konfig::default(),
+            server::db::im_speicher().unwrap(),
+            Arc::new(SystemUhr),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = server::app(z, d.path()).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let laeuft = format!("0.0.0.0:{port}");
+        let ok = tokio::task::spawn_blocking(move || gesundheit_pruefen(&laeuft));
+        assert_eq!(ok.await.unwrap(), Ok(()));
+        // Closed port and a bad address fail.
+        let frei = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let zu = format!("127.0.0.1:{}", frei.local_addr().unwrap().port());
+        drop(frei);
+        let fehler = tokio::task::spawn_blocking(move || gesundheit_pruefen(&zu));
+        assert!(fehler.await.unwrap().is_err());
+        assert!(gesundheit_pruefen("kein-ziel").is_err());
     }
 
     #[tokio::test]

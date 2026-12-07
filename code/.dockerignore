@@ -1,0 +1,10 @@
+target
+**/node_modules
+web/dist
+web/src/kern/pkg
+daten
+.env
+tunnel.token
+crates/*/fuzz/target
+crates/*/fuzz/corpus
+crates/*/fuzz/artifacts
