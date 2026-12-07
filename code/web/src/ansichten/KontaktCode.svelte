@@ -93,7 +93,7 @@
       <div class="feld">
         <label for="kontaktcode">Kontaktcode</label>
         <input id="kontaktcode" bind:value={eingabe} autocomplete="off" autocapitalize="none" spellcheck="false"
-          placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx" aria-invalid={einloesenFehler ? "true" : undefined} />
+          placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx" aria-invalid={einloesenFehler ? "true" : undefined} />
       </div>
       <div class="zeile">
         <button class="knopf" type="submit" disabled={einloesenLaeuft || !eingabe.trim()}>

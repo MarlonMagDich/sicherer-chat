@@ -84,7 +84,7 @@
     <div class="feld">
       <label for="einladung">Einladungscode</label>
       <input id="einladung" bind:value={einladung} autocomplete="off" autocapitalize="off" spellcheck="false"
-        placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx" />
+        placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx" />
       <p class="info">Den Code bekommst du von jemandem, der den Chat schon nutzt.</p>
     </div>
 
