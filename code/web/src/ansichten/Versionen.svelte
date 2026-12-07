@@ -2,7 +2,7 @@
   // „Versionen“ (BA-10): the installed (pinned) version and its manifest hash next to the
   // published list, so anyone can compare with the GitHub release and a reproducible build.
   import { onMount } from "svelte";
-  import { stand, swAktiv, veroeffentlicht, type Stand, type Veroeffentlicht } from "../lib/aktualisierung";
+  import { releaseLink, stand, swAktiv, veroeffentlicht, type Stand, type Veroeffentlicht } from "../lib/aktualisierung";
   import { RELEASE_SCHLUESSEL } from "../release-schluessel";
 
   interface Props {
@@ -39,7 +39,7 @@
   </div>
   <h1 id="versionen-titel">Versionen</h1>
   <p class="leise">
-    Jede Version ist signiert. Die App läuft nur in der geprüften Version, die du installiert hast.
+    Jede Version ist signiert. Nach der ersten Installation nutzt die App nur Versionen, deren Signatur sie geprüft hat.
     Den Prüfwert kannst du mit der Veröffentlichung auf GitHub und einem eigenen Build vergleichen.
   </p>
 
@@ -55,6 +55,7 @@
   </div>
 
   <h2>Veröffentlicht</h2>
+  <p class="leise">Diese Liste stammt vom Server. Maßgeblich ist die Veröffentlichung auf GitHub.</p>
   {#if laden}
     <p class="leise" aria-busy="true">Versionen werden geladen …</p>
   {:else if fehler}
@@ -63,7 +64,8 @@
     <p class="leise">Noch keine Version veröffentlicht.</p>
   {:else}
     <ul class="liste">
-      {#each liste as v (v.version)}
+      {#each liste as v, i (i)}
+        {@const link = releaseLink(v.release)}
         <li class="karte">
           <h3>
             Version {v.version}
@@ -75,11 +77,13 @@
           </h3>
           <p class="leise">{datum(v.datum)}</p>
           {#if v.notizen.length}
-            <ul class="notizen">{#each v.notizen as n (n)}<li>{n}</li>{/each}</ul>
+            <ul class="notizen">{#each v.notizen as n, j (j)}<li>{n}</li>{/each}</ul>
           {/if}
           <p class="hash"><span>Prüfwert (SHA-256)</span> <code>{v.manifest}</code></p>
           <p class="hash"><span>Quellstand</span> <code>{v.commit.slice(0, 12)}</code></p>
-          <p><a href={v.release} rel="noopener noreferrer" target="_blank">Veröffentlichung auf GitHub</a></p>
+          {#if link}
+            <p><a href={link} rel="noopener noreferrer" target="_blank">Veröffentlichung auf GitHub</a></p>
+          {/if}
         </li>
       {/each}
     </ul>

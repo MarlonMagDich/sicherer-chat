@@ -24,10 +24,53 @@ export interface Veroeffentlicht {
   release: string;
 }
 
+/** GitHub repository of the releases (werkzeuge/release.mjs `REPO`). */
+export const REPO = "MarlonMagDich/sicherer-chat";
+
+/**
+ * Release link from /versionen.json, only if it points to this repository's GitHub releases
+ * (PC-08: the list comes from the server, which must not send users elsewhere).
+ */
+export function releaseLink(url: unknown): string | undefined {
+  if (typeof url !== "string") return undefined;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return undefined;
+  }
+  const gut =
+    u.protocol === "https:" &&
+    u.host === "github.com" &&
+    !u.username &&
+    !u.password &&
+    u.pathname.startsWith(`/${REPO}/releases/`) &&
+    !u.pathname.includes("..");
+  return gut ? u.href : undefined;
+}
+
 export async function veroeffentlicht(): Promise<Veroeffentlicht[]> {
   const r = await fetch("/versionen.json", { cache: "no-store" });
   if (!r.ok) throw new Error(`versionen ${r.status}`);
-  return (await r.json()) as Veroeffentlicht[];
+  return versionslisteLesen(await r.json());
+}
+
+/** Keeps only well-formed entries of /versionen.json (server-provided, PC-08). */
+export function versionslisteLesen(roh: unknown): Veroeffentlicht[] {
+  if (!Array.isArray(roh)) return [];
+  const text = (x: unknown): x is string => typeof x === "string" && x.length <= 200;
+  return roh.filter(
+    (v): v is Veroeffentlicht =>
+      !!v &&
+      typeof v === "object" &&
+      text(v.version) &&
+      text(v.datum) &&
+      text(v.commit) &&
+      text(v.manifest) &&
+      text(v.release) &&
+      Array.isArray(v.notizen) &&
+      v.notizen.every((n: unknown) => typeof n === "string" && n.length <= 500),
+  );
 }
 
 /** Whether this build uses the pinning service worker (production web build, not native). */
