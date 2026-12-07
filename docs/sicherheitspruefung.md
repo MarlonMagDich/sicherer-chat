@@ -47,3 +47,27 @@ Id = `P<area><nr>` (area a protocol, b server, c web client, d supply chain; rou
 | PC-13 | niedrig | `web/src/lib/speicher.ts:115`, `web/src/lib/inhalt.ts:97` | B-15, B-18 | Vault record names (`chat:<group id>`, `datei:<id>`) in plaintext in IndexedDB. | behoben (bb3221a, `speicher.test.ts` PC-13): record names HMAC-ed with a vault-held key, migrated on unlock |
 
 Checked without finding (round 1, details in the reviewer reports): hybrid credential and leaf-key checks, no merge before validation, key package validation, exporter-derived tokens, envelope/frame parsing (1500-round mutation smoke test, 0 panics), safety number binding, device linking sealing, 0x004E = X-Wing draft-06 consistently in openmls/libcrux/hpke-rs, wasm randomness; server session auth, inbox authz, token windows, commit race, SQL parameterisation, blob/static paths, push SSRF, logs without metadata, expiry, size limits, CF-Connecting-IP trust; CSP and headers, manifest signature/hash/rollback, no `{@html}`, attachment handling, storage encryption, lock wipes worker and keys, key-change pause, empty push.
+
+### Round 2 (2026-12-07, fresh reviewers a–c)
+
+Fix verification of round 1: wirksam for PA-01…PA-08, PC-01, PB-01 (client), PB-05, PB-07…PB-10, PB-12, PC-01…PC-04, PC-06…PC-08, PC-11…PC-13; unvollständig: PB-02, PB-03, PB-04, PB-06 (→ PB2-01…PB2-04), PB-11 (→ PB2-06), PC-05 (→ PC2-01), PC-10 (→ PC2-02, PC2-03). Reviewer a's 3 failing web tests were caused by a stale wasm build in the checkout (rebuilt by `pruefen.sh`).
+
+| Id | Severity | Location | Threat | Finding | Status |
+|---|---|---|---|---|---|
+| PA2-01 | hoch | `web/src/lib/kontogruppe.ts:229-237,286,329-332` | B-02, B-03, B-20 | Own-device Welcome (weg 4) accepted when group and mailbox id match a sync item, without checking the GroupInfo signer; a malicious server (group ids visible) can feed a newly linked device a forked group it can read. | offen |
+| PA2-02 | mittel | `web/src/lib/beziehung.ts:317-322,361-368` | B-01, B-03 | Contact requests / invite codes: contact name taken from the self-asserted credential, not checked against the directory entry for that name → a registered account can pose as "alice" (only marker: „unverifiziert“). | offen |
+| PA2-03 | niedrig | `crates/kern/src/gruppeninfo.rs:143-158` | B-03 | Same username under two different accounts accepted in one group. | offen |
+| PA2-04 | niedrig | `crates/kern/src/gruppeninfo.rs:248`, `crates/kern/src/gruppe.rs:303-325` | B-04 | Admin ReInit to 0x004E still accepted although no successor group exists → group suspended. | offen |
+| PA2-05 | niedrig | `web/src/lib/kontogruppe.ts:233-235` | B-14, B-20 | Waiting own-device Welcome queue (500) can be flooded by anyone knowing the inbox address. | offen |
+| PB2-01 | mittel | `crates/server/src/begrenzung.rs:97-101`, `befehle.rs:247-251`, `herausforderung.rs:84-88`, `relais.rs:70,99` | B-14 | Global capacities fail closed: limiter table (100 000 keys, fillable via deposits to random inbox addresses or IPv6 /64s), challenge replay cache (filled before the signature check), global WebSocket cap → service-wide lockout (confirmed by throwaway test). | offen |
+| PB2-02 | mittel | `crates/server/src/verzeichnis.rs:136-141`, `befehle.rs:247-274` | B-14, B-12 | Per-target limits shared by all callers: one account exhausts a victim's key-package lookups, inbox deposits and contact requests (confirmed by throwaway test). Regression of PB-02/PB-06. | offen |
+| PB2-03 | mittel | `crates/server/src/einladungen.rs:69-75,209`, `konto.rs:113` | B-14 | Invite cap counts only unconsumed invites → one user mints unlimited accounts; per-account quotas multiply. | offen |
+| PB2-04 | niedrig | `crates/server/src/dateien.rs:71-78` | B-14 | Blob quota checked after the write; no cap on parallel uploads, no body timeout. | offen |
+| PB2-05 | niedrig | `crates/server/src/konto.rs:149-150,194-215` | B-12 | Open mode: name checks limited only per IPv4/IPv6 /64. | offen |
+| PB2-06 | niedrig | `crates/server/src/kopplung.rs:47`, `relais.rs:78` | B-12 | `Bytes` and `WebSocketUpgrade` rejections still plain-text. | offen |
+| PC2-01 | mittel | `web/src/lib/passphrase.ts:29-35,54` | B-18 | Strength estimator overrates dictionary words (`Schmetterling1` „Stark“, `Ichbinmarlon` „Brauchbar“) – PC-05 incomplete. | offen |
+| PC2-02 | niedrig | `web/src/ansichten/Chatliste.svelte:51` | B-09 | Chat-list preview shows the raw file name (PC-10 incomplete). | offen |
+| PC2-03 | niedrig | `web/src/lib/empfangen.ts:331`, `web/src/lib/gruppenliste.ts:116`, `crates/kern/src/gruppeninfo.rs:83` | B-09 | Received group names keep `\p{Cf}` characters and may exceed the 60-character UI limit. | offen |
+| PC2-04 | niedrig | `web/src/lib/nachrichten.ts:150-157` | B-09 | PC-02 migration of old cache keys can hand a pre-upgrade copy to another chat with the same message id. | offen |
+| PC2-05 | niedrig | `web/src/lib/rahmen.ts:82-85`, `web/src/lib/beziehung.ts:299-304` | B-01 | QR owner trusts the scanner's self-declared "from photo" flag; a patched client redeeming a leaked QR (single use, 15 min) is stored as „verifiziert“. | offen |
+| PC2-06 | niedrig | `web/src/App.svelte:71-75` | B-25 | Landing-page wording absolute („Der Server sieht nur unlesbare Daten“, quantum claim covers signatures too). | offen |
