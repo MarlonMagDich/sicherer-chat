@@ -52,8 +52,9 @@ for pfad in / /index.html /sw.js "$asset" /beliebiger/pfad /api/push; do
   [ "$(wert "$k" referrer-policy)" = "no-referrer" ] || nein "$pfad: referrer-policy"
   [ "$(wert "$k" cross-origin-opener-policy)" = "same-origin" ] || nein "$pfad: COOP"
   case "$pfad" in
-    /assets/*) [ "$(wert "$k" cache-control)" = "public, max-age=31536000, immutable" ] || nein "$pfad: cache" ;;
-    *) [ "$(wert "$k" cache-control)" = "no-cache" ] || nein "$pfad: cache '$(wert "$k" cache-control)'" ;;
+    /assets/*) [ "$(wert "$k" cache-control)" = "public, max-age=31536000, immutable, no-transform" ] || nein "$pfad: cache" ;;
+    /api/*) [ "$(wert "$k" cache-control)" = "no-store, no-transform" ] || nein "$pfad: cache '$(wert "$k" cache-control)'" ;;
+    *) [ "$(wert "$k" cache-control)" = "no-cache, no-transform" ] || nein "$pfad: cache '$(wert "$k" cache-control)'" ;;
   esac
 done
 [ -n "$(wert "$(kopf /)" permissions-policy)" ] || nein "/: permissions-policy"

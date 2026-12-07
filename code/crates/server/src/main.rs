@@ -142,8 +142,18 @@ mod tests {
             antwort.headers()["content-security-policy"],
             server::statisch::CSP
         );
+        assert_eq!(
+            antwort.headers()["cache-control"],
+            server::statisch::CACHE_API
+        );
         let body = antwort.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], br#"{"ok":true}"#);
+        // Unknown API paths are not stored either.
+        let fehlt = holen(d.path(), "/api/gibtsnicht").await;
+        assert_eq!(
+            fehlt.headers()["cache-control"],
+            server::statisch::CACHE_API
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -191,17 +201,15 @@ mod tests {
                     .unwrap()
                     .starts_with("camera=(self)")
             );
-            assert_eq!(h["cache-control"], "no-cache");
+            assert_eq!(h["cache-control"], server::statisch::CACHE_SONST);
             let body = a.into_body().collect().await.unwrap().to_bytes();
             assert!(body.starts_with(b"<!doctype html>"));
         }
         let a = holen(d.path(), "/assets/app.abc123.js").await;
         assert_eq!(a.status(), StatusCode::OK);
-        assert!(
-            a.headers()["cache-control"]
-                .to_str()
-                .unwrap()
-                .contains("immutable")
+        assert_eq!(
+            a.headers()["cache-control"],
+            server::statisch::CACHE_UNVERAENDERLICH
         );
         assert!(
             a.headers()["content-type"]

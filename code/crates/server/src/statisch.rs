@@ -16,6 +16,11 @@ pub const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval';
 connect-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; \
 frame-ancestors 'none'";
 
+/// Cache-Control for content-hashed assets, API answers and everything else.
+pub const CACHE_UNVERAENDERLICH: &str = "public, max-age=31536000, immutable, no-transform";
+pub const CACHE_API: &str = "no-store, no-transform";
+pub const CACHE_SONST: &str = "no-cache, no-transform";
+
 const KOPFZEILEN: [(HeaderName, &str); 6] = [
     (header::CONTENT_SECURITY_POLICY, CSP),
     (
@@ -41,9 +46,13 @@ pub fn router(dist: &Path) -> Router {
 }
 
 /// Middleware: security headers for every response; content-hashed assets are immutable,
-/// everything else (index.html, manifest, service worker, API) must be revalidated.
+/// everything else (index.html, manifest, service worker) must be revalidated, API answers are
+/// never stored. `no-transform` everywhere: the CDN in front (Cloudflare, D-11) must not rewrite
+/// the signed files (Rocket Loader, e-mail obfuscation, script injection; BA-11).
 pub async fn kopfzeilen(anfrage: Request, weiter: Next) -> Response {
-    let unveraenderlich = anfrage.uri().path().starts_with("/assets/");
+    let pfad = anfrage.uri().path();
+    let unveraenderlich = pfad.starts_with("/assets/");
+    let api = pfad == "/api" || pfad.starts_with("/api/");
     let mut antwort = weiter.run(anfrage).await;
     let unveraenderlich = unveraenderlich && antwort.status().is_success();
     let h = antwort.headers_mut();
@@ -51,9 +60,11 @@ pub async fn kopfzeilen(anfrage: Request, weiter: Next) -> Response {
         h.insert(name, HeaderValue::from_static(wert));
     }
     let cache = if unveraenderlich {
-        "public, max-age=31536000, immutable"
+        CACHE_UNVERAENDERLICH
+    } else if api {
+        CACHE_API
     } else {
-        "no-cache"
+        CACHE_SONST
     };
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     antwort
