@@ -1,6 +1,6 @@
 # Concept – Sicherer Chat
 
-> **Steckbrief** · Zweck: Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de · Status: BA-11 von 15 (Prüfung) · Code: `code/` (Rust workspace `crates/kern` (OpenMLS, X-Wing) + `crates/server`, PWA `web/`, apps `app/` from BA-14; check `bash tests/pruefen.sh` from BA-02) · Läuft auf: https://chat.marlonmagdich.de – LXC 114 `sicherer-chat` (192.168.2.242, Docker: server + cloudflared, `/opt/sicherer-chat`) via Cloudflare tunnel `sicherer-chat`, deploy `werkstatt deployen sicherer-chat produktiv` after `scripts/release-signieren.sh` (BA-14/15: Google Play, App Store) · Secrets: vault `lxc-sicherer-chat`, `ssh-deploy`, `cloudflare-tunnel`, `vapid`, `release-signatur`, `erste-einladung` · GitHub: public repo MarlonMagDich/sicherer-chat, Apache-2.0
+> **Steckbrief** · Zweck: Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de · Status: BA-11 von 16 (Prüfung) · Code: `code/` (Rust workspace `crates/kern` (OpenMLS, X-Wing) + `crates/server`, PWA `web/`, apps `app/` from BA-14; check `bash tests/pruefen.sh` from BA-02) · Läuft auf: https://chat.marlonmagdich.de – LXC 114 `sicherer-chat` (192.168.2.242, Docker: server + cloudflared, `/opt/sicherer-chat`) via Cloudflare tunnel `sicherer-chat`, deploy `werkstatt deployen sicherer-chat produktiv` after `scripts/release-signieren.sh` (BA-14/15: Google Play, App Store) · Secrets: vault `lxc-sicherer-chat`, `ssh-deploy`, `cloudflare-tunnel`, `vapid`, `release-signatur`, `erste-einladung` · GitHub: public repo MarlonMagDich/sicherer-chat, Apache-2.0
 
 Full worked-out concept (German, with threat model and architecture diagram): https://claude.ai/artifact/AuBhjq6myKyfgH4N1N8KS8 (as of 2026-12-04). This file is the binding summary.
 
@@ -60,6 +60,9 @@ RSA-2048 is not broken (no published factorisation). Record is RSA-896 (2026-09-
 | R-18 | iOS app (Capacitor) in the App Store: Keychain-protected keys, APNs push without content, export compliance, App Review requirements | 15 |
 | R-19 | AI agent security review before go-live (threat model, protocol, server, web, supply chain); kritisch/hoch fixed, rest fixed or accepted; no claim of a professional audit (D-08, D-18) | 13 |
 | R-20 | App-ready platform layer `web/src/plattform/` (storage, key storage, push, camera) with web implementations first | 05, 09, 14, 15 |
+| R-21 | Imprint and privacy policy (modelled on marlonmagdich.de), linked from registration and settings (AE-01) | 16 |
+| R-22 | Guided registration: notification question, home-screen guide, usage notes, generated 12-word passphrase with ≥2 recall questions (new accounts), tutorial afterwards (AE-01) | 16 |
+| R-23 | Revoke open registration invites; copy invite/contact link directly (AE-02) | 16 |
 
 ## Out of scope
 - No server-side history, no cloud backup, no recovery of a forgotten passphrase.
