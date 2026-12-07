@@ -4,47 +4,12 @@
 import type { Hybrid } from "../kern";
 import type { PushAbo } from "../plattform/typen";
 import { ausB64, b64 } from "./bytes";
+import { Verbindung } from "./verbindung";
 
-/** German texts for the server's stable error codes (`{"fehler": code}`). */
-export const FEHLERTEXTE: Record<string, string> = {
-  ungueltig: "Die Anfrage war ungültig.",
-  nicht_angemeldet: "Die Anmeldung ist abgelaufen. Bitte erneut entsperren.",
-  nicht_gefunden: "Nicht gefunden.",
-  name_vergeben: "Dieser Benutzername ist schon vergeben.",
-  epoche_veraltet: "Der Chat hat sich inzwischen geändert. Bitte erneut versuchen.",
-  zu_viele_anfragen: "Zu viele Anfragen. Bitte warte etwas und versuche es dann erneut.",
-  zu_gross: "Die Daten sind zu groß.",
-  speicher_voll: "Der Server hat gerade keinen Speicherplatz frei. Versuche es später erneut.",
-  intern: "Auf dem Server ist ein Fehler aufgetreten. Bitte später erneut versuchen.",
-  anmeldung_fehlgeschlagen: "Die Anmeldung am Server ist fehlgeschlagen.",
-  signatur_ungueltig: "Die Anmeldung konnte nicht bestätigt werden. Bitte erneut versuchen.",
-  einladung_ungueltig: "Der Einladungscode ist ungültig, abgelaufen oder schon benutzt.",
-  einladungen_aufgebraucht: "Du hast schon die höchste Zahl offener Einladungen erstellt.",
-  code_ungueltig: "Der Code ist ungültig oder abgelaufen.",
-  kontaktcodes_aufgebraucht: "Du hast schon zu viele offene Kontaktcodes.",
-  postfach_existiert: "Dieses Postfach gibt es schon.",
-  zu_viele_schluesselpakete: "Es liegen schon genug Schlüssel auf dem Server.",
-  netzwerk: "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
-  geraet_abgelehnt: "Das Gerät konnte nicht hinzugefügt werden. Bitte starte die Kopplung neu.",
-  geraete_max: "Dein Konto hat schon die höchste Zahl an Geräten.",
-  kanal_belegt: "Dieser Kopplungscode wurde schon benutzt. Bitte zeige auf dem neuen Gerät einen neuen Code an.",
-  eigenes_geraet: "Dieses Gerät kannst du hier nicht entfernen.",
-};
+import { ApiFehler } from "./apifehler";
 
-export function fehlertext(code: string): string {
-  return FEHLERTEXTE[code] ?? "Unbekannter Fehler. Bitte später erneut versuchen.";
-}
-
-export class ApiFehler extends Error {
-  constructor(
-    readonly code: string,
-    readonly status: number,
-    readonly detail?: string,
-  ) {
-    super(fehlertext(code));
-    this.name = "ApiFehler";
-  }
-}
+export { ApiFehler, FEHLERTEXTE, fehlertext } from "./apifehler";
+export { Verbindung, wartezeit } from "./verbindung";
 
 export interface NeuesGeraet {
   schluessel: Hybrid;
@@ -414,107 +379,5 @@ export class Api {
   wsUrl(): string {
     const basis = this.basis || (typeof location !== "undefined" ? location.origin : "");
     return basis.replace(/^http/, "ws") + "/api/ws";
-  }
-}
-
-/** Reconnect delays: 1 s doubling up to 60 s, with ±20 % jitter. */
-export function wartezeit(versuch: number, zufall = Math.random()): number {
-  const basis = Math.min(60_000, 1000 * 2 ** Math.min(versuch, 6));
-  return Math.round(basis * (0.8 + 0.4 * zufall));
-}
-
-/** Relay connection with automatic reconnect and backoff. */
-export class Verbindung {
-  private ws: WebSocket | undefined;
-  private versuch = 0;
-  private zu = false;
-  private naechste = 1;
-  private offen = new Map<number, { ok: (v: Record<string, unknown>) => void; nein: (e: Error) => void }>();
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private wartende: (() => void)[] = [];
-  verbunden = false;
-
-  constructor(
-    private readonly api: Api,
-    private readonly beiNachricht: (v: Record<string, unknown>) => void,
-    private readonly Ws: typeof WebSocket,
-  ) {}
-
-  starten(): void {
-    if (this.zu) return;
-    const ws = new this.Ws(this.api.wsUrl());
-    this.ws = ws;
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ id: 0, typ: "anmelden", sitzung: this.api.sitzung }));
-    };
-    ws.onmessage = (e: MessageEvent) => {
-      let v: Record<string, unknown>;
-      try {
-        v = JSON.parse(String(e.data)) as Record<string, unknown>;
-      } catch {
-        return;
-      }
-      if (v.id === 0) {
-        if (v.ok) {
-          this.verbunden = true;
-          this.versuch = 0;
-          for (const w of this.wartende.splice(0)) w();
-          this.beiNachricht({ typ: "verbunden" });
-        } else if (v.fehler === "nicht_angemeldet") {
-          // Session expired: log in again, then reconnect.
-          ws.close();
-          void this.api.anmelden().catch(() => undefined);
-        }
-        return;
-      }
-      const o = typeof v.id === "number" ? this.offen.get(v.id) : undefined;
-      if (o) {
-        this.offen.delete(v.id as number);
-        if (v.ok) o.ok(v);
-        else o.nein(new ApiFehler(String(v.fehler ?? "intern"), 0));
-      } else {
-        this.beiNachricht(v);
-      }
-    };
-    ws.onclose = () => {
-      this.verbunden = false;
-      for (const o of this.offen.values()) o.nein(new ApiFehler("netzwerk", 0));
-      this.offen.clear();
-      if (this.zu) return;
-      this.timer = setTimeout(() => this.starten(), wartezeit(this.versuch++));
-    };
-  }
-
-  /** Resolves once the connection is logged in (rejects with `netzwerk` after `ms`). */
-  bereit(ms = 10_000): Promise<void> {
-    if (this.verbunden) return Promise.resolve();
-    return new Promise((ok, nein) => {
-      const t = setTimeout(() => {
-        this.wartende = this.wartende.filter((w) => w !== fertig);
-        nein(new ApiFehler("netzwerk", 0));
-      }, ms);
-      const fertig = () => {
-        clearTimeout(t);
-        ok();
-      };
-      this.wartende.push(fertig);
-    });
-  }
-
-  /** Sends a request and resolves with the server's reply. */
-  anfrage(typ: string, felder: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-    const ws = this.ws;
-    if (!ws || !this.verbunden) return Promise.reject(new ApiFehler("netzwerk", 0));
-    const id = this.naechste++;
-    return new Promise((ok, nein) => {
-      this.offen.set(id, { ok, nein });
-      ws.send(JSON.stringify({ ...felder, id, typ }));
-    });
-  }
-
-  schliessen(): void {
-    this.zu = true;
-    clearTimeout(this.timer);
-    this.ws?.close();
   }
 }
