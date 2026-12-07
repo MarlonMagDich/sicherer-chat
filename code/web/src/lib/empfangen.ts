@@ -12,7 +12,7 @@ import { pausiert, type Gruppenpostfach, type JsonAblage, type Kontakte } from "
 import { schluesselPruefen } from "./schluesselwechsel";
 import type { Regel } from "./selbstloeschen";
 import { updateErfolgt } from "./epochen";
-import { mitgliederGruppieren, type Gruppen } from "./gruppenliste";
+import { gruppennameSauber, mitgliederGruppieren, type Gruppen } from "./gruppenliste";
 import {
   CHAT,
   DATEI,
@@ -328,7 +328,7 @@ export class Empfang {
     if (await this.u.gruppen.zuGruppe(c.gruppe)) {
       const selbst = await this.u.k.rufen("identitaet");
       const mitglieder = mitgliederGruppieren(await this.u.k.rufen("mitglieder", g), selbst);
-      const name = (await this.u.k.rufen("gruppenname", g)) ?? "";
+      const name = gruppennameSauber(await this.u.k.rufen("gruppenname", g)) ?? "";
       await this.u.gruppen.aendern(c.gruppe, (e) => ({
         ...e,
         name: name || e.name,

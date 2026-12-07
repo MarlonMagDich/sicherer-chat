@@ -1,6 +1,6 @@
 // Group senders and members are resolved by account identity, never by name (BA-13 PA-01/PC-01).
 import { describe, expect, it } from "vitest";
-import { absenderAnzeige, ANDERES_KONTO, mitgliedArt } from "./gruppenliste";
+import { absenderAnzeige, ANDERES_KONTO, gruppennameSauber, MAX_GRUPPENNAME, mitgliedArt } from "./gruppenliste";
 import type { Kontakt } from "./kontakte";
 
 const alice: Kontakt = {
@@ -40,5 +40,16 @@ describe("Absender und Mitglieder nach Kontoidentität", () => {
       marke: "Gruppenmitglied",
     });
     expect(absenderAnzeige({ absender: "alice" }, [alice])).toEqual({ name: "alice", marke: "Gruppenmitglied" });
+  });
+});
+
+describe("Empfangene Gruppennamen (PC2-03)", () => {
+  it("ohne Format- und Steuerzeichen, gekürzt, Emoji-Folgen bleiben", () => {
+    expect(gruppennameSauber("Familie‮gpj.exe")).toBe("Familiegpj.exe");
+    expect(gruppennameSauber("a​b\u0007c\n d")).toBe("abc d");
+    expect(gruppennameSauber("👨‍👩‍👧 Familie")).toBe("👨‍👩‍👧 Familie");
+    expect([...gruppennameSauber("x".repeat(300))!].length).toBe(MAX_GRUPPENNAME);
+    expect(gruppennameSauber("‮​ ")).toBeUndefined();
+    expect(gruppennameSauber(undefined)).toBeUndefined();
   });
 });

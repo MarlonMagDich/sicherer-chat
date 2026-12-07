@@ -68,11 +68,11 @@
   const merkmale = [
     {
       titel: "Ende-zu-Ende verschlüsselt",
-      text: "Nachrichten werden auf deinem Gerät verschlüsselt. Der Server sieht nur unlesbare Daten.",
+      text: "Nachrichten werden auf deinem Gerät verschlüsselt. Der Server kann sie nicht lesen; er sieht nur, wann und wie viel übertragen wird.",
     },
     {
-      titel: "Quantensicher",
-      text: "Hybride Verfahren aus bewährter und Post-Quanten-Kryptografie schützen auch vor künftigen Quantencomputern.",
+      titel: "Quantensicher verschlüsselt",
+      text: "Bewährte und Post-Quanten-Verfahren zusammen schützen Nachrichten davor, später mit Quantencomputern entschlüsselt zu werden. Die Signaturen einzelner Nachrichten sind vorerst klassisch.",
     },
     {
       titel: "Nur mit Kontakten",

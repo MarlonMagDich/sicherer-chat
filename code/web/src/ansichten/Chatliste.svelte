@@ -2,7 +2,7 @@
   // Chat list (R-05): chats by last activity, unread counter, paused state on key change.
   import type { Konto } from "../lib/konto";
   import type { Chatzeile } from "../lib/nachrichten";
-  import { istBild } from "../lib/dateien";
+  import { dateinameSauber, istBild } from "../lib/dateien";
   import { absenderAnzeige } from "../lib/gruppenliste";
   import type { Kontakt } from "../lib/kontakte";
 
@@ -48,7 +48,7 @@
     if (!z.letzte) return "Noch keine Nachrichten";
     const von = z.letzte.eigen ? "Du: " : z.letzte.absender ? `${absenderAnzeige(z.letzte, kontakte).name}: ` : "";
     const d = z.letzte.datei;
-    const text = d && !z.letzte.text ? (istBild(d.typ) ? "Bild" : `Datei: ${d.name}`) : z.letzte.text;
+    const text = d && !z.letzte.text ? (istBild(d.typ) ? "Bild" : `Datei: ${dateinameSauber(d.name)}`) : z.letzte.text;
     return von + text.replace(/\s+/g, " ");
   }
 </script>

@@ -10,6 +10,19 @@ export const MAX_MITGLIEDER = 50;
 /** Maximum group name length (characters; the kern allows 256 bytes). */
 export const MAX_GRUPPENNAME = 60;
 
+/**
+ * Received group name for display (PC2-03): no control or invisible format characters (bidi
+ * overrides etc.; the zero-width joiner of emoji sequences stays), whitespace collapsed, at most
+ * MAX_GRUPPENNAME characters. Empty → undefined.
+ */
+export function gruppennameSauber(name: string | undefined): string | undefined {
+  const n = (name ?? "")
+    .replace(/[\p{Cc}\p{Cf}]/gu, (z) => (z === "‍" ? z : z === "\t" || z === "\n" ? " " : ""))
+    .replace(/\s+/gu, " ")
+    .trim();
+  return [...n].slice(0, MAX_GRUPPENNAME).join("") || undefined;
+}
+
 /** One account in a group. */
 export interface Gruppenmitglied {
   name: string;
@@ -113,7 +126,7 @@ export async function welcomeAnnehmen(
   };
   if (await u.gruppen.zuGruppe(id)) return undefined;
   if (await u.kontakte.zuGruppe(id)) return verwerfen();
-  const name = await u.k.rufen("gruppenname", g);
+  const name = gruppennameSauber(await u.k.rufen("gruppenname", g));
   if (!name) return verwerfen();
   const mitglieder = mitgliederGruppieren(await u.k.rufen("mitglieder", g), await u.k.rufen("identitaet"));
   if (mitglieder.length > MAX_MITGLIEDER) return verwerfen();

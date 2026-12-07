@@ -11,7 +11,7 @@ import { geraetVon, gleich } from "./beziehung";
 import { eigenesWelcomeBeitreten, zielVon, type Ziel } from "./eigeneswelcome";
 import type { Absender } from "./empfangen";
 import { Geraeteabgleich } from "./geraeteabgleich";
-import { mitgliederGruppieren, MAX_MITGLIEDER } from "./gruppenliste";
+import { gruppennameSauber, mitgliederGruppieren, MAX_MITGLIEDER } from "./gruppenliste";
 import { CHAT, type Chat, type Inhalt, type Teilnahme } from "./inhalt";
 import type { Gruppenpostfach, Kontakt } from "./kontakte";
 import {
@@ -296,7 +296,7 @@ export class Kontogruppe extends Geraeteabgleich {
       await this.u.kontakte.speichern(kontakt);
     } else {
       const w = gruppenWertLesen(z.eintrag?.w);
-      const name = await k.rufen("gruppenname", g);
+      const name = gruppennameSauber(await k.rufen("gruppenname", g));
       const gm = mitgliederGruppieren(mitglieder, selbst);
       if (!w || !name || gm.length > MAX_MITGLIEDER) return verwerfen();
       await this.u.gruppen.speichern({
