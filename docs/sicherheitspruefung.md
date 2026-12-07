@@ -3,7 +3,22 @@
 KI-gestützte Sicherheitsprüfung, kein professionelles Audit (D-08, D-18). Threat model: `docs/bedrohungsmodell.md`; reviewer prompts: `docs/pruefung/auftraege.md`.
 
 ## Summary
-(filled in T11)
+Two passes by AI reviewer subagents (a protocol, b server, c web client) against `docs/bedrohungsmodell.md`, plus fuzzing (5 targets, 30 min each, 0 crashes) and attack tests (`angriffe.rs` in kern and server). No professional audit.
+
+| Severity | Round 1 | Round 2 | behoben | akzeptiert (fully or in part) | offen |
+|---|---|---|---|---|---|
+| kritisch | 0 | 0 | 0 | 0 | 0 |
+| hoch | 3 | 1 | 4 | 0 | 0 |
+| mittel | 17 | 5 | 20 | 2 (part of PA-04, part of PB2-01) | 0 |
+| niedrig | 13 | 11 | 16 | 8 | 0 |
+
+Every kritisch/hoch finding is fixed with a test that fails without the fix. Accepted risks (reasons in the table rows):
+- PA-04 (part): the group mailbox id is not bound to the group; binding needs a wire-format change.
+- PB2-01 (part): global WebSocket cap and floods from very many IPv6 /64s – volumetric DDoS, handled by Cloudflare in front.
+- PA2-03 same username under two accounts in a group (resolved by identity), PA2-04 admin ReInit can end a group, PA2-05 own-device Welcome queue flooding, PB2-04 blob quota checked after the write, PB2-05 open-mode name checks per IP (production uses invites), PB2-06 plain-text axum rejections, PC2-04 pre-BA-13 cache migration (no release deployed yet), PC2-05 self-declared QR photo flag.
+- Outside the findings: pre-release `openmls =0.10.0-rc.1` until a stable 0.10.x exists (D-23, switch before BA-11); a malicious server can replace `/sw.js` (BA-10 residual); a malicious server can lie in the key directory (safety number / QR are the defence, B-01).
+
+Fixes made after the second pass (PA2-01, PA2-02, PB2-01…03, PC2-01…03, PC2-06) were not re-reviewed by a third reviewer team.
 
 ## Findings
 Id = `P<area><nr>` (area a protocol, b server, c web client, d supply chain; round 1 unless noted). Severity: kritisch / hoch / mittel / niedrig (definitions in `docs/pruefung/auftraege.md`). Status: offen / behoben (commit, test) / akzeptiert (reason). Locations relative to `code/`.
