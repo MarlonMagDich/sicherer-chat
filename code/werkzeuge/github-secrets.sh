@@ -5,6 +5,8 @@
 # step that needs them).
 #   werkzeuge/github-secrets.sh            – set all available secrets
 #   werkzeuge/github-secrets.sh --pruefen  – list which secrets exist on GitHub (names only)
+#   werkzeuge/github-secrets.sh --rauchtest – mint 2 fresh single-use invites in production (valid
+#                                             7 days) straight into RAUCHTEST_EINLADUNGEN (T09)
 set -euo pipefail
 REPO="MarlonMagDich/sicherer-chat"
 for cmd in werkstatt-zugang gh; do
@@ -18,6 +20,18 @@ ZUORDNUNG=(
 	"GOOGLE_SERVICES_JSON fcm-google-services json"
 	"PLAY_DIENSTKONTO_JSON play-dienstkonto json"
 )
+
+if [[ "${1:-}" == "--rauchtest" ]]; then
+	HOST="$(werkstatt-zugang wert ssh-deploy host)"
+	eval "$(ssh-agent -s)" >/dev/null
+	trap 'ssh-agent -k >/dev/null 2>&1 || true' EXIT
+	ssh-add -q - <<<"$(werkstatt-zugang wert ssh-deploy schluessel)" 2>/dev/null
+	ssh -o BatchMode=yes "root@${HOST}" \
+		'cd /opt/sicherer-chat && for i in 1 2; do docker compose exec -T server server einladung; done' |
+		paste -sd, - | gh secret set RAUCHTEST_EINLADUNGEN -R "$REPO"
+	echo "set RAUCHTEST_EINLADUNGEN (2 fresh invites)"
+	exit 0
+fi
 
 if [[ "${1:-}" == "--pruefen" ]]; then
 	gh secret list -R "$REPO" | cut -f1

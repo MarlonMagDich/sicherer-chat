@@ -39,6 +39,7 @@ concurrency:
 env:
   WASM_PACK_VERSION: "0.15.1"
   FASTLANE_VERSION: "2.242.0"
+  PUPPETEER_VERSION: "26.0.0"
 
 jobs:
   bauen:
@@ -132,8 +133,60 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  hochladen:
+  # T09: debug build in an emulator against production (register with test invites, contact,
+  # messages both ways; accounts deleted afterwards). Also makes the listing screenshots.
+  rauchtest:
     needs: [bauen]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-${{ needs.bauen.outputs.version_code }}
+          path: artefakt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.22.3"
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: puppeteer-core
+        run: npm install --prefix "$RUNNER_TEMP/pp" --no-audit --no-fund puppeteer-core@${{ env.PUPPETEER_VERSION }}
+      - name: Emulator, install, smoke test
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          EINLADUNGEN: ${{ secrets.RAUCHTEST_EINLADUNGEN }}
+          PUPPETEER: ${{ runner.temp }}/pp/node_modules/puppeteer-core
+          CHROME: /usr/bin/google-chrome
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r "$(ls artefakt/apk/debug/*.apk)"
+            adb shell am start -W -n de.marlonmagdich.chat/.MainActivity
+            node code/tests/app_rauchtest.mjs https://chat.marlonmagdich.de "$RUNNER_TEMP/bilder" > "$RUNNER_TEMP/rauchtest.json"
+      - name: Smoke test report
+        if: always()
+        run: cat "$RUNNER_TEMP/rauchtest.json" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots-${{ needs.bauen.outputs.version_code }}
+          path: ${{ runner.temp }}/bilder/phoneScreenshots
+          retention-days: 14
+          if-no-files-found: warn
+
+  hochladen:
+    needs: [bauen, rauchtest]
     # Uploads only builds whose bundled web code is the signed release.
     if: >-
       needs.bauen.outputs.signiert == 'true' &&
@@ -149,6 +202,10 @@ jobs:
         with:
           name: android-${{ needs.bauen.outputs.version_code }}
           path: artefakt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: screenshots-${{ needs.bauen.outputs.version_code }}
+          path: code/app/fastlane/metadata/android/de-DE/images/phoneScreenshots
       - name: fastlane supply → internal track
         env:
           PLAY_DIENSTKONTO_JSON: ${{ secrets.PLAY_DIENSTKONTO_JSON }}
