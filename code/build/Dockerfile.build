@@ -28,7 +28,7 @@ RUN cargo install --locked wasm-pack --version "${WASM_PACK_VERSION}"
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY web/package.json web/package-lock.json web/index.html web/svelte.config.js web/tsconfig.json \
-     web/vite.config.ts web/vite.sw.config.ts web/versionshinweise.json web/
+     web/vite.config.ts web/vite.sw.config.ts web/versionshinweise.json web/datenschutz.html web/impressum.html web/
 COPY web/public web/public
 COPY web/src web/src
 COPY build build
