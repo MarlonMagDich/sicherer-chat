@@ -32,6 +32,13 @@ export class NativPush implements Push {
     return this.stand;
   }
 
+  async erlaubnisAnfragen(): Promise<Erlaubnis> {
+    let p = await this.plugin.checkPermissions();
+    if (p.receive !== "granted" && p.receive !== "denied") p = await this.plugin.requestPermissions();
+    this.stand = alsErlaubnis(p.receive);
+    return this.stand;
+  }
+
   async abonnieren(): Promise<PushAbo | null> {
     let p = await this.plugin.checkPermissions();
     if (p.receive !== "granted" && p.receive !== "denied") p = await this.plugin.requestPermissions();

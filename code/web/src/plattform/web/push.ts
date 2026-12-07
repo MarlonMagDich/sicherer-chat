@@ -19,6 +19,12 @@ export class WebPush implements Push {
     return Notification.permission === "granted" ? "erlaubt" : Notification.permission === "denied" ? "verweigert" : "offen";
   }
 
+  async erlaubnisAnfragen(): Promise<"erlaubt" | "verweigert" | "offen"> {
+    if (!this.verfuegbar()) return "verweigert";
+    if (Notification.permission === "default") await Notification.requestPermission();
+    return this.erlaubnis();
+  }
+
   async abonnieren(serverSchluessel: Uint8Array<ArrayBuffer>): Promise<PushAbo | null> {
     if (!this.verfuegbar()) return null;
     if ((await Notification.requestPermission()) !== "granted") return null;

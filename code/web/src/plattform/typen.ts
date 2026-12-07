@@ -58,6 +58,8 @@ export interface Push {
   verfuegbar(): boolean;
   /** Current permission: granted, denied or not asked yet. */
   erlaubnis(): "erlaubt" | "verweigert" | "offen";
+  /** Asks for permission only (no subscription); used before an account exists (BA-16). */
+  erlaubnisAnfragen(): Promise<"erlaubt" | "verweigert" | "offen">;
   /**
    * Asks for permission if needed and subscribes; null if refused. `serverSchluessel` is the
    * VAPID key (Web Push only; native providers ignore it).

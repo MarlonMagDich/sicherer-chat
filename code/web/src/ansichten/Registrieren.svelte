@@ -12,6 +12,23 @@
   }
   let { konto, einladungVorgabe = "", fertig, zurueck }: Props = $props();
 
+  // Guided registration (BA-16): question about notifications → form.
+  type Schritt = "frage" | "formular";
+  let schritt = $state<Schritt>("frage");
+  let pushWunsch = $state(false);
+  let frageLaeuft = $state(false);
+
+  async function frageBeantworten(ja: boolean) {
+    pushWunsch = ja;
+    if (ja && konto.p.push.verfuegbar()) {
+      frageLaeuft = true;
+      // Ask now (user gesture); the subscription follows right after the account exists.
+      await konto.p.push.erlaubnisAnfragen().catch(() => undefined);
+      frageLaeuft = false;
+    }
+    schritt = "formular";
+  }
+
   // svelte-ignore state_referenced_locally
   let einladung = $state(einladungVorgabe);
   let name = $state("");
@@ -67,6 +84,8 @@
     try {
       await konto.registrieren(name, einladung, passphrase);
       passphrase = wiederholung = "";
+      // Never blocks the new account: a failed subscription can be retried in Einstellungen.
+      if (pushWunsch && konto.p.push.erlaubnis() === "erlaubt") await konto.pushEinschalten().catch(() => undefined);
       fertig();
     } catch (f) {
       fehler = f instanceof ApiFehler ? f.message : "Das Konto konnte nicht erstellt werden. Bitte erneut versuchen.";
@@ -79,6 +98,20 @@
 
 <section class="registrieren" aria-labelledby="reg-titel">
   <h1 id="reg-titel">Konto erstellen</h1>
+  {#if schritt === "frage"}
+  <div class="karte schritt">
+    <h2>Möchtest du Benachrichtigungen?</h2>
+    <p>Bei einer neuen Nachricht zeigt dein Gerät nur „Neue Nachricht“ – ohne Absender und ohne Inhalt. Du kannst
+      das später in den Einstellungen ändern.</p>
+    <div class="zeile">
+      <button class="knopf" type="button" onclick={() => frageBeantworten(true)} disabled={frageLaeuft}>Ja, benachrichtigen</button>
+      <button class="knopf zweit" type="button" onclick={() => frageBeantworten(false)} disabled={frageLaeuft}>Nein, danke</button>
+    </div>
+  </div>
+  <div class="zeile">
+    <button class="knopf zweit" type="button" onclick={zurueck}>Zurück</button>
+  </div>
+  {:else}
   <p class="einleitung">Kein Telefon, keine E-Mail: nur ein Benutzername und eine Passphrase, die dieses Gerät schützt.</p>
 
   <form class="formular" onsubmit={absenden} novalidate>
@@ -149,6 +182,7 @@
       <button class="knopf zweit" type="button" onclick={zurueck} disabled={laeuft}>Zurück</button>
     </div>
   </form>
+  {/if}
 
   <p class="rechtliches">
     <a href={`${konto.p.art === "nativ" ? linkHerkunft() : ""}/datenschutz.html`} target="_blank" rel="noopener noreferrer">Datenschutz</a>
@@ -160,6 +194,8 @@
 <style>
   .registrieren { max-width: 32rem; }
   .einleitung { color: var(--leise); margin: 0 0 1.25rem; }
+  .schritt h2 { margin: 0 0 .5rem; font-size: 1.15rem; text-transform: none; letter-spacing: 0; }
+  .schritt { margin-bottom: 1rem; }
   .warnung p { margin: 0 0 .5rem; }
   .haken { display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; }
   .rechtliches { margin: 1.5rem 0 0; color: var(--leise); font-size: .9rem; }
