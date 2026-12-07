@@ -65,7 +65,7 @@ beforeAll(async () => {
     },
     stdio: "ignore",
   });
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 300; i++) {
     const ok = await fetch(`${basis}/api/gesundheit`).then(
       (r) => r.ok,
       () => false,

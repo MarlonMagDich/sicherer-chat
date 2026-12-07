@@ -75,7 +75,8 @@ export async function serverStarten(): Promise<Testserver> {
       rmSync(verzeichnis, { recursive: true, force: true });
     },
   };
-  for (let i = 0; i < 100; i++) {
+  // Up to 30 s: with all server suites starting in parallel, 10 s was not always enough.
+  for (let i = 0; i < 300; i++) {
     const ok = await fetch(`${basis}/api/gesundheit`).then(
       (r) => r.ok,
       () => false,
