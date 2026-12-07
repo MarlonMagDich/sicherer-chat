@@ -1,0 +1,12 @@
+[
+  {
+    "version": "0.1.0",
+    "datum": "2026-12-07",
+    "commit": "43392651fa6ac53dd6fd4d07a30a33e89958cd2a",
+    "manifest": "e2e8cfd7c0d8c3a3db49223b63ac1254806ff5713540c1682e116fb219face5e",
+    "notizen": [
+      "Erste Version mit signierten Aktualisierungen"
+    ],
+    "release": "https://github.com/MarlonMagDich/sicherer-chat/releases/tag/v0.1.0"
+  }
+]
