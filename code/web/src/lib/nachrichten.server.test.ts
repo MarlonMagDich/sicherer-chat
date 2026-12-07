@@ -199,7 +199,7 @@ describe("Reihenfolge, alte Epochen, fremde Blätter, Links", () => {
   let gruppe = "";
   const g = () => Uint8Array.from(Buffer.from(gruppe, "base64url"));
   const inhalt = (text: string, zeit: number) =>
-    new TextEncoder().encode(JSON.stringify({ v: 1, art: "text", id: `id-${text}`, zeit, text }));
+    new TextEncoder().encode(JSON.stringify({ v: 1, art: "text", id: Buffer.from(text.padEnd(16, ".")).subarray(0, 16).toString("base64url"), zeit, text }));
   async function einwerfen(von: Client, daten: Uint8Array, epoche: number, extra: Record<string, unknown> = {}) {
     const k = (await von.kontakte.zuGruppe(gruppe))!;
     const r = await von.relais();

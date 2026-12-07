@@ -127,7 +127,9 @@ export function inhaltLesen(d: Uint8Array): Inhalt | undefined {
   }
   if (!v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
-  if (o.v !== 1 || typeof o.id !== "string" || o.id.length > 32 || typeof o.zeit !== "number") return undefined;
+  // PC-04: id = 16 random bytes (base64url), sender time a finite non-negative number.
+  if (o.v !== 1 || typeof o.id !== "string" || !ID.test(o.id)) return undefined;
+  if (typeof o.zeit !== "number" || !Number.isFinite(o.zeit) || o.zeit < 0) return undefined;
   if (o.art === "text" && typeof o.text === "string" && o.text.length <= MAX_TEXT) {
     return { v: 1, art: "text", id: o.id, zeit: o.zeit, text: o.text };
   }
@@ -149,9 +151,24 @@ export function inhaltLesen(d: Uint8Array): Inhalt | undefined {
   return undefined;
 }
 
-/** Last writer wins (later time, then larger id); true if the rule changed. */
-export function regelUebernehmen(c: Chat, neu: Chatregel): boolean {
-  const alt = c.regel;
+/** Message id: 16 bytes in base64url without padding. */
+const ID = /^[A-Za-z0-9_-]{21}[AQgw]$/u;
+/** How far a sender clock may run ahead of the local one for a rule to count (PC-04). */
+export const MAX_VORLAUF = 5 * 60_000;
+
+/** Whether a rule time is usable at local time `jetzt` (not too far in the future). */
+export function regelzeitGueltig(zeit: number, jetzt: number): boolean {
+  return Number.isFinite(zeit) && zeit <= jetzt + MAX_VORLAUF;
+}
+
+/**
+ * Last writer wins (later time, then larger id); true if the rule changed. A rule more than
+ * 5 minutes ahead of the local clock is refused, and a stored one that far ahead (from before
+ * PC-04) no longer blocks newer rules.
+ */
+export function regelUebernehmen(c: Chat, neu: Chatregel, jetzt: number): boolean {
+  if (!regelzeitGueltig(neu.zeit, jetzt)) return false;
+  const alt = c.regel && regelzeitGueltig(c.regel.zeit, jetzt) ? c.regel : undefined;
   if (alt && (alt.zeit > neu.zeit || (alt.zeit === neu.zeit && alt.id >= neu.id))) return false;
   c.regel = neu;
   return true;

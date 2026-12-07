@@ -15,6 +15,7 @@ import {
   MAX_EIGENE_SEQS,
   MAX_TEXT,
   regelUebernehmen,
+  regelzeitGueltig,
   ziel,
   type Chat,
   type Inhalt,
@@ -112,9 +113,12 @@ export class Senden extends Empfang {
     await this.reihe(async () => {
       const c = await this.chat(gruppe);
       // Later than the rule in force, even with a lagging or equal clock: the newest choice wins.
-      const zeit = Math.max(this.jetzt(), (c.regel?.zeit ?? 0) + 1);
+      // A stored rule far ahead of the clock (PC-04) is ignored, so it cannot lock the chat.
+      const jetzt = this.jetzt();
+      const alt = c.regel && regelzeitGueltig(c.regel.zeit, jetzt) ? c.regel.zeit + 1 : 0;
+      const zeit = Math.max(jetzt, alt);
       const i: Inhalt = { v: 1, art: "regel", id: b64(zufall(16)), zeit, regel };
-      regelUebernehmen(c, { regel, zeit: i.zeit, id: i.id });
+      regelUebernehmen(c, { regel, zeit: i.zeit, id: i.id }, jetzt);
       c.steuerAusgang = [...(c.steuerAusgang ?? []), i];
       await this.sichern(c);
     });

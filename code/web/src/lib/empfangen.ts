@@ -239,7 +239,7 @@ export class Empfang {
   }
 
   protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: Absender): boolean | Promise<boolean> {
-    if (i.art === "regel") return regelUebernehmen(c, { regel: i.regel, zeit: i.zeit, id: i.id });
+    if (i.art === "regel") return regelUebernehmen(c, { regel: i.regel, zeit: i.zeit, id: i.id }, this.jetzt());
     // Sync items count only inside the „Konto-Gruppe“ (kontogruppe.ts).
     if (i.art === "abgleich") return false;
     if (c.nachrichten.some((n) => n.id === i.id)) return false;
