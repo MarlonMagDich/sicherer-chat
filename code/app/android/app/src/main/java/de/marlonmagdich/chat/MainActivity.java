@@ -12,5 +12,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SchluesselablagePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        getBridge().setWebViewClient(new AppWebViewClient(getBridge()));
     }
 }

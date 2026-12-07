@@ -6,9 +6,9 @@ use std::path::Path;
 use axum::{
     Router,
     extract::Request,
-    http::{HeaderName, HeaderValue, header},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -39,6 +39,54 @@ const KOPFZEILEN: [(HeaderName, &str); 6] = [
     ),
 ];
 
+/// Origins of the native app shells (BA-14 Android, BA-15 iOS). Only these may call the API
+/// cross-origin (CORS without credentials; sessions travel as bearer tokens) and open the relay
+/// WebSocket besides the site itself.
+pub const APP_HERKUENFTE: [&str; 2] = ["https://localhost", "capacitor://localhost"];
+
+/// The request's `Origin` if it is an app shell.
+fn app_herkunft(h: &HeaderMap) -> Option<HeaderValue> {
+    let o = h.get(header::ORIGIN)?;
+    APP_HERKUENFTE
+        .iter()
+        .any(|a| o.as_bytes() == a.as_bytes())
+        .then(|| o.clone())
+}
+
+/// WebSocket origin check (cross-site WebSocket hijacking): allowed without `Origin`
+/// (non-browser clients), from the site itself (`Origin` host equals `Host`) or an app shell.
+pub fn herkunft_erlaubt(h: &HeaderMap) -> bool {
+    let Some(o) = h.get(header::ORIGIN) else {
+        return true;
+    };
+    if app_herkunft(h).is_some() {
+        return true;
+    }
+    let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
+    match (o.to_str().ok().and_then(|o| o.split_once("://")), host) {
+        (Some((schema, rest)), Some(host)) => {
+            matches!(schema, "https" | "http") && rest.eq_ignore_ascii_case(host)
+        }
+        _ => false,
+    }
+}
+
+fn cors(h: &mut HeaderMap, herkunft: HeaderValue) {
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, herkunft);
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, PUT, DELETE"),
+    );
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("authorization, content-type"),
+    );
+    h.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("600"),
+    );
+}
+
 /// Router for the web build: files from `dist`, unknown paths fall back to `index.html`.
 pub fn router(dist: &Path) -> Router {
     let dateien = ServeDir::new(dist).fallback(ServeFile::new(dist.join("index.html")));
@@ -53,7 +101,16 @@ pub async fn kopfzeilen(anfrage: Request, weiter: Next) -> Response {
     let pfad = anfrage.uri().path();
     let unveraenderlich = pfad.starts_with("/assets/");
     let api = pfad == "/api" || pfad.starts_with("/api/");
-    let mut antwort = weiter.run(anfrage).await;
+    let app = if api {
+        app_herkunft(anfrage.headers())
+    } else {
+        None
+    };
+    let mut antwort = if app.is_some() && anfrage.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response() // CORS preflight of an app shell
+    } else {
+        weiter.run(anfrage).await
+    };
     let unveraenderlich = unveraenderlich && antwort.status().is_success();
     let h = antwort.headers_mut();
     for (name, wert) in KOPFZEILEN {
@@ -67,6 +124,12 @@ pub async fn kopfzeilen(anfrage: Request, weiter: Next) -> Response {
         CACHE_SONST
     };
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    if api {
+        h.insert(header::VARY, HeaderValue::from_static("origin"));
+    }
+    if let Some(o) = app {
+        cors(h, o);
+    }
     antwort
 }
 

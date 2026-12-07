@@ -180,6 +180,113 @@ mod tests {
         assert!(gesundheit_pruefen("kein-ziel").is_err());
     }
 
+    async fn mit_herkunft(
+        web: &Path,
+        methode: &str,
+        pfad: &str,
+        herkunft: &str,
+    ) -> axum::response::Response {
+        let z = Zustand::neu(
+            Konfig::default(),
+            server::db::im_speicher().unwrap(),
+            Arc::new(SystemUhr),
+        );
+        server::app(z, web)
+            .oneshot(
+                Request::builder()
+                    .method(methode)
+                    .uri(pfad)
+                    .header("origin", herkunft)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn app_herkunft_darf_api_nutzen() {
+        let d = web();
+        for o in server::statisch::APP_HERKUENFTE {
+            let a = mit_herkunft(d.path(), "OPTIONS", "/api/konto", o).await;
+            assert_eq!(a.status(), StatusCode::NO_CONTENT, "{o}");
+            let h = a.headers();
+            assert_eq!(h["access-control-allow-origin"], o);
+            assert!(
+                h["access-control-allow-headers"]
+                    .to_str()
+                    .unwrap()
+                    .contains("authorization")
+            );
+            assert!(h.get("access-control-allow-credentials").is_none());
+            let a = mit_herkunft(d.path(), "GET", "/api/gesundheit", o).await;
+            assert_eq!(a.status(), StatusCode::OK);
+            assert_eq!(a.headers()["access-control-allow-origin"], o);
+            assert_eq!(a.headers()["vary"], "origin");
+        }
+        // Foreign sites get no CORS headers and no preflight answer.
+        for o in [
+            "https://boese.example",
+            "http://localhost",
+            "https://localhost.boese.example",
+        ] {
+            let a = mit_herkunft(d.path(), "OPTIONS", "/api/konto", o).await;
+            assert_ne!(a.status(), StatusCode::NO_CONTENT, "{o}");
+            assert!(
+                a.headers().get("access-control-allow-origin").is_none(),
+                "{o}"
+            );
+            let a = mit_herkunft(d.path(), "GET", "/api/gesundheit", o).await;
+            assert!(
+                a.headers().get("access-control-allow-origin").is_none(),
+                "{o}"
+            );
+        }
+        // Static files never get CORS headers.
+        let a = mit_herkunft(d.path(), "GET", "/", "https://localhost").await;
+        assert!(a.headers().get("access-control-allow-origin").is_none());
+    }
+
+    #[test]
+    fn websocket_herkunft() {
+        use axum::http::{HeaderMap, HeaderValue};
+        let kopf = |o: Option<&'static str>, host: &'static str| {
+            let mut h = HeaderMap::new();
+            h.insert("host", HeaderValue::from_static(host));
+            if let Some(o) = o {
+                h.insert("origin", HeaderValue::from_static(o));
+            }
+            h
+        };
+        let erlaubt = server::statisch::herkunft_erlaubt;
+        assert!(erlaubt(&kopf(None, "chat.marlonmagdich.de")));
+        assert!(erlaubt(&kopf(
+            Some("https://chat.marlonmagdich.de"),
+            "chat.marlonmagdich.de"
+        )));
+        assert!(erlaubt(&kopf(
+            Some("http://127.0.0.1:5173"),
+            "127.0.0.1:5173"
+        )));
+        assert!(erlaubt(&kopf(
+            Some("https://localhost"),
+            "chat.marlonmagdich.de"
+        )));
+        assert!(erlaubt(&kopf(
+            Some("capacitor://localhost"),
+            "chat.marlonmagdich.de"
+        )));
+        assert!(!erlaubt(&kopf(
+            Some("https://boese.example"),
+            "chat.marlonmagdich.de"
+        )));
+        assert!(!erlaubt(&kopf(Some("null"), "chat.marlonmagdich.de")));
+        assert!(!erlaubt(&kopf(
+            Some("file://chat.marlonmagdich.de"),
+            "chat.marlonmagdich.de"
+        )));
+    }
+
     #[tokio::test]
     async fn statisch_mit_kopfzeilen() {
         let d = web();

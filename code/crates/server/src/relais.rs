@@ -75,7 +75,15 @@ pub fn routen() -> Router<Zustand> {
     Router::new().route("/api/ws", get(ws))
 }
 
-async fn ws(State(z): State<Zustand>, ip: ClientIp, upgrade: WebSocketUpgrade) -> Response {
+async fn ws(
+    State(z): State<Zustand>,
+    ip: ClientIp,
+    kopf: axum::http::HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    if !crate::statisch::herkunft_erlaubt(&kopf) {
+        return axum::http::StatusCode::FORBIDDEN.into_response();
+    }
     let Some(platz) = Platz::belegen(&z, ip.praefix()) else {
         return Fehler::ZuViele.into_response();
     };

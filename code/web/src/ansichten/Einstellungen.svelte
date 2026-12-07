@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkHerkunft } from "../lib/herkunft";
   import { ApiFehler, type Einladung } from "../lib/api";
   import type { Konto } from "../lib/konto";
   import { MINDESTLAENGE, MINDESTSTUFE, staerke } from "../lib/passphrase";
@@ -61,7 +62,7 @@
   let einladungLaeuft = $state(false);
   let einladungFehler = $state("");
   let kopiert = $state(false);
-  const link = $derived(einladung ? `${location.origin}/#einladung=${encodeURIComponent(einladung.code)}` : "");
+  const link = $derived(einladung ? `${linkHerkunft()}/#einladung=${encodeURIComponent(einladung.code)}` : "");
 
   async function einladen() {
     einladungLaeuft = true;

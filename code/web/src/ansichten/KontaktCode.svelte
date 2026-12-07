@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkHerkunft } from "../lib/herkunft";
   // Contact invite code (R-03): valid 24 hours, single use. Share code or link; whoever
   // redeems it becomes a contact on both sides automatically (unverified).
   import type { Konto } from "../lib/konto";
@@ -20,7 +21,7 @@
   let erstelltLaeuft = $state(false);
   let erstelltFehler = $state("");
   let kopiert = $state("");
-  const link = $derived(code ? `${location.origin}/#kontakt=${encodeURIComponent(code)}` : "");
+  const link = $derived(code ? `${linkHerkunft()}/#kontakt=${encodeURIComponent(code)}` : "");
   const teilbar = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   async function erstellen() {

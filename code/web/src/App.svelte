@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { apiBasis } from "./lib/herkunft";
   import Aktualisierung from "./ansichten/Aktualisierung.svelte";
   import Chat from "./ansichten/Chat.svelte";
   import Chatliste from "./ansichten/Chatliste.svelte";
@@ -20,7 +21,7 @@
   import { plattform } from "./plattform";
 
   const p = plattform();
-  const konto = new Konto(p, new Tresor(p), new Api({ basis: import.meta.env.VITE_API_BASIS ?? "" }));
+  const konto = new Konto(p, new Tresor(p), new Api({ basis: apiBasis(import.meta.env.VITE_API_BASIS) }));
   const app = zustandErstellen(konto);
   const { ansicht, name, einladung, kontaktcode } = app;
   const offen = $derived(ENTSPERRT.includes($ansicht));
