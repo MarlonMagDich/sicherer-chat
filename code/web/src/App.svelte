@@ -42,8 +42,9 @@
     app.entsperrt();
   }
   async function einfuehrungFertig() {
-    einfuehrung = false;
+    // Store first: closing the app right after the tutorial must not show it again.
     await konto.einstellungenSetzen({ einfuehrungOffen: false }).catch(() => undefined);
+    einfuehrung = false;
   }
 
   void app.starten(location.hash).then(() => {
