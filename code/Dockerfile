@@ -8,6 +8,7 @@
 FROM docker.io/library/node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS bau
 
 ARG RUSTUP_VERSION=1.28.2
+ARG RUSTUP_SHA256=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
 ARG WASM_PACK_VERSION=0.15.1
 # Only used for wasm/web reproducibility metadata; the deploy has no .git, so pass a constant.
 ARG SOURCE_DATE_EPOCH=0
@@ -18,6 +19,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev git \
  && rm -rf /var/lib/apt/lists/*
 RUN curl -sSf "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" -o /tmp/rustup-init \
+ && echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum -c - \
  && chmod +x /tmp/rustup-init && /tmp/rustup-init -y --profile minimal --default-toolchain none \
  && rm /tmp/rustup-init
 WORKDIR /quelle

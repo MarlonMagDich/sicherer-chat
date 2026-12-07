@@ -111,8 +111,9 @@ esac
 
 tid="$(tunnel_id)"
 if [[ -z "$tid" ]]; then
-	body="$(jq -n --arg n "$TUNNEL_NAME" --arg s "$(openssl rand -base64 32)" \
-		'{name: $n, config_src: "cloudflare", tunnel_secret: $s}')"
+	# secret via stdin, never on a command line (PD3-05)
+	body="$(openssl rand -base64 32 | jq -Rn --arg n "$TUNNEL_NAME" \
+		'{name: $n, config_src: "cloudflare", tunnel_secret: input}')"
 	tid="$(cf POST "/accounts/$CF_ACCOUNT/cfd_tunnel" "$body" | jq -r '.result.id')"
 	unset body
 	echo "Tunnel created: $TUNNEL_NAME ($tid)"

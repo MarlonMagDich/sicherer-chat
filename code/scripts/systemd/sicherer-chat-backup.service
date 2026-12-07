@@ -5,3 +5,14 @@ ConditionPathExists=/opt/sicherer-chat/daten/chat.db
 [Service]
 Type=oneshot
 ExecStart=/bin/bash /opt/sicherer-chat/scripts/backup.sh
+# Hardening (PD3-06): reads the DB, writes only the backup directory, no network.
+UMask=0077
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/backups/sicherer-chat /opt/sicherer-chat/daten
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

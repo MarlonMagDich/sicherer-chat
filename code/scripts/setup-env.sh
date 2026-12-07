@@ -30,12 +30,13 @@ for cmd in werkstatt-zugang ssh ssh-agent ssh-add; do
 done
 HOST="$(werkstatt-zugang wert ssh-deploy host)"
 
+# Host key pinned in ~/.ssh/known_hosts of the Werkstatt user (PD3-04): a changed LXC key stops here.
 # Private ssh-agent: the deploy key never touches the disk.
 eval "$(ssh-agent -s)" >/dev/null
 trap 'ssh-agent -k >/dev/null 2>&1 || true' EXIT
 ssh-add -q - <<<"$(werkstatt-zugang wert ssh-deploy schluessel)" 2>/dev/null
 
-SSH=(ssh -o BatchMode=yes -o LogLevel=ERROR -o StrictHostKeyChecking=accept-new "root@${HOST}")
+SSH=(ssh -o BatchMode=yes -o LogLevel=ERROR -o StrictHostKeyChecking=yes "root@${HOST}")
 
 "${SSH[@]}" "set -e; install -d -m 755 '$ZIEL'; install -d -o 10001 -g 10001 -m 700 '$ZIEL/daten'"
 echo "daten/ ready on ${HOST}:${ZIEL} (owner 10001:10001, mode 700)."

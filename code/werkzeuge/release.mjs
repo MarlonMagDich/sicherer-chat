@@ -100,6 +100,13 @@ const befehle = {
       return;
     }
     writeFileSync(VERSIONSLISTE, JSON.stringify(liste, null, 2) + "\n");
+    // `--nur-liste` (BA-11, scripts/release-signieren.sh): record the version at signing time so
+    // it can never be signed again with another manifest; the GitHub release follows once the
+    // source commit is pushed (same command without the flag).
+    if (argumente.includes("--nur-liste")) {
+      console.log(`recorded ${manifest.version} in code/versionen.json (GitHub release pending)`);
+      return;
+    }
     execFileSync("gh", gh, { stdio: "inherit", cwd: CODE });
     console.log(`published ${manifest.version}; commit code/versionen.json`);
   },
