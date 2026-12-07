@@ -49,7 +49,7 @@ ziele: # target systems (BA-11)
     pfad: /opt/sicherer-chat
     ssh_schluessel: ssh-deploy
     ausnahmen: [ "/.env", "/tunnel.token", "/daten/" ]
-    nach_deploy: "docker compose up -d --build --remove-orphans"
+    nach_deploy: "bash scripts/install-backup.sh && docker compose up -d --build --remove-orphans"
     # explicit releases: web changes need code/scripts/release-signieren.sh before deploying
     auto_nach_pruefung: false
 
