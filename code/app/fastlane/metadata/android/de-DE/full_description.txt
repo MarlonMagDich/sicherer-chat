@@ -1,0 +1,26 @@
+Sicherer Chat ist ein Messenger für dich und deine Kontakte, bei dem nur ihr eure Nachrichten lesen könnt.
+
+<b>Verschlüsselt – auch gegen Quantencomputer</b>
+Jede Nachricht, jedes Bild und jede Datei wird auf deinem Gerät verschlüsselt (Messaging Layer Security, MLS). Die Schlüssel kombinieren bewährte Verfahren mit ML-KEM und ML-DSA, damit mitgeschnittene Nachrichten auch künftige Quantencomputer nicht entschlüsseln können.
+
+<b>Der Server weiß fast nichts</b>
+• Nachrichten liegen nur verschlüsselt und ohne Absender auf dem Server und werden gelöscht, sobald sie abgeholt sind – spätestens nach 4 Tagen.
+• Keine Telefonnummer, keine E-Mail-Adresse, kein Adressbuch: Du brauchst nur einen Benutzernamen und eine Einladung.
+• Keine IP-Protokolle, keine Werbung, kein Tracking.
+• Benachrichtigungen zeigen nur „Neue Nachricht“ – ohne Absender und Inhalt.
+
+<b>Kontakte, die du wirklich kennst</b>
+Füge Kontakte persönlich per QR-Code, per Benutzername oder per Einladungscode hinzu. Mit der Sicherheitsnummer prüft ihr, dass niemand dazwischensitzt. Ändern sich die Schlüssel eines Kontakts, pausiert der Chat, bis du zustimmst.
+
+<b>Was du sonst noch bekommst</b>
+• Gruppen mit bis zu 50 Personen
+• Bilder und Dateien, ebenfalls Ende-zu-Ende verschlüsselt
+• Selbstlöschende Nachrichten
+• Mehrere Geräte pro Konto (Handy und Browser)
+• Bildschirmschutz gegen Bildschirmfotos
+• Melden und Blockieren
+
+<b>Offen und überprüfbar</b>
+Der Quellcode ist öffentlich (Apache-2.0). Die Web-Version wird reproduzierbar gebaut und signiert; die App enthält genau diesen Programmcode.
+
+Hinweis: Die Sicherheitsprüfung wurde KI-gestützt durchgeführt und ersetzt kein professionelles Audit.

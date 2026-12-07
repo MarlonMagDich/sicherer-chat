@@ -10,7 +10,7 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rollupOptions: {
       // The service worker (/sw.js, stable URL) is built separately: vite.sw.config.ts.
-      input: { index: "index.html" },
+      input: { index: "index.html", datenschutz: "datenschutz.html" },
       output: {
         entryFileNames: "assets/[name].[hash].js",
         chunkFileNames: "assets/[name].[hash].js",

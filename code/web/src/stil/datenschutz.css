@@ -1,0 +1,8 @@
+/* Privacy page (/datenschutz.html, BA-14 T08). */
+.datenschutz { max-width: 44rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; line-height: 1.6; }
+.datenschutz h2 { font-size: 1.15rem; text-transform: none; letter-spacing: 0; margin: 1.75rem 0 .5rem; }
+.datenschutz ul { padding-left: 1.2rem; }
+.datenschutz li { margin: .4rem 0; }
+.datenschutz .kurz { font-size: 1.05rem; }
+.datenschutz .stand { color: var(--leise); font-size: .9rem; margin-top: 2rem; }
+.datenschutz a { color: var(--akzent); }

@@ -241,6 +241,13 @@
     </div>
   </div>
   <div class="karte">
+    <h3>Datenschutz</h3>
+    <p>Was der Server speichert, welche Dienstleister beteiligt sind und wie du alles löschst.</p>
+    <div class="zeile">
+      <a class="knopf zweit" href={`${konto.p.art === "nativ" ? linkHerkunft() : ""}/datenschutz.html`} target="_blank" rel="noopener noreferrer">Datenschutzerklärung</a>
+    </div>
+  </div>
+  <div class="karte">
     <h3>Sicherheitsprüfung</h3>
     <p>KI-gestützte Sicherheitsprüfung, kein professionelles Audit.</p>
     <div class="zeile">

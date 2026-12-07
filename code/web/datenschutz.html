@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0c0c0e" />
+    <title>Datenschutz – Sicherer Chat</title>
+    <link rel="icon" href="/icons/icon_1.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/stil/tokens.css" />
+    <link rel="stylesheet" href="/src/stil/datenschutz.css" />
+  </head>
+  <body>
+    <main class="datenschutz">
+      <p><a href="/">← Zurück zu Sicherer Chat</a></p>
+      <h1>Datenschutzerklärung</h1>
+      <p class="kurz">
+        Kurz gesagt: Deine Nachrichten, Bilder und Dateien sind Ende-zu-Ende verschlüsselt. Ich kann sie nicht lesen,
+        der Server speichert sie nur verschlüsselt und löscht sie, sobald sie abgeholt sind. Es gibt keine Werbung, kein
+        Tracking und keine Analyse.
+      </p>
+
+      <h2>1. Verantwortlicher</h2>
+      <p>Marlon Giugliani, Im Tiefen Brunnen 7, 78239 Rielasingen-Worblingen, Deutschland.<br />
+        Kontakt: siehe <a href="https://marlonmagdich.de/#impressum">Impressum</a>.</p>
+
+      <h2>2. Worum es geht</h2>
+      <p>Diese Erklärung gilt für „Sicherer Chat“ unter chat.marlonmagdich.de und für die Apps für Android und iOS. Web
+        und Apps nutzen denselben Server und denselben Programmcode.</p>
+
+      <h2>3. Welche Daten der Server speichert</h2>
+      <ul>
+        <li><strong>Konto:</strong> dein Benutzername, öffentliche Schlüssel deiner Geräte und deren Gerätenamen nur
+          verschlüsselt. Ohne Konto funktioniert der Chat nicht (Art. 6 Abs. 1 lit. b DSGVO).</li>
+        <li><strong>Nachrichten und Dateien:</strong> nur verschlüsselt und ohne Absender. Sie werden gelöscht, sobald
+          alle Geräte sie abgeholt haben, spätestens nach 4 Tagen.</li>
+        <li><strong>Zeitpunkte:</strong> nur auf den Tag gerundet (etwa wann ein Gerät zuletzt aktiv war).</li>
+        <li><strong>Benachrichtigungen:</strong> nur wenn du sie einschaltest, die Adresse deines Push-Dienstes
+          (Browser) bzw. ein Geräte-Token (Android: Google Firebase Cloud Messaging, iOS: Apple Push Notification
+          Service). Eine Benachrichtigung enthält nie Inhalt, Absender oder Chat – nur „Neue Nachricht“.</li>
+        <li><strong>Meldungen:</strong> Wenn du Nachrichten meldest, werden die ausgewählten Nachrichten, der Grund,
+          deine Anmerkung und dein Benutzername auf deinem Gerät verschlüsselt, sodass nur ich sie lesen kann. Sie
+          werden ohne Verbindung zu deinem Konto gespeichert und nach spätestens 90 Tagen gelöscht.</li>
+      </ul>
+      <p>IP-Adressen speichert der Server nicht. Zur Abwehr von Missbrauch zählt er Anfragen kurzzeitig im Arbeitsspeicher.</p>
+
+      <h2>4. Auf deinem Gerät</h2>
+      <p>Kontakte, Nachrichten und Schlüssel liegen verschlüsselt auf deinem Gerät, geschützt durch deine Passphrase; in
+        der Android-App zusätzlich durch einen Schlüssel im Android-Keystore. Sicherungen in die Cloud sind in der App
+        abgeschaltet. Kontaktliste, Kamera oder Standort werden nicht ausgelesen; der QR-Scanner liest nur QR-Codes, die
+        Bilder verlassen das Gerät nicht.</p>
+
+      <h2>5. Dienstleister</h2>
+      <ul>
+        <li><strong>Cloudflare, Inc.</strong> leitet die Verbindung zum Server weiter (Schutz vor Angriffen). Cloudflare
+          sieht dabei deine IP-Adresse und Zeitpunkte, aber keine Inhalte. Grundlage: berechtigtes Interesse am sicheren
+          Betrieb (Art. 6 Abs. 1 lit. f DSGVO); Übermittlung in die USA nach dem EU-US Data Privacy Framework.</li>
+        <li><strong>Google (Firebase Cloud Messaging)</strong> stellt Benachrichtigungen an Android-Geräte zu, nur wenn
+          du sie einschaltest. Google erhält das Geräte-Token und den Zeitpunkt, keine Inhalte.</li>
+        <li><strong>Apple</strong> und die Push-Dienste der Browser (z. B. Google, Mozilla) stellen Benachrichtigungen
+          an iPhones bzw. Browser zu, ebenfalls ohne Inhalte.</li>
+      </ul>
+
+      <h2>6. Löschen</h2>
+      <p>In den Einstellungen kannst du dein Konto jederzeit löschen. Dann entfernt der Server alle Daten zu deinem
+        Konto und deinen Geräten; die Daten auf deinem Gerät werden ebenfalls gelöscht.</p>
+
+      <h2>7. Deine Rechte</h2>
+      <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit
+        und Widerspruch (Art. 15–21 DSGVO). Wende dich dazu an mich (Kontakt im Impressum). Du kannst dich außerdem bei
+        einer Datenschutz-Aufsichtsbehörde beschweren, etwa beim Landesbeauftragten für den Datenschutz und die
+        Informationsfreiheit Baden-Württemberg.</p>
+
+      <p class="stand">Stand: Dezember 2026</p>
+    </main>
+    <script type="module" src="/src/datenschutz.ts"></script>
+  </body>
+</html>
