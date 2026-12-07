@@ -5,7 +5,7 @@
   import { ApiFehler } from "../lib/api";
   import { KOPPLUNG_MS, KopplungsFehler } from "../lib/geraete";
   import type { Konto } from "../lib/konto";
-  import { MINDESTLAENGE, staerke } from "../lib/passphrase";
+  import { MINDESTLAENGE, MINDESTSTUFE, staerke } from "../lib/passphrase";
   import QrCode from "../teile/QrCode.svelte";
 
   interface Props {
@@ -55,7 +55,7 @@
   let laeuft = $state(false);
   const st = $derived(staerke(passphrase));
   const gleich = $derived(passphrase === wiederholung);
-  const bereit = $derived(st.stufe >= 1 && gleich && verstanden && !laeuft);
+  const bereit = $derived(st.stufe >= MINDESTSTUFE && gleich && verstanden && !laeuft);
 
   async function abschliessen(e: SubmitEvent) {
     e.preventDefault();

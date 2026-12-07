@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ApiFehler } from "../lib/api";
   import type { Konto } from "../lib/konto";
-  import { MINDESTLAENGE, nameGueltig, staerke } from "../lib/passphrase";
+  import { MINDESTLAENGE, MINDESTSTUFE, nameGueltig, staerke } from "../lib/passphrase";
 
   interface Props {
     konto: Konto;
@@ -28,7 +28,7 @@
   const nameOk = $derived(nameGueltig(name));
   const gleich = $derived(passphrase === wiederholung);
   const bereit = $derived(
-    nameOk && verfuegbar !== "vergeben" && st.stufe >= 1 && gleich && verstanden && !laeuft,
+    nameOk && verfuegbar !== "vergeben" && st.stufe >= MINDESTSTUFE && gleich && verstanden && !laeuft,
   );
 
   // Availability check (debounced). The server answers only with a valid invite.

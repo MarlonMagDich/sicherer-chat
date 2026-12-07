@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ApiFehler, type Einladung } from "../lib/api";
   import type { Konto } from "../lib/konto";
-  import { MINDESTLAENGE, staerke } from "../lib/passphrase";
+  import { MINDESTLAENGE, MINDESTSTUFE, staerke } from "../lib/passphrase";
   import { dauerText, NACH_ANSEHEN_WAHL, STANDARD_REGEL, UNGESEHEN_WAHL } from "../lib/selbstloeschen";
   import QrCode from "../teile/QrCode.svelte";
 
@@ -120,7 +120,7 @@
   let passMeldung = $state("");
   let passOk = $state(false);
   const st = $derived(staerke(neu));
-  const passBereit = $derived(alt !== "" && st.stufe >= 1 && neu === neu2 && !passLaeuft);
+  const passBereit = $derived(alt !== "" && st.stufe >= MINDESTSTUFE && neu === neu2 && !passLaeuft);
 
   async function passAendern(e: SubmitEvent) {
     e.preventDefault();
