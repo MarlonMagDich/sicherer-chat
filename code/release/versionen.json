@@ -2,8 +2,8 @@
   {
     "version": "0.1.0",
     "datum": "2026-12-07",
-    "commit": "43392651fa6ac53dd6fd4d07a30a33e89958cd2a",
-    "manifest": "e2e8cfd7c0d8c3a3db49223b63ac1254806ff5713540c1682e116fb219face5e",
+    "commit": "5c931cb79cf9ce71305101ae4df2aab55de40c5d",
+    "manifest": "87261d8861213f3f8e52287a9b29a7f5fe87191b4b71b871d8165d88683e6493",
     "notizen": [
       "Erste Version mit signierten Aktualisierungen"
     ],
