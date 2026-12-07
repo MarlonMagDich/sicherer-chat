@@ -1,8 +1,10 @@
 <script lang="ts">
   import { ApiFehler } from "../lib/api";
+  import { istEigenstaendig, mobilesSystem } from "../lib/geraet";
   import { linkHerkunft } from "../lib/herkunft";
   import type { Konto } from "../lib/konto";
   import { MINDESTLAENGE, MINDESTSTUFE, nameGueltig, staerke } from "../lib/passphrase";
+  import HomeBildschirm from "../teile/HomeBildschirm.svelte";
 
   interface Props {
     konto: Konto;
@@ -12,8 +14,12 @@
   }
   let { konto, einladungVorgabe = "", fertig, zurueck }: Props = $props();
 
-  // Guided registration (BA-16): question about notifications → form.
-  type Schritt = "frage" | "formular";
+  // Guided registration (BA-16): question about notifications → home-screen guide → form.
+  type Schritt = "frage" | "homebildschirm" | "formular";
+  const system = mobilesSystem(navigator.userAgent, navigator.maxTouchPoints ?? 0);
+  // Only mobile browsers outside the home screen; native apps and installed PWAs skip it.
+  // svelte-ignore state_referenced_locally
+  const anleitungNoetig = konto.p.art !== "nativ" && system !== "anderes" && !istEigenstaendig();
   let schritt = $state<Schritt>("frage");
   let pushWunsch = $state(false);
   let frageLaeuft = $state(false);
@@ -26,7 +32,7 @@
       await konto.p.push.erlaubnisAnfragen().catch(() => undefined);
       frageLaeuft = false;
     }
-    schritt = "formular";
+    schritt = ja && anleitungNoetig ? "homebildschirm" : "formular";
   }
 
   // svelte-ignore state_referenced_locally
@@ -110,6 +116,11 @@
   </div>
   <div class="zeile">
     <button class="knopf zweit" type="button" onclick={zurueck}>Zurück</button>
+  </div>
+  {:else if schritt === "homebildschirm"}
+  <HomeBildschirm {system} einladung={einladung.trim()} weiter={() => (schritt = "formular")} />
+  <div class="zeile">
+    <button class="knopf zweit" type="button" onclick={() => (schritt = "frage")}>Zurück</button>
   </div>
   {:else}
   <p class="einleitung">Kein Telefon, keine E-Mail: nur ein Benutzername und eine Passphrase, die dieses Gerät schützt.</p>
