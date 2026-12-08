@@ -11,7 +11,7 @@ geraet="$(ls "$quelle" | grep -E 'iPhone 1[5-7] Pro Max-01-willkommen' | head -n
 [ -n "$geraet" ] || { echo "Keine 6.9″-Bilder in $quelle"; exit 1; }
 rm -rf "$ziel" && mkdir -p "$ziel"
 n=1
-for schritt in eintrag-1-chatliste eintrag-2-chat eintrag-3-einmal eintrag-4-sicherheit 01-willkommen; do
+for schritt in eintrag-1-chatliste eintrag-2-chat eintrag-3-einmal eintrag-4-einstellungen 01-willkommen; do
   datei="$quelle/$geraet-$schritt.png"
   [ -f "$datei" ] || { echo "Fehlt: $datei"; exit 1; }
   cp "$datei" "$ziel/${n}_iphone69_${schritt}.png"

@@ -83,12 +83,24 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["lena"].firstMatch.waitForExistence(timeout: 10))
             bild("eintrag-1-chatliste")
         }
-        XCTContext.runActivity(named: "Sicherheit") { _ in
+        XCTContext.runActivity(named: "Einstellungen Sicherheit") { _ in
             tab("Einstellungen")
-            let link = app.buttons["Mehr zur Sicherheit"]
-            tippen(link)
-            XCTAssertTrue(sichtbar("So wird geschützt").waitForExistence(timeout: 10))
-            bild("eintrag-4-sicherheit")
+            XCTAssertTrue(app.staticTexts["eigener-name"].waitForExistence(timeout: 10))
+            // Scroll slowly (no flick) until the section „Sicherheit“ sits at the top: unlock, Tor,
+            // screen protection and insecure-device cards are then in view.
+            let kopf = app.staticTexts["Sicherheit"].firstMatch
+            XCTAssertTrue(kopf.waitForExistence(timeout: 5))
+            let fenster = app.windows.firstMatch
+            for _ in 0..<6 where kopf.frame.minY > fenster.frame.height * 0.75 {
+                fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                    .press(forDuration: 0.1, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
+                           withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
+            kopf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.13)),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+            XCTAssertTrue(app.switches["tor"].isHittable)
+            bild("eintrag-4-einstellungen")
         }
     }
 
