@@ -29,7 +29,9 @@ pub fn pruefen(e: &mut Entsperrt, kontakt: Kontakt) -> Ergebnis<Kontakt> {
             neu = kontakte::schluessel_geaendert(neu, identitaet);
             geaendert = true;
         } else if alt.is_none() && neu.zustand != Kontaktzustand::SchluesselGeaendert {
-            // A further device co-signed by the known identity (multi-device): not a change.
+            // A further device co-signed by the known identity (multi-device): not a key change,
+            // but the user is told (BA-21 T05) – unless it is the first device seen.
+            neu.neues_geraet |= !neu.geraete.is_empty();
             neu.geraete.push(g);
             geaendert = true;
         }

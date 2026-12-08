@@ -196,6 +196,7 @@ fn aufnehmen(
                     geraete: fremd.iter().map(|m| KontaktGeraet::von(m)).collect(),
                     weg: w.weg,
                     angelegt: w.angelegt,
+                    neues_geraet: false,
                 },
             )?;
         }

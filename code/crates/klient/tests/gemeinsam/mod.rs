@@ -15,11 +15,17 @@ pub struct Testserver {
 
 impl Testserver {
     pub async fn starten() -> Self {
+        Self::starten_mit(|_| {}).await
+    }
+
+    /// Server with an adjusted configuration (attestation, device key; BA-21).
+    pub async fn starten_mit(anpassen: impl FnOnce(&mut Konfig)) -> Self {
         let verzeichnis = tempfile::tempdir().unwrap();
-        let konfig = Konfig {
+        let mut konfig = Konfig {
             daten: verzeichnis.path().join("daten"),
             ..Konfig::default()
         };
+        anpassen(&mut konfig);
         let z = Zustand::oeffnen(konfig, Arc::new(SystemUhr)).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();

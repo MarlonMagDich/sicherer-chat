@@ -77,6 +77,10 @@ pub struct Kontakt {
     pub weg: Weg,
     /// Milliseconds since the Unix epoch.
     pub angelegt: u64,
+    /// The contact's account added a device since the user last looked (BA-21 T05): the UI shows
+    /// „hat ein neues Gerät hinzugefügt“ until [`Klient::neues_geraet_gesehen`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub neues_geraet: bool,
 }
 
 /// Contact as shown in the UI.
@@ -91,6 +95,8 @@ pub struct KontaktAnsicht {
     /// Sending and showing new messages is paused (unacknowledged key change).
     pub pausiert: bool,
     pub geraete: u32,
+    /// The contact added a device (notice until seen, BA-21).
+    pub neues_geraet: bool,
 }
 
 impl From<&Kontakt> for KontaktAnsicht {
@@ -103,6 +109,7 @@ impl From<&Kontakt> for KontaktAnsicht {
             angelegt_ms: k.angelegt,
             pausiert: pausiert(k),
             geraete: k.geraete.len() as u32,
+            neues_geraet: k.neues_geraet,
         }
     }
 }
@@ -312,6 +319,7 @@ mod tests {
             }],
             weg: Weg::Qr,
             angelegt: 0,
+            neues_geraet: false,
         }
     }
 
@@ -566,6 +574,18 @@ impl Klient {
         let k = crate::schluesselwechsel::pruefen(&mut o, k)?;
         self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
+        Ok((&k).into())
+    }
+
+    /// The user saw the notice „hat ein neues Gerät hinzugefügt“ of contact `gruppe`.
+    pub async fn neues_geraet_gesehen(&self, gruppe: String) -> Ergebnis<KontaktAnsicht> {
+        let o = self.offen().await?;
+        let mut k = zu_gruppe(&o.tresor, &gruppe)?.ok_or_else(nicht_gefunden)?;
+        if k.neues_geraet {
+            k.neues_geraet = false;
+            k = speichern(&o.tresor, k)?;
+            self.kontakte_geaendert();
+        }
         Ok((&k).into())
     }
 }
