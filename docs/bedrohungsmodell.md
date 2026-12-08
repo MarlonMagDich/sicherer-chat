@@ -28,6 +28,8 @@ Basis for the AI agent security review (D-18). Scope: protocol v1 (`docs/protoko
 | T-OUT | Unauthenticated outsider | any HTTP/WebSocket request: registration without invite, username/token guessing, rate-limit evasion, DoS by size | – |
 | T-DEV-U | Thief of an unlocked device | full UI and decrypted state in memory | – (only remote recovery: other device removes it) |
 | T-DEV-L | Thief of a locked device / disk image | encrypted IndexedDB, offline passphrase guessing, browser cache, SW cache | passphrase if strong |
+| T-DEV-K | Own device compromised: jailbroken/rooted with hostile tweaks, or malware with root/accessibility rights (AE-05 1a; native apps, D-25) | reads app memory and the screen while unlocked, hooks the UI and the Rust core, logs input (passphrase, PIN), can send in the user's name, can fake the jailbreak/root check | secrets never present on the device (other devices' keys); hardware-held keys cannot be exported (Secure Enclave/StrongBox), only used while the device is compromised |
+| T-EMP | Recipient with a manipulated device (jailbroken/rooted, patched app, second camera) (AE-05 1b) | gets every message it is meant to read in plaintext; can skip one-time view (AE-04), self-destruct and screenshot protection, keep copies forever, forward them | messages it is not a recipient of; the sender's keys and other chats |
 | T-QC | Future quantum computer (harvest now, decrypt later; later live forgery) | breaks X25519/Ed25519/P-256 | ML-KEM-768, ML-DSA-65, SHA-2/AES-256 |
 | T-SC | Supply chain | compromised crate/npm package, build tool, CI, GitHub release | – |
 
@@ -73,6 +75,8 @@ Severity scale for findings: kritisch (breaks E2E or authenticity without user a
 | B-23 | Platform layer bypass (native apps later) weakens storage/key protection | T-DEV-L | A2 | R-20 | all storage through `web/src/plattform/`; no direct `indexedDB`/`localStorage` elsewhere | c |
 | B-24 | Pre-release crypto library (`openmls 0.10.0-rc.1`) or library bugs (libcrux findings) | T-SC, T-QC | A1, A4 | R-05 | pinned versions, RUSTSEC re-check, D-23 stable switch before BA-11 | a, d |
 | B-25 | Over-claiming security in the UI or docs | – (user trust) | – | R-19 | no audit claim; text „KI-gestützte Sicherheitsprüfung, kein professionelles Audit“ (D-08, D-18) | c |
+| B-26 | Own device jailbroken/rooted or with malware (AE-05 1a) | T-DEV-K | A1, A2, A3 | R-02, R-20 | **Stays protected:** past messages already deleted by self-destruct; keys in Secure Enclave/StrongBox cannot be copied off the device (use only while compromised); other own devices and contacts can remove the device (remote wipe, BA-21) – afterwards a new epoch locks it out (B-05); attestation (D-27) marks the device „Gerät mit Warnung“ for contacts when the platform reports it. **Not protected:** everything the unlocked app shows or holds (messages, contacts, passphrase as typed), sending in the user's name while compromised; a hidden jailbreak/root (Magisk hide, patched attestation) is not detected. Jailbreak/root check is a warning, not a lock (D-27) | c |
+| B-27 | Recipient with a manipulated device bypasses one-time view, self-destruct and screenshot protection (AE-05 1b) | T-EMP | A1, A9 | R-08, R-09 | **Stays protected:** content against everyone who is not a recipient (E2E unchanged); server copies still expire/are deleted (B-17); the sender sees „Gerät mit Warnung“ for the contact when attestation reports a jailbreak/root (D-27). **Not protected:** what a recipient reads they can keep (screenshot, second camera, patched app ignoring deletion); one-time view, self-destruct and screenshot protection are courtesy against honest devices, not a guarantee – UI and docs must say so (B-25) | c |
 
 ## 5. Accepted residual risks (known before the review)
 - `/sw.js` can be replaced by a malicious server (browser limit, BA-10); detection only via the „Versionen“ view.
@@ -80,3 +84,5 @@ Severity scale for findings: kritisch (breaks E2E or authenticity without user a
 - Per-message signatures are Ed25519 only until a hybrid MLS suite exists (D-19); a live quantum computer could forge messages from a member but not read them.
 - The server and Cloudflare see IPs, timing, size buckets and group ids (stable per group) – no anonymity network.
 - `openmls =0.10.0-rc.1` pre-release until the stable switch before BA-11 (D-23).
+- A compromised own device (B-26) exposes everything the unlocked app can see; protection is detection (attestation warning, best effort), removal by another device and forward secrecy after the next epoch.
+- A recipient can always keep what they were allowed to read (B-27); one-time view, self-destruct and screenshot protection only bind honest devices.
