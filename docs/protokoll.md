@@ -89,6 +89,25 @@ Note: the MLS group id is visible in PrivateMessage headers; it is random and no
 - Platform callbacks (traits implemented in Swift/Kotlin): biometric key wrap/unwrap (Secure Enclave/StrongBox), passkey PRF, attestation token (App Attest / Play Integrity), push token, secure file paths. Their outputs are opaque byte strings to the core.
 - Store: SQLCipher, store key wrapped per factor (passphrase/Argon2id with the parameters above, biometric, PRF); emergency passphrase opens an empty store and wipes (BA-19).
 
+**Port plan BA-18 (split-first, T-18).** `web/src/lib/konto.ts` (605 lines) and `api.ts` (413) do not move 1:1; each Rust module has one job:
+
+| Rust module (`crates/klient/src/`) | Takes over from | Job |
+|---|---|---|
+| `netz/` (`mod.rs`, `http.rs`, `ws.rs`) | `api.ts` `roh`/`binaer`, `verbindung.ts` | `Transport` trait (HTTP request → status + body; WebSocket open); reqwest + tokio-tungstenite over rustls with the OS trust store; Tor plugs in here (BA-20) |
+| `api.rs` | `api.ts` (all endpoint methods, `apifehler.ts` via `fehler.rs`) | Typed endpoints: JSON in/out, base64url, `{"fehler": code}` → `KlientFehler::Server`; one retry after `nicht_angemeldet` |
+| `sitzung.rs` | `api.ts` `anmelden`/`geraetSetzen`/`vergessen`, `konto.ts` `geraetAnmelden` | Server session: challenge login signed by `kern::sitzung::Sitzung::anmeldung_signieren`, bearer token, forget on lock |
+| `relais.rs` | `verbindung.ts` | Relay WebSocket: `anmelden` first, request ids, replies vs. pushes, reconnect with backoff (1 s doubling to 60 s, ±20 %) |
+| `tresor.rs` | `speicher.ts` | SQLCipher store, records by name, crypto state export (`kern`) and account data (`konto`) |
+| `entsperren.rs` | `speicher.ts` key wrap, `plattform` `Schluesselablage` | Store key wrapped per factor (passphrase, platform key, passkey PRF) |
+| `sperre.rs` | `sperre.ts`, `konto.ts` `sperren` | Auto-lock timer, lock = zeroize + close |
+| `konto.rs` | `konto.ts` register/unlock/lock/delete, invites, settings, devices; `schluessel.ts` | Account flows over the modules above; key package top-up (100 + last resort, refill under 20) |
+| `passphrase.rs` | `passphrase.ts`, `woerter.ts` | Passphrase generator and rules |
+| `kontakte.rs`, `beziehung.rs`, `schluesselwechsel.rs` | same-named `.ts`, `rahmen.ts` | Contacts, relationship setup (QR, name request, code), safety number states, key change pause |
+| `kopplung.rs` | `konto.ts` `kopplung*`/`geraetKoppeln`, `geraet.ts`, `geraete.ts` | Device pairing; attestation hook (BA-21); the sync snapshot and joining chats come with messaging (BA-19) |
+| `lib.rs` | – | UniFFI object `Klient`: the only exported entry; holds `konto` behind a lock |
+
+Push, reports, files, groups and messaging (`konto.ts` push/melden/nachrichten parts) follow in BA-19/BA-21.
+
 **Wire format** (version byte, MLS, envelopes, padding) stays v1; the native core is byte-compatible with the web client it replaces. Planned server/API changes:
 
 | Section | Change |
