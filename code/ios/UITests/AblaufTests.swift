@@ -94,7 +94,7 @@ final class AblaufTests: XCTestCase {
 
     private func kontaktPerCode() {
         XCTContext.runActivity(named: "Kontakt per Code") { _ in
-            app.tabBars.buttons["Kontakte"].tap()
+            tab("Kontakte")
             app.buttons["per-code"].tap()
             let feld = app.textFields["kontaktcode"]
             XCTAssertTrue(feld.waitForExistence(timeout: 5))
@@ -108,7 +108,7 @@ final class AblaufTests: XCTestCase {
 
     private func nachricht() {
         XCTContext.runActivity(named: "Nachricht") { _ in
-            app.tabBars.buttons["Chats"].tap()
+            tab("Chats")
             let zeile = app.staticTexts["gegenstelle"].firstMatch
             XCTAssertTrue(zeile.waitForExistence(timeout: 20))
             bild("09-chatliste")
@@ -160,15 +160,34 @@ final class AblaufTests: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", t)).firstMatch
     }
 
+    /// Closes the keyboard with its return key: it covers the tab bar and the lower half of
+    /// forms, and its suggestion bar swallows swipes meant for the page.
+    private func tastaturWeg() {
+        guard app.keyboards.count > 0 else { return }
+        let taste = app.keyboards.buttons.matching(NSPredicate(
+            format: "label ==[c] 'return' OR label ==[c] 'done' OR label ==[c] 'go' OR label ==[c] 'fertig' OR label ==[c] 'öffnen' OR identifier ==[c] 'return'"
+        )).firstMatch
+        if taste.exists { taste.tap() }
+        _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 3)
+    }
+
     /// Scrolls the page until the element can be tapped (long forms on the iPhone SE).
     private func hinscrollen(_ e: XCUIElement) {
         XCTAssertTrue(e.waitForExistence(timeout: 5))
+        tastaturWeg()
+        let fenster = app.windows.firstMatch
         var runden = 0
         while !e.isHittable && runden < 8 {
-            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+                .press(forDuration: 0.05, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
             runden += 1
         }
         XCTAssertTrue(e.isHittable, "nicht erreichbar: \(e)")
+    }
+
+    private func tab(_ name: String) {
+        tastaturWeg()
+        app.tabBars.buttons[name].tap()
     }
 
     private func tippen(_ e: XCUIElement) {
