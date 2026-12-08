@@ -64,7 +64,7 @@ struct ZielAnsicht: View {
     var body: some View {
         switch ziel {
         case let .chat(g): ChatAnsicht(modell: ChatModell(klient: klient, gruppe: g))
-        case let .gruppe(g): GruppeAnsicht(modell: GruppeModell(klient: klient, gruppe: g))
+        case let .gruppe(g): GruppeInfoAnsicht(modell: GruppeModell(klient: klient, gruppe: g))
         case .neueGruppe: GruppeNeuAnsicht(modell: GruppeWahl(klient: klient))
         case let .mitgliederHinzufuegen(g): MitgliederHinzufuegen(klient: klient, gruppe: g)
         case let .kontakt(g): KontaktDetail(modell: KontakteModell(klient: klient), gruppe: g)

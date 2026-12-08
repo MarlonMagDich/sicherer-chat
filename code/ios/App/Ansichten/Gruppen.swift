@@ -3,7 +3,7 @@ import Klient
 import SwiftUI
 
 /// Group info (port of Gruppe.svelte): members with device type, admin actions, report, leave.
-struct GruppeAnsicht: View {
+struct GruppeInfoAnsicht: View {
     @Environment(\.dismiss) private var zurueck
     @State var modell: GruppeModell
     @State private var umbenennen = false

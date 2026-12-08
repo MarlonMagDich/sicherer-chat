@@ -98,7 +98,7 @@ struct KontaktDetail: View {
                     .warnkasten()
                 }
                 NavigationLink("Chat öffnen", value: Ziel.chat(gruppe)).buttonStyle(.zweit)
-                SicherheitsnummerAnsicht(modell: SicherheitsnummerModell(klient: modell.klient, gruppe: gruppe, name: k.name),
+                SicherheitsnummerKarte(modell: SicherheitsnummerModell(klient: modell.klient, gruppe: gruppe, name: k.name),
                                          zustand: k.zustand) { Task { await modell.laden() } }
                 VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                     Text("Melden oder blockieren").font(.kartentitel)
@@ -151,7 +151,7 @@ struct KontaktDetail: View {
 }
 
 /// Safety number card (port of Sicherheitsnummer.svelte).
-struct SicherheitsnummerAnsicht: View {
+struct SicherheitsnummerKarte: View {
     @State var modell: SicherheitsnummerModell
     let zustand: Kontaktzustand
     var geaendert: () -> Void

@@ -32,8 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache cargo
-        uses: actions/cache@v4
+      - name: Cache cargo (restore)
+        id: cargo-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -48,6 +49,17 @@ jobs:
 
       - name: Rust core for iOS (XCFramework + bindings)
         run: bash build/ios.sh
+
+      # Saved right after the Rust build, also when a later step fails.
+      - name: Cache cargo (save)
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            code/target
+          key: ios-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
 
       - name: Xcode project matches project.yml
         run: |
