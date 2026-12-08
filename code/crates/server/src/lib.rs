@@ -73,6 +73,9 @@ impl Registrierung {
 pub struct Konfig {
     /// `CHAT_ADRESSE`, listen address (default `127.0.0.1:8080`).
     pub adresse: String,
+    /// `CHAT_ONION_ADRESSE`, second listen address only for the Tor onion service (BA-20); requests
+    /// on it carry [`begrenzung::Onion`] and are rate-limited by account/device, not by IP.
+    pub onion_adresse: Option<String>,
     /// `CHAT_DATEN`, data directory with `chat.db` and `dateien/` (default `./daten`).
     pub daten: PathBuf,
     /// `CHAT_REGISTRIERUNG`, default registration mode; the CLI setting in the DB overrides it.
@@ -110,6 +113,7 @@ impl Default for Konfig {
     fn default() -> Self {
         Self {
             adresse: "127.0.0.1:8080".into(),
+            onion_adresse: None,
             daten: "./daten".into(),
             registrierung: Registrierung::Einladung,
             aufbewahrung_tage: 4,
@@ -134,6 +138,9 @@ impl Konfig {
         let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
         if let Some(v) = var("CHAT_ADRESSE") {
             k.adresse = v;
+        }
+        if let Some(v) = var("CHAT_ONION_ADRESSE") {
+            k.onion_adresse = Some(v);
         }
         if let Some(v) = var("CHAT_DATEN") {
             k.daten = v.into();

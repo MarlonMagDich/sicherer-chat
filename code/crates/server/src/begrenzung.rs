@@ -142,6 +142,11 @@ impl Begrenzer {
     }
 }
 
+/// Request extension of the onion listener (`CHAT_ONION_ADRESSE`, BA-20): the request came
+/// through the Tor onion service, so there is no client IP.
+#[derive(Clone, Copy, Debug)]
+pub struct Onion;
+
 /// Client IP for rate limiting only (`None` if unknown, e.g. in-process tests).
 pub struct ClientIp(pub Option<IpAddr>);
 
