@@ -1620,14 +1620,10 @@ async fn geraet_hinzufuegen_liste_entfernen() {
         .await;
     assert_eq!(v["geraete"].as_array().unwrap().len(), 1);
 
-    // Removing: not the own device, not a foreign one; afterwards the session is gone.
+    // Removing: not a foreign one; afterwards the session is gone.
     let id1 = liste[0]["id"].as_i64().unwrap();
     let id2 = liste[1]["id"].as_i64().unwrap();
     let pfad = |id: i64| format!("/api/geraete/{id}");
-    assert_eq!(
-        u.json(Method::DELETE, &pfad(id1), Some(&s1), None).await.0,
-        StatusCode::BAD_REQUEST
-    );
     assert_eq!(
         u.json(Method::DELETE, &pfad(id2), Some(&sb), None).await.0,
         StatusCode::NOT_FOUND
@@ -1645,6 +1641,17 @@ async fn geraet_hinzufuegen_liste_entfernen() {
         .json(Method::GET, "/api/schluesselpakete/alice", Some(&sb), None)
         .await;
     assert_eq!(v["geraete"].as_array().unwrap().len(), 1);
+
+    // A device may remove itself (emergency wipe, BA-19): its session ends with it.
+    assert_eq!(
+        u.json(Method::DELETE, &pfad(id1), Some(&s1), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        u.json(Method::GET, "/api/geraete", Some(&s1), None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(anmelden(&u, &g1).await.0, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

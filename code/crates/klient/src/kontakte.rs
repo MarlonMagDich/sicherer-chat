@@ -384,6 +384,9 @@ fn ansichten(l: &[Kontakt]) -> Vec<KontaktAnsicht> {
 impl Klient {
     /// All contacts, sorted by name.
     pub async fn kontakte(&self) -> Ergebnis<Vec<KontaktAnsicht>> {
+        if self.ist_attrappe() {
+            return Ok(Vec::new());
+        }
         Ok(ansichten(&alle(&self.offen().await?.tresor)?))
     }
 
@@ -460,6 +463,9 @@ impl Klient {
 
     /// Pending contact requests.
     pub async fn anfragen(&self) -> Ergebnis<Vec<AnfrageAnsicht>> {
+        if self.ist_attrappe() {
+            return Ok(Vec::new());
+        }
         let o = self.offen().await?;
         Ok(beziehung::anfragen(&o)?
             .into_iter()

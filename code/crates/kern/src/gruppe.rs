@@ -238,6 +238,13 @@ impl Gruppe {
         Ok(aus)
     }
 
+    /// Device leave (wipe, BA-19): a Remove proposal for this device's leaf only; the other
+    /// leaves of the account stay. Another member commits it.
+    pub fn geraet_verlassen(&mut self, a: &Anbieter, g: &Geraet) -> Ergebnis<Vec<u8>> {
+        let m = self.mls_mut().leave_group(a, g).map_err(krypto("leave"))?;
+        draht(&m)
+    }
+
     /// Commits the stored proposals (e.g. a member's leave); `None` if there are none or they
     /// would remove this device. Pending.
     pub fn vorschlaege_festschreiben(

@@ -91,6 +91,10 @@ pub struct Klient {
     pub(crate) hintergrund: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     /// Decoy view after the emergency passphrase (`notfall.rs`).
     pub(crate) attrappe: AtomicBool,
+    /// Running device wipe (`notfall.rs`).
+    pub(crate) loeschung: StdMutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Weak self reference for tasks that must outlive a call (remote wipe).
+    pub(crate) selbst: std::sync::Weak<Klient>,
 }
 
 pub(crate) fn verbinden<T: Send + 'static>(
@@ -110,7 +114,8 @@ impl Klient {
         beobachter: Option<Arc<dyn Beobachter>>,
         argon2: (u32, u32),
     ) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new_cyclic(|selbst| Self {
+            selbst: selbst.clone(),
             verzeichnis,
             api: Api::neu(transport),
             relais: Relais::default(),
@@ -124,6 +129,7 @@ impl Klient {
             versatz: AtomicI64::new(0),
             hintergrund: StdMutex::new(None),
             attrappe: AtomicBool::new(false),
+            loeschung: StdMutex::new(None),
         })
     }
 
@@ -133,6 +139,9 @@ impl Klient {
 
     /// The unlocked state, or `Gesperrt`.
     pub(crate) async fn offen(&self) -> Ergebnis<tokio::sync::MappedMutexGuard<'_, Entsperrt>> {
+        if self.ist_attrappe() {
+            return Err(KlientFehler::netzwerk());
+        }
         let g = self.zustand.lock().await;
         tokio::sync::MutexGuard::try_map(g, Option::as_mut).map_err(|_| KlientFehler::gesperrt())
     }
@@ -226,7 +235,7 @@ impl Klient {
 
     /// Whether the core is unlocked.
     pub async fn ist_offen(&self) -> bool {
-        self.zustand.lock().await.is_some()
+        self.ist_attrappe() || self.zustand.lock().await.is_some()
     }
 
     pub async fn benutzername(&self) -> Ergebnis<String> {
@@ -265,10 +274,24 @@ impl Klient {
         if self.ist_offen().await {
             return Ok(());
         }
+        self.versuch_erlaubt()?;
         let passphrase = Zeroizing::new(passphrase);
         let h = self.huellen()?;
-        let s = verbinden(tokio::task::spawn_blocking(move || h.mit_passphrase(&passphrase)).await);
-        self.entsperrt_mit(s).await
+        let r = verbinden(
+            tokio::task::spawn_blocking(move || h.mit_passphrase_oder_notfall(&passphrase)).await,
+        );
+        match r {
+            Ok((s, true)) => {
+                self.notfall_ausloesen(s).await;
+                Ok(())
+            }
+            Ok((s, false)) => {
+                self.fehlversuche_zuruecksetzen();
+                self.entsperrt_mit(Ok(s)).await
+            }
+            Err(f @ KlientFehler::Entsperren { .. }) => Err(self.fehlversuch(f)),
+            Err(f) => Err(f),
+        }
     }
 
     /// Unlock with the device key (biometric prompt on the platform side).
@@ -293,6 +316,8 @@ impl Klient {
 
     /// Locks: relay closed, keys wiped, database closed.
     pub async fn sperren(&self) {
+        self.attrappe
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         self.hintergrund_beenden();
         self.relais.trennen().await;
         *self.kopplung.lock().expect("kopplung") = None;
@@ -389,6 +414,11 @@ impl Klient {
         verbinden(
             tokio::task::spawn_blocking(move || {
                 h.mit_passphrase(&alt)?;
+                if h.ist_notfall(&neu) {
+                    return Err(KlientFehler::eingabe(
+                        "Die Passphrase muss sich von der Notfall-Passphrase unterscheiden.",
+                    ));
+                }
                 h.passphrase_setzen(&s, &neu)
             })
             .await,

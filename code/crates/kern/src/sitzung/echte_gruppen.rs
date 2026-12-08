@@ -67,6 +67,15 @@ impl Sitzung {
         gr.verlassen(a, g)
     }
 
+    pub fn geraet_verlassen(&mut self, id: &[u8]) -> Ergebnis<Vec<u8>> {
+        let (a, g) = (&self.anbieter, &self.geraet);
+        let gr = self
+            .gruppen
+            .get_mut(id)
+            .ok_or(Fehler::Regel("unknown group"))?;
+        gr.geraet_verlassen(a, g)
+    }
+
     pub fn vorschlaege_festschreiben(&mut self, id: &[u8]) -> Ergebnis<Option<Ausgang>> {
         let (a, g) = (&self.anbieter, &self.geraet);
         let gr = self

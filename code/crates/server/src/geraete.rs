@@ -10,7 +10,8 @@
 //!   ML-DSA key must be the account's. Returns a session like registration.
 //! - `GET /api/geraete` (session): the account's devices: `id`, inbox certificate `ausweis`
 //!   (carries the MLS device id), day added, `dieses` for the calling device.
-//! - `DELETE /api/geraete/{id}` (session): removes another device of the account with its
+//! - `DELETE /api/geraete/{id}` (session): removes a device of the account – another one, or
+//!   the calling device itself (emergency wipe and remote wipe receiver, BA-19) – with its
 //!   sessions, key packages and inbox (cascade). Its open relay connection fails on the next
 //!   request or notification. The MLS leaves are removed by the client (commits).
 //!
@@ -209,9 +210,6 @@ async fn entfernen(
     s: Sitzung,
     Pfad(id): Pfad<i64>,
 ) -> Result<StatusCode, Fehler> {
-    if id == s.geraet {
-        return Err(Fehler::Ungueltig("eigenes_geraet"));
-    }
     let mut conn = z.db();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     postfaecher::postfaecher_entfernen(&tx, s.konto, Some(id))?;

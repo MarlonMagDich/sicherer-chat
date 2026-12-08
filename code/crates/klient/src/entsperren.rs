@@ -102,6 +102,8 @@ pub enum Entsperrart {
     Passphrase,
     Plattform,
     Passkey,
+    /// Emergency passphrase (BA-19, AE-09): opens an empty view and wipes this device.
+    Notfall,
 }
 
 impl Entsperrart {
@@ -110,6 +112,7 @@ impl Entsperrart {
             Self::Passphrase => b"passphrase",
             Self::Plattform => b"plattform",
             Self::Passkey => b"passkey",
+            Self::Notfall => b"notfall",
         }
     }
 }
@@ -290,12 +293,11 @@ impl Huellen {
         self
     }
 
-    /// Writes atomically (temp file + rename).
+    /// Writes atomically (temp file + fsync + rename + directory fsync): a power loss leaves
+    /// either the old or the new file, never a truncated one.
     fn sichern(&self) -> Ergebnis<()> {
         let bytes = serde_json::to_vec(&self.datei).map_err(|_| KlientFehler::intern("json"))?;
-        let tmp = self.pfad.with_extension("json.neu");
-        std::fs::write(&tmp, bytes).map_err(|_| KlientFehler::intern("huellen schreiben"))?;
-        std::fs::rename(&tmp, &self.pfad).map_err(|_| KlientFehler::intern("huellen schreiben"))
+        atomar_schreiben(&self.pfad, &bytes)
     }
 
     /// Unlock factors for the settings.
@@ -327,14 +329,29 @@ impl Huellen {
 
     /// Sets (or replaces) the passphrase wrapper.
     pub fn passphrase_setzen(&mut self, s: &Speicherschluessel, passphrase: &str) -> Ergebnis<()> {
+        self.passphrase_art_setzen(s, passphrase, Entsperrart::Passphrase)
+    }
+
+    /// Sets (or replaces) the emergency passphrase wrapper. It wraps the same store key, so the
+    /// wipe can still log in once to remove this device on the server.
+    pub fn notfall_setzen(&mut self, s: &Speicherschluessel, passphrase: &str) -> Ergebnis<()> {
+        self.passphrase_art_setzen(s, passphrase, Entsperrart::Notfall)
+    }
+
+    fn passphrase_art_setzen(
+        &mut self,
+        s: &Speicherschluessel,
+        passphrase: &str,
+        art: Entsperrart,
+    ) -> Ergebnis<()> {
         let id = Self::neue_id()?;
         let salz = zufall::<16>()?;
         let (m, t) = self.argon2;
         let kek = passphrase_kek(passphrase, &salz, m, t)?;
         let h = Huelle {
-            verpackt: verpacken(&kek, Entsperrart::Passphrase, &id, s)?,
+            verpackt: verpacken(&kek, art, &id, s)?,
             id,
-            art: Entsperrart::Passphrase,
+            art,
             salz: Some(B64.encode(salz)),
             speicher_kib: Some(m),
             durchlaeufe: Some(t),
@@ -342,7 +359,7 @@ impl Huellen {
             credential_id: None,
             name: String::new(),
         };
-        self.ersetzen(Entsperrart::Passphrase, h)
+        self.ersetzen(art, h)
     }
 
     /// Sets (or replaces) this device's platform-key wrapper.
@@ -431,11 +448,15 @@ impl Huellen {
 
     /// Store key from the passphrase.
     pub fn mit_passphrase(&self, passphrase: &str) -> Ergebnis<Speicherschluessel> {
+        self.mit_art(passphrase, Entsperrart::Passphrase)
+    }
+
+    fn mit_art(&self, passphrase: &str, art: Entsperrart) -> Ergebnis<Speicherschluessel> {
         let h = self
             .datei
             .huellen
             .iter()
-            .find(|h| h.art == Entsperrart::Passphrase)
+            .find(|h| h.art == art)
             .ok_or_else(falsche_passphrase)?;
         let (Some(salz), Some(m), Some(t)) = (h.salz.as_deref(), h.speicher_kib, h.durchlaeufe)
         else {
@@ -443,6 +464,28 @@ impl Huellen {
         };
         let kek = passphrase_kek(passphrase, &aus_b64(salz)?, m, t)?;
         entpacken(&kek, h).ok_or_else(falsche_passphrase)
+    }
+
+    /// Whether `passphrase` is the emergency passphrase.
+    pub fn ist_notfall(&self, passphrase: &str) -> bool {
+        self.hat(Entsperrart::Notfall) && self.mit_art(passphrase, Entsperrart::Notfall).is_ok()
+    }
+
+    /// Store key from the passphrase field of the lock screen; `true` = it was the emergency
+    /// passphrase. With an emergency wrapper both are always derived, so the time does not tell.
+    pub fn mit_passphrase_oder_notfall(
+        &self,
+        passphrase: &str,
+    ) -> Ergebnis<(Speicherschluessel, bool)> {
+        let normal = self.mit_passphrase(passphrase);
+        let notfall = self
+            .hat(Entsperrart::Notfall)
+            .then(|| self.mit_art(passphrase, Entsperrart::Notfall));
+        match (normal, notfall) {
+            (Ok(s), _) => Ok((s, false)),
+            (Err(_), Some(Ok(s))) => Ok((s, true)),
+            (Err(f), _) => Err(f),
+        }
     }
 
     /// Store key through the platform key (biometric prompt).
@@ -502,6 +545,24 @@ impl Huellen {
         a.prf.zeroize();
         r
     }
+}
+
+/// Writes `bytes` to `pfad` atomically and durably.
+pub fn atomar_schreiben(pfad: &Path, bytes: &[u8]) -> Ergebnis<()> {
+    use std::io::Write;
+    let fehler = |_| KlientFehler::intern("datei schreiben");
+    let tmp = pfad.with_extension("neu");
+    let mut f = std::fs::File::create(&tmp).map_err(fehler)?;
+    f.write_all(bytes).map_err(fehler)?;
+    f.sync_all().map_err(fehler)?;
+    drop(f);
+    std::fs::rename(&tmp, pfad).map_err(fehler)?;
+    if let Some(d) = pfad.parent()
+        && let Ok(d) = std::fs::File::open(d)
+    {
+        let _ = d.sync_all();
+    }
+    Ok(())
 }
 
 /// Deletes the wrapper file (and the platform key, if given).
@@ -743,6 +804,26 @@ mod tests {
             dir.path(),
             &h.mit_passphrase("korrekt pferd batterie").unwrap()
         ));
+    }
+
+    #[test]
+    fn notfall_huelle() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Speicherschluessel::neu().unwrap();
+        let mut h = Huellen::neu(dir.path()).unwrap().mit_argon2(M, T);
+        h.passphrase_setzen(&s, "normal").unwrap();
+        let (x, notfall) = h.mit_passphrase_oder_notfall("normal").unwrap();
+        assert!(!notfall && x.bytes() == s.bytes());
+        assert!(!h.ist_notfall("notfall"));
+        h.notfall_setzen(&s, "notfall").unwrap();
+        let (x, notfall) = h.mit_passphrase_oder_notfall("notfall").unwrap();
+        assert!(notfall && x.bytes() == s.bytes());
+        assert!(!h.mit_passphrase_oder_notfall("normal").unwrap().1);
+        assert!(h.mit_passphrase_oder_notfall("falsch").is_err());
+        assert!(h.mit_passphrase("notfall").is_err());
+        // Survives a reload; the passphrase wrapper is untouched.
+        let h = Huellen::laden(dir.path()).unwrap().unwrap();
+        assert!(h.ist_notfall("notfall") && h.hat(Entsperrart::Passphrase));
     }
 
     #[test]
