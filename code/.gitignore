@@ -4,3 +4,8 @@ dist/
 pkg/
 daten/
 build/bindungen/
+ios/Pakete/ChatKern/Sources/Klient/
+ios/Pakete/ChatKern/Sources/klientFFI/
+ios/Pakete/ChatKern/klientFFI.xcframework/
+ios/Pakete/ChatKern/.build/
+ios/build/
