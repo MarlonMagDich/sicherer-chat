@@ -4,6 +4,9 @@
 //! new chat, answers each received text with „Antwort: <text>“ and opens received one-time
 //! messages (reply „Einmal gelesen“). Runs until killed.
 //!
+//! Demo mode for the App Store screenshots (BA-23/T09): `GEGENSTELLE_NAME=lena` and
+//! `GEGENSTELLE_VORFUEHRUNG=1` – the partner sends natural German messages instead of test texts.
+//!
 //! Usage: cargo run -p klient --example gegenstelle --release -- <server> <einladung> <ausgabe>
 
 use std::collections::HashSet;
@@ -30,7 +33,7 @@ async fn main() {
     .expect("klient");
     let pass = klient::passphrase::passphrase_erzeugen().text;
     k.clone()
-        .registrieren("gegenstelle".into(), einladung.clone(), pass)
+        .registrieren(texte().name, einladung.clone(), pass)
         .await
         .expect("registrieren");
     let code = k.kontaktcode_erstellen().await.expect("kontaktcode");
@@ -47,6 +50,36 @@ async fn main() {
     }
 }
 
+/// Texts of the partner: test texts (UI test assertions) or the demo for the screenshots.
+struct Texte {
+    name: String,
+    gruss: Vec<&'static str>,
+    einmal: &'static str,
+    antwort: Option<&'static str>,
+}
+
+fn texte() -> Texte {
+    let name = std::env::var("GEGENSTELLE_NAME").unwrap_or_else(|_| "gegenstelle".into());
+    if std::env::var("GEGENSTELLE_VORFUEHRUNG").as_deref() == Ok("1") {
+        Texte {
+            name,
+            gruss: vec![
+                "Hey! Bist du am Samstag beim Grillen dabei?",
+                "Ich bring Salat mit, du die Getränke? 🙂",
+            ],
+            einmal: "Der Code für das Gartentor ist 4711",
+            antwort: Some("Super, dann bis Samstag! 👋"),
+        }
+    } else {
+        Texte {
+            name,
+            gruss: vec![],
+            einmal: "Geheim von der Gegenstelle",
+            antwort: None,
+        }
+    }
+}
+
 async fn runde(
     k: &Klient,
     begruesst: &mut HashSet<String>,
@@ -56,8 +89,11 @@ async fn runde(
     for c in k.chats().await? {
         k.abholen(c.gruppe.clone()).await?;
         if begruesst.insert(c.gruppe.clone()) {
-            k.senden(c.gruppe.clone(), "Geheim von der Gegenstelle".into(), true)
-                .await?;
+            let t = texte();
+            for g in t.gruss {
+                k.senden(c.gruppe.clone(), g.into(), false).await?;
+            }
+            k.senden(c.gruppe.clone(), t.einmal.into(), true).await?;
         }
         for n in k.nachrichten(c.gruppe.clone()).await? {
             if n.eigen || !erledigt.insert(n.id.clone()) {
@@ -69,8 +105,10 @@ async fn runde(
                 k.senden(c.gruppe.clone(), "Einmal gelesen".into(), false)
                     .await?;
             } else {
-                k.senden(c.gruppe.clone(), format!("Antwort: {}", n.text), false)
-                    .await?;
+                let antwort = texte()
+                    .antwort
+                    .map_or_else(|| format!("Antwort: {}", n.text), str::to_owned);
+                k.senden(c.gruppe.clone(), antwort, false).await?;
             }
         }
         k.ansehen(c.gruppe.clone()).await?;

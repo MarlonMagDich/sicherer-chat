@@ -26,6 +26,9 @@ done
 curl -fsS "http://127.0.0.1:$port/api/gesundheit" >/dev/null
 einladung_app="$(target/release/server einladung | tail -n 1 | awk '{print $NF}')"
 einladung_gegen="$(target/release/server einladung | tail -n 1 | awk '{print $NF}')"
+# App Store screenshots (BA-23/T09): a second app account and the demo partner „lena“.
+einladung_eintrag="$(target/release/server einladung | tail -n 1 | awk '{print $NF}')"
+einladung_lena="$(target/release/server einladung | tail -n 1 | awk '{print $NF}')"
 
 rm -f "$ordner/kontaktcode"
 target/release/examples/gegenstelle "http://127.0.0.1:$port" "$einladung_gegen" "$ordner/kontaktcode" \
@@ -38,10 +41,23 @@ for _ in $(seq 1 300); do
 done
 [ -s "$ordner/kontaktcode" ] || { echo "gegenstelle: kein Kontaktcode" >&2; exit 1; }
 
+rm -f "$ordner/kontaktcode_lena"
+GEGENSTELLE_NAME=lena GEGENSTELLE_VORFUEHRUNG=1 target/release/examples/gegenstelle \
+  "http://127.0.0.1:$port" "$einladung_lena" "$ordner/kontaktcode_lena" >"$ordner/lena.log" 2>&1 &
+lena=$!
+for _ in $(seq 1 300); do
+  [ -s "$ordner/kontaktcode_lena" ] && break
+  kill -0 "$lena" 2>/dev/null || { cat "$ordner/lena.log" >&2; exit 1; }
+  sleep 0.2
+done
+[ -s "$ordner/kontaktcode_lena" ] || { echo "lena: kein Kontaktcode" >&2; exit 1; }
+
 cat >"$ordner/umgebung" <<EOF
 CHAT_SERVER=http://127.0.0.1:$port
 CHAT_EINLADUNG=$einladung_app
 CHAT_KONTAKTCODE=$(cat "$ordner/kontaktcode")
-PIDS="$server $gegen"
+CHAT_EINLADUNG_EINTRAG=$einladung_eintrag
+CHAT_KONTAKTCODE_LENA=$(cat "$ordner/kontaktcode_lena")
+PIDS="$server $gegen $lena"
 EOF
 echo "Testumgebung: $ordner/umgebung"

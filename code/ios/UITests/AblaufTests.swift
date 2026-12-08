@@ -40,7 +40,71 @@ final class AblaufTests: XCTestCase {
 
     // MARK: Steps
 
-    private func registrieren() {
+    /// App Store screenshots (BA-23/T09): fresh account, demo partner „lena“ with natural
+    /// German messages, no keyboard and no codes on screen. build/ios_eintragsbilder.sh picks
+    /// the `eintrag-*` images of the 6.9″ simulator.
+    func testEintragsbilder() throws {
+        guard let einladung = umgebung["CHAT_EINLADUNG_EINTRAG"], let code = umgebung["CHAT_KONTAKTCODE_LENA"] else {
+            throw XCTSkip("keine Vorführ-Umgebung")
+        }
+        app.launch()
+        registrieren(einladung: einladung, bilder: false)
+        XCTContext.runActivity(named: "Kontakt lena") { _ in
+            tab("Kontakte")
+            app.buttons["per-code"].tap()
+            let feld = app.textFields["kontaktcode"]
+            XCTAssertTrue(feld.waitForExistence(timeout: 5))
+            feld.tap()
+            feld.typeText(code)
+            app.buttons["einloesen"].tap()
+            XCTAssertTrue(sichtbar("lena ist jetzt dein Kontakt.").waitForExistence(timeout: 30))
+        }
+        XCTContext.runActivity(named: "Chatliste und Chat") { _ in
+            tab("Chats")
+            let zeile = app.staticTexts["lena"].firstMatch
+            XCTAssertTrue(zeile.waitForExistence(timeout: 30))
+            // Wait until both greetings and the one-time message arrived.
+            zeile.tap()
+            XCTAssertTrue(app.buttons["einmal-oeffnen"].firstMatch.waitForExistence(timeout: 60))
+            XCTAssertTrue(sichtbar("Ich bring Salat mit, du die Getränke? 🙂").waitForExistence(timeout: 30))
+            let eingabe = app.textViews["eingabe"].exists ? app.textViews["eingabe"] : app.textFields["eingabe"]
+            eingabe.tap()
+            eingabe.typeText("Klar, ich bin dabei! Ich bring Limo und Wasser mit.")
+            app.buttons["senden"].tap()
+            XCTAssertTrue(sichtbar("Super, dann bis Samstag! 👋").waitForExistence(timeout: 60))
+            keyboardZu()
+            bild("eintrag-2-chat")
+            app.buttons["einmal-oeffnen"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["einmal-text"].waitForExistence(timeout: 20))
+            bild("eintrag-3-einmal")
+            app.buttons["einmal-schliessen"].tap()
+            XCTAssertTrue(sichtbar("Einmal-Nachricht – geöffnet").waitForExistence(timeout: 10))
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["lena"].firstMatch.waitForExistence(timeout: 10))
+            bild("eintrag-1-chatliste")
+        }
+        XCTContext.runActivity(named: "Sicherheit") { _ in
+            tab("Einstellungen")
+            let link = app.buttons["Mehr zur Sicherheit"]
+            tippen(link)
+            XCTAssertTrue(sichtbar("So wird geschützt").waitForExistence(timeout: 10))
+            bild("eintrag-4-sicherheit")
+        }
+    }
+
+    /// Hides the chat keyboard by dragging the message list down (scrollDismissesKeyboard).
+    private func keyboardZu() {
+        guard app.keyboards.count > 0 else { return }
+        let fenster = app.windows.firstMatch
+        fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+        _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
+        if app.keyboards.count > 0 { tastaturWeg() }
+        XCTAssertEqual(app.keyboards.count, 0, "Tastatur noch offen")
+    }
+
+    private func registrieren(einladung: String? = nil, bilder: Bool = true) {
+        let bild: (String) -> Void = { n in if bilder { self.bild(n) } }
         XCTContext.runActivity(named: "Registrierung") { _ in
             XCTAssertTrue(app.staticTexts["willkommen"].waitForExistence(timeout: 30))
             bild("01-willkommen")
@@ -52,10 +116,10 @@ final class AblaufTests: XCTestCase {
             bild("03-hinweise")
             app.buttons["Verstanden, weiter"].tap()
 
-            let einladung = app.textFields["einladung"]
-            XCTAssertTrue(einladung.waitForExistence(timeout: 5))
-            einladung.tap()
-            einladung.typeText(umgebung["CHAT_EINLADUNG"] ?? "")
+            let feld = app.textFields["einladung"]
+            XCTAssertTrue(feld.waitForExistence(timeout: 5))
+            feld.tap()
+            feld.typeText(einladung ?? umgebung["CHAT_EINLADUNG"] ?? "")
             let name = app.textFields["benutzername"]
             name.tap()
             name.typeText("ui\(Int.random(in: 10000...99999))")

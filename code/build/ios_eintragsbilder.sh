@@ -7,11 +7,11 @@ cd "$(dirname "$0")/.."
 quelle="ios/build/bilder"
 ziel="ios/fastlane/screenshots/de-DE"
 # Files are named "<simulator name>-<step>.png"; the simulator name may carry a prefix ("UI …").
-geraet="$(ls "$quelle" | grep -E 'iPhone 1[5-7] Pro Max-[0-9]{2}-' | head -n 1 | sed -E 's/-[0-9]{2}-.*//')"
+geraet="$(ls "$quelle" | grep -E 'iPhone 1[5-7] Pro Max-01-willkommen' | head -n 1 | sed -E 's/-01-willkommen.*//')"
 [ -n "$geraet" ] || { echo "Keine 6.9″-Bilder in $quelle"; exit 1; }
 rm -rf "$ziel" && mkdir -p "$ziel"
 n=1
-for schritt in 09-chatliste 10-chat 11-einmal-offen 08-kontakt 01-willkommen; do
+for schritt in eintrag-1-chatliste eintrag-2-chat eintrag-3-einmal eintrag-4-sicherheit 01-willkommen; do
   datei="$quelle/$geraet-$schritt.png"
   [ -f "$datei" ] || { echo "Fehlt: $datei"; exit 1; }
   cp "$datei" "$ziel/${n}_iphone69_${schritt}.png"
