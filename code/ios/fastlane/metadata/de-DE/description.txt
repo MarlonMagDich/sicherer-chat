@@ -1,0 +1,31 @@
+Sicherer Chat ist ein Messenger für dich und deine Kontakte, bei dem nur ihr eure Nachrichten lesen könnt.
+
+VERSCHLÜSSELT – AUCH GEGEN QUANTENCOMPUTER
+Jede Nachricht, jedes Bild und jede Datei wird auf deinem iPhone verschlüsselt (Messaging Layer Security, MLS). Der Schlüsselaustausch kombiniert X25519 mit ML-KEM, damit mitgeschnittene Nachrichten auch künftige Quantencomputer nicht entschlüsseln können.
+
+DER SERVER WEISS FAST NICHTS
+• Nachrichten liegen nur verschlüsselt und ohne Absender auf dem Server und werden gelöscht, sobald sie abgeholt sind – spätestens nach 4 Tagen.
+• Keine Telefonnummer, keine E-Mail-Adresse, kein Adressbuch: Du brauchst nur einen Benutzernamen und eine Einladung.
+• Die Verbindung läuft standardmäßig über Tor; der Server sieht dann nicht, von welcher IP-Adresse du kommst.
+• Keine Werbung, kein Tracking, keine Analyse.
+• Mitteilungen zeigen nur „Neue Nachricht“ – ohne Absender, Chatnamen oder Inhalt.
+
+DEINE SCHLÜSSEL BLEIBEN AUF DEINEM GERÄT
+Die Schlüssel liegen in der Secure Enclave und sind von iCloud- und Computer-Backups ausgenommen. Entsperren mit Face ID, Passkey oder Passphrase. Auf ein neues iPhone kommst du nur, indem du es mit einem deiner Geräte koppelst.
+
+KONTAKTE, DIE DU WIRKLICH KENNST
+Füge Kontakte persönlich per QR-Code, per Benutzername oder per Einladungscode hinzu. Mit der Sicherheitsnummer prüft ihr, dass niemand dazwischensitzt.
+
+WAS DU SONST NOCH BEKOMMST
+• Gruppen mit bis zu 50 Personen
+• Bilder und Dateien, ebenfalls Ende-zu-Ende verschlüsselt
+• Selbstlöschende Nachrichten und Einmal-Nachrichten
+• Mehrere Geräte pro Konto
+• Bildschirmschutz in der App-Übersicht und bei Bildschirmaufnahmen
+• Notfall-Passphrase und Löschen nach Fehlversuchen
+• Melden und Blockieren
+
+EHRLICH GESAGT
+Auf gejailbreakten oder gerooteten Geräten kann die Verschlüsselung umgangen werden; die App warnt dich, wenn sie Hinweise darauf findet. Bildschirmfotos kann iOS nicht verhindern. Die Sicherheitsprüfung wurde KI-gestützt durchgeführt und ersetzt kein professionelles Audit.
+
+Der Quellcode ist öffentlich (Apache-2.0).

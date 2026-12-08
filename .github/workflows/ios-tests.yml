@@ -12,6 +12,7 @@ on:
       - "code/build/ios*.sh"
       - "code/build/bindings.sh"
       - "code/build/testumgebung.sh"
+      - "code/build/ios_eintragsbilder.sh"
       - ".github/workflows/ios-tests.yml"
   workflow_dispatch:
 
@@ -86,6 +87,9 @@ jobs:
         timeout-minutes: 40
         run: bash build/ios_uitests.sh
 
+      - name: App Store screenshots (6.9″)
+        run: bash build/ios_eintragsbilder.sh
+
       - name: Screenshots and results
         if: always()
         uses: actions/upload-artifact@v4
@@ -94,4 +98,5 @@ jobs:
           path: |
             code/ios/build/bilder
             code/ios/build/ergebnisse
+            code/ios/fastlane/screenshots
           retention-days: 14

@@ -38,6 +38,9 @@ for wunsch in "iPhone SE (3rd generation)|iPhone SE (2nd generation)" \
   name="${treffer%%|*}"
   sim="$(xcrun simctl create "UI $name" "${treffer#*|}" "$laufzeit")"
   xcrun simctl boot "$sim"
+  # Clean status bar for the App Store screenshots (BA-23/T09, build/ios_eintragsbilder.sh).
+  xcrun simctl status_bar "$sim" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+    --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
   umg="$(mktemp -d)"
   bash build/testumgebung.sh "$umg" "$port"
   # shellcheck disable=SC1091
