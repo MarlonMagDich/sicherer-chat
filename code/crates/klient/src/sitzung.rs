@@ -3,6 +3,10 @@
 
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::api::Api;
+use crate::fehler::Ergebnis;
+use crate::sperre::Entsperrt;
+
 /// Bearer token of the current server session (none before login and after lock).
 #[derive(Default)]
 pub struct Serversitzung {
@@ -15,6 +19,7 @@ impl Serversitzung {
     }
 
     pub fn setzen(&mut self, token: String) {
+        self.wischen();
         self.token = Some(Zeroizing::new(token));
     }
 
@@ -25,4 +30,20 @@ impl Serversitzung {
         }
         self.token = None;
     }
+}
+
+/// Challenge login (`POST /api/herausforderung`, `POST /api/anmeldung`): the device signs
+/// `"sicherer-chat/anmeldung/v1\0" ‖ challenge` with Ed25519 and the account ML-DSA-65 key.
+pub async fn anmelden(api: &Api, e: &mut Entsperrt) -> Ergebnis<()> {
+    let token = anmelden_mit(api, &e.kern).await?;
+    e.server.setzen(token);
+    Ok(())
+}
+
+/// Login with a crypto session that is not (yet) part of an unlocked store.
+pub async fn anmelden_mit(api: &Api, kern: &kern::sitzung::Sitzung) -> Ergebnis<String> {
+    let h = api.herausforderung().await?;
+    let (ed25519, _) = kern.serverschluessel();
+    let sig = kern.anmeldung_signieren(&h)?;
+    api.anmelden(&ed25519, &h, &sig).await
 }

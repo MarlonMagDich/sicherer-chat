@@ -8,6 +8,8 @@ pub mod api;
 pub mod entsperren;
 pub mod fehler;
 pub mod konto;
+pub mod netz;
+pub mod relais;
 pub mod sitzung;
 pub mod sperre;
 pub mod tresor;

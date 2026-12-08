@@ -49,3 +49,5 @@ rustls-platform-verifier = "=0.7.1"
 klient = { path = ".", features = ["attrappen"] }
 server = { path = "../server" }
 tempfile = "=3.27.0"
+axum = "0.8"
+kern = { path = "../kern" }
