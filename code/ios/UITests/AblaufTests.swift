@@ -85,6 +85,8 @@ final class AblaufTests: XCTestCase {
             tippen(app.buttons["erstellen"])
 
             XCTAssertTrue(app.staticTexts["einfuehrung-schritt"].waitForExistence(timeout: 60), "Konto erstellt")
+            // The phase change cross-fades; wait until the recall screen is gone before the screenshot.
+            _ = sichtbar("Hast du sie gespeichert?").waitForNonExistence(timeout: 5)
             bild("06-einfuehrung")
             // One tap per step; wait for the step label to change, a tap during the
             // transition is otherwise lost.
