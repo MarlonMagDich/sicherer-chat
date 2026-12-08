@@ -10,6 +10,7 @@ pub mod entsperren;
 pub mod fehler;
 pub mod kontakte;
 pub mod konto;
+pub mod kopplung;
 pub mod netz;
 pub mod passphrase;
 pub mod relais;
@@ -68,10 +69,12 @@ pub struct Klient {
     passkeys: Option<Arc<dyn Passkeys>>,
     pub(crate) beobachter: Option<Arc<dyn Beobachter>>,
     argon2: (u32, u32),
-    pub(crate) kopplung: StdMutex<Option<kern::kopplung::Kopplung>>,
+    pub(crate) kopplung: StdMutex<Option<kopplung::NeueKopplung>>,
 }
 
-fn verbinden<T: Send + 'static>(r: Result<Ergebnis<T>, tokio::task::JoinError>) -> Ergebnis<T> {
+pub(crate) fn verbinden<T: Send + 'static>(
+    r: Result<Ergebnis<T>, tokio::task::JoinError>,
+) -> Ergebnis<T> {
     r.map_err(|_| KlientFehler::intern("join"))?
 }
 

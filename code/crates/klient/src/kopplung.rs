@@ -1,0 +1,317 @@
+//! Device pairing (port of `konto.ts` `kopplung*`/`geraetKoppeln`, `geraet.ts`, `geraete.ts`;
+//! server `kopplung.rs`, `geraete.rs`; R-11):
+//!
+//! 1. New device: kern creates the ephemeral X-Wing key, its device key and a channel; the app
+//!    shows the QR `SCGERAET1:<base64url kern Kopplungscode>` ([`Klient::kopplung_starten`]).
+//! 2. Existing device: scans, fetches a one-time server ticket, seals account identity, the
+//!    co-signed credential and the pairing data (ticket; the sync snapshot follows with
+//!    messaging, BA-19) to the QR key and stores the envelope on the channel
+//!    (`PUT /api/kopplung/{kanal}`, [`Klient::geraet_koppeln`]).
+//! 3. New device: polls for it ([`Klient::kopplung_abwarten`]), registers with the ticket
+//!    (`POST /api/geraete`), sets up its store with its own passphrase and uploads key packages
+//!    ([`Klient::kopplung_abschliessen`]).
+//! 4. Existing device: waits until the new device is listed. Adding it to every chat comes with
+//!    messaging (BA-19).
+//!
+//! Attestation (D-27, BA-21): [`attestierung`] is the hook for App Attest / Play Integrity over
+//! the server challenge; empty until then.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use zeroize::Zeroizing;
+
+use crate::api::{aus_b64, b64, feld, feld_b64};
+use crate::fehler::{Ergebnis, KlientFehler};
+use crate::konto::{self, Einstellungen, Geraetedaten, Kontodaten};
+use crate::netz::Methode;
+use crate::{Klient, verbinden};
+
+/// Prefix of the pairing QR.
+pub const PRAEFIX: &str = "SCGERAET1:";
+/// The server keeps a pairing package for 10 minutes.
+pub const KOPPLUNG_DAUER: Duration = Duration::from_secs(600);
+/// Poll interval while waiting.
+pub const ABFRAGE: Duration = Duration::from_secs(2);
+
+/// Pairing data sealed to the new device (JSON, compatible with the web client's `v: 1`).
+#[derive(Serialize, Deserialize)]
+struct Kopplungsdaten {
+    v: u8,
+    /// One-time server ticket (base64url, 32 bytes).
+    ticket: String,
+    /// Sync snapshot of the web client (Konto-Gruppe, items); filled again in BA-19.
+    #[serde(
+        default,
+        rename = "kontoGruppe",
+        skip_serializing_if = "Option::is_none"
+    )]
+    konto_gruppe: Option<Value>,
+    #[serde(default)]
+    eintraege: Vec<Value>,
+}
+
+/// Record holding a received sync snapshot until messaging (BA-19) applies it.
+pub const STAND: &str = "kopplung_stand";
+
+/// Pairing in progress on the new device.
+pub struct NeueKopplung {
+    kern: kern::kopplung::Kopplung,
+    paket: Option<Vec<u8>>,
+}
+
+/// Device of the own account as listed under „Geräte“.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GeraetAnsicht {
+    /// Server device id.
+    pub id: i64,
+    /// MLS device id (base64url).
+    pub geraet: String,
+    /// Day added (days since the Unix epoch).
+    pub tag: i64,
+    pub dieses: bool,
+}
+
+/// Hook for the attestation object over the server challenge (BA-21). `None` = not sent.
+pub fn attestierung(_herausforderung: &[u8; 32]) -> Option<Vec<u8>> {
+    None
+}
+
+/// Channel and code of a pairing QR; `None` if it is none of this app.
+pub fn qr_lesen(text: &str) -> Option<(Vec<u8>, [u8; 16])> {
+    let code = aus_b64(text.trim().strip_prefix(PRAEFIX)?).ok()?;
+    // TLS layout: u8 version = 1 ‖ [16] channel ‖ … (checked fully by the kern).
+    if code.len() < 17 + 33 || code[0] != 1 {
+        return None;
+    }
+    let kanal = code[1..17].try_into().ok()?;
+    Some((code, kanal))
+}
+
+fn fehlgeschlagen() -> KlientFehler {
+    KlientFehler::kopplung("Die Kopplung ist fehlgeschlagen. Bitte zeige einen neuen Code an.")
+}
+
+async fn eigene_geraete(k: &Klient) -> Ergebnis<Vec<GeraetAnsicht>> {
+    let mut o = k.offen().await?;
+    let v = k
+        .api
+        .mit(&mut o, Methode::Get, "/api/geraete", None)
+        .await?;
+    let mut aus = Vec::new();
+    for g in v
+        .get("geraete")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let ausweis = feld_b64(g, "ausweis")?;
+        aus.push(GeraetAnsicht {
+            id: g.get("id").and_then(Value::as_i64).unwrap_or(0),
+            geraet: b64(&o.kern.ausweis_geraet(&ausweis)?),
+            tag: g.get("tag").and_then(Value::as_i64).unwrap_or(0),
+            dieses: g.get("dieses").and_then(Value::as_bool).unwrap_or(false),
+        });
+    }
+    Ok(aus)
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Klient {
+    /// New device, step 1: QR text to show.
+    pub fn kopplung_starten(&self) -> Ergebnis<String> {
+        let k = kern::kopplung::Kopplung::neu()?;
+        let qr = format!("{PRAEFIX}{}", b64(&k.code()?));
+        *self.kopplung.lock().expect("kopplung") = Some(NeueKopplung {
+            kern: k,
+            paket: None,
+        });
+        Ok(qr)
+    }
+
+    /// New device, step 2: waits (up to 10 minutes) for the existing device's package; false
+    /// after the time ran out or when cancelled.
+    pub async fn kopplung_abwarten(&self) -> Ergebnis<bool> {
+        let kanal = match self.kopplung.lock().expect("kopplung").as_ref() {
+            Some(k) if k.paket.is_some() => return Ok(true),
+            Some(k) => k.kern.kanal(),
+            None => return Err(fehlgeschlagen()),
+        };
+        let ende = Instant::now() + KOPPLUNG_DAUER;
+        loop {
+            if let Some(p) = self.api.kopplung_abholen(&kanal).await? {
+                return match self.kopplung.lock().expect("kopplung").as_mut() {
+                    Some(k) if k.kern.kanal() == kanal => {
+                        k.paket = Some(p);
+                        Ok(true)
+                    }
+                    _ => Ok(false),
+                };
+            }
+            if Instant::now() >= ende || self.kopplung.lock().expect("kopplung").is_none() {
+                return Ok(false);
+            }
+            tokio::time::sleep(ABFRAGE).await;
+        }
+    }
+
+    /// Cancels a pairing in progress on the new device.
+    pub fn kopplung_abbrechen(&self) {
+        *self.kopplung.lock().expect("kopplung") = None;
+    }
+
+    /// New device, step 3: opens the package, joins the account with the ticket, sets up the
+    /// local store with `passphrase` and uploads key packages. Unlocked afterwards.
+    pub async fn kopplung_abschliessen(self: Arc<Self>, passphrase: String) -> Ergebnis<()> {
+        let passphrase = Zeroizing::new(passphrase);
+        crate::passphrase::pruefen(&passphrase)?;
+        let neu = self
+            .kopplung
+            .lock()
+            .expect("kopplung")
+            .take()
+            .ok_or_else(fehlgeschlagen)?;
+        let umschlag = neu.paket.ok_or_else(fehlgeschlagen)?;
+        let (kern, roh) = neu
+            .kern
+            .abschliessen(&umschlag)
+            .map_err(|_| fehlgeschlagen())?;
+        let d: Kopplungsdaten = serde_json::from_slice(&roh).map_err(|_| fehlgeschlagen())?;
+        let ticket: [u8; 32] = aus_b64(&d.ticket)
+            .ok()
+            .and_then(|t| t.try_into().ok())
+            .ok_or_else(fehlgeschlagen)?;
+        if d.v != 1 {
+            return Err(fehlgeschlagen());
+        }
+        let g = Geraetedaten::neu(&kern)?;
+        let h = self.api.herausforderung().await?;
+        let _attest = attestierung(&h);
+        let signatur = kern.geraet_signieren(&h, &g.postfach, &g.credential, &ticket)?;
+        let (sitzung, name) = self
+            .api
+            .geraet_hinzufuegen(&ticket, &h, &g.geraet(&kern, signatur))
+            .await?;
+        if name != kern.benutzername() {
+            return Err(fehlgeschlagen());
+        }
+        let daten = Kontodaten {
+            v: 1,
+            name,
+            postfach_token: Zeroizing::new(b64(g.token.as_ref())),
+            einstellungen: Einstellungen::default(),
+            einladungen: Default::default(),
+        };
+        self.sperren().await;
+        let (v, argon2) = (self.verzeichnis().to_owned(), self.argon2);
+        let stand = (d.konto_gruppe.is_some() || !d.eintraege.is_empty())
+            .then(|| serde_json::to_vec(&d).unwrap_or_default());
+        let e = verbinden(
+            tokio::task::spawn_blocking(move || {
+                let e = konto::einrichten(&v, kern, daten, &passphrase, sitzung, argon2)?;
+                if let Some(s) = stand {
+                    e.tresor.schreiben(STAND, &s)?;
+                }
+                Ok(e)
+            })
+            .await,
+        )?;
+        self.uebernehmen(e).await;
+        Ok(())
+    }
+
+    /// Existing device: answers a new device's pairing QR and waits (up to 10 minutes) until the
+    /// new device has joined; returns it.
+    pub async fn geraet_koppeln(&self, qr: String) -> Ergebnis<GeraetAnsicht> {
+        let (code, kanal) = qr_lesen(&qr)
+            .ok_or_else(|| KlientFehler::kopplung("Das ist kein Kopplungscode dieser App."))?;
+        let vorher: Vec<String> = eigene_geraete(self)
+            .await?
+            .into_iter()
+            .map(|g| g.geraet)
+            .collect();
+        {
+            let mut o = self.offen().await?;
+            let v = self
+                .api
+                .mit(&mut o, Methode::Post, "/api/geraete/ticket", None)
+                .await?;
+            let d = Kopplungsdaten {
+                v: 1,
+                ticket: feld(&v, "ticket")?.to_owned(),
+                konto_gruppe: None,
+                eintraege: Vec::new(),
+            };
+            let daten =
+                Zeroizing::new(serde_json::to_vec(&d).map_err(|_| KlientFehler::intern("json"))?);
+            let umschlag = o
+                .kern
+                .kopplung_verschliessen(&code, &daten)
+                .map_err(|_| KlientFehler::kopplung("Der Kopplungscode ist ungültig."))?;
+            self.api
+                .mit_binaer(
+                    &mut o,
+                    Methode::Put,
+                    &format!("/api/kopplung/{}", b64(&kanal)),
+                    umschlag,
+                )
+                .await?;
+        }
+        let ende = Instant::now() + KOPPLUNG_DAUER;
+        loop {
+            tokio::time::sleep(ABFRAGE).await;
+            if let Some(neu) = eigene_geraete(self)
+                .await?
+                .into_iter()
+                .find(|g| !vorher.contains(&g.geraet))
+            {
+                return Ok(neu);
+            }
+            if Instant::now() >= ende {
+                return Err(KlientFehler::kopplung(
+                    "Das neue Gerät hat sich nicht gemeldet. Bitte versuche es noch einmal.",
+                ));
+            }
+        }
+    }
+
+    /// Devices of this account.
+    pub async fn geraete(&self) -> Ergebnis<Vec<GeraetAnsicht>> {
+        eigene_geraete(self).await
+    }
+
+    /// Removes another device of this account on the server (sessions, key packages, inbox).
+    /// Removing its leaves from every chat follows with messaging (BA-19).
+    pub async fn geraet_entfernen(&self, id: i64) -> Ergebnis<()> {
+        if eigene_geraete(self)
+            .await?
+            .iter()
+            .any(|g| g.id == id && g.dieses)
+        {
+            return Err(KlientFehler::server("eigenes_geraet"));
+        }
+        let mut o = self.offen().await?;
+        self.api
+            .mit(&mut o, Methode::Delete, &format!("/api/geraete/{id}"), None)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qr() {
+        let k = kern::kopplung::Kopplung::neu().unwrap();
+        let text = format!("{PRAEFIX}{}", b64(&k.code().unwrap()));
+        let (code, kanal) = qr_lesen(&text).unwrap();
+        assert_eq!(kanal, k.kanal());
+        assert_eq!(code, k.code().unwrap());
+        assert!(qr_lesen("SCGERAET1:AAAA").is_none());
+        assert!(qr_lesen("hallo").is_none());
+    }
+}
