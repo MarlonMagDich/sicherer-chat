@@ -66,23 +66,23 @@ final class AblaufTests: XCTestCase {
             XCTAssertEqual(teile.count, 13, "12 Wörter und eine Zahl")
             bild("04-formular")
             schalterAn(app.switches["verstanden"])
-            app.buttons["weiter"].tap()
+            tippen(app.buttons["weiter"])
 
             XCTAssertTrue(sichtbar("Hast du sie gespeichert?").waitForExistence(timeout: 5))
             let zahl = teile.first { Int($0) != nil } ?? ""
             let woerter = teile.filter { $0 != zahl }
             let zahlFeld = app.textFields["antwort-zahl"]
-            zahlFeld.tap()
+            tippen(zahlFeld)
             zahlFeld.typeText(zahl)
             for i in 0..<woerter.count {
                 let f = app.textFields["antwort-\(i)"]
                 if f.exists {
-                    f.tap()
+                    tippen(f)
                     f.typeText(woerter[i])
                 }
             }
             bild("05-abfrage")
-            app.buttons["erstellen"].tap()
+            tippen(app.buttons["erstellen"])
 
             XCTAssertTrue(app.staticTexts["einfuehrung-schritt"].waitForExistence(timeout: 60), "Konto erstellt")
             bild("06-einfuehrung")
@@ -160,10 +160,31 @@ final class AblaufTests: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", t)).firstMatch
     }
 
+    /// Scrolls the page until the element can be tapped (long forms on the iPhone SE).
+    private func hinscrollen(_ e: XCUIElement) {
+        XCTAssertTrue(e.waitForExistence(timeout: 5))
+        var runden = 0
+        while !e.isHittable && runden < 8 {
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            runden += 1
+        }
+        XCTAssertTrue(e.isHittable, "nicht erreichbar: \(e)")
+    }
+
+    private func tippen(_ e: XCUIElement) {
+        hinscrollen(e)
+        e.tap()
+    }
+
     private func schalterAn(_ s: XCUIElement) {
-        XCTAssertTrue(s.waitForExistence(timeout: 5))
+        hinscrollen(s)
         if (s.value as? String) != "1" {
-            s.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            let knopf = s.switches.firstMatch
+            if knopf.exists && knopf.isHittable {
+                knopf.tap()
+            } else {
+                s.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            }
         }
         XCTAssertEqual(s.value as? String, "1")
     }
