@@ -37,3 +37,53 @@ impl Testserver {
         server::einladungen::einladung_anlegen(&self.z.db(), None, self.z.jetzt()).unwrap()
     }
 }
+
+use klient::Klient;
+use klient::entsperren::attrappen;
+use klient::netz::{Direkt, Transport};
+
+pub const PASSPHRASE: &str = "Adler Brot Kerze Fluss Tanne Mond";
+
+/// A device: its own store directory, platform key and passkeys, fast Argon2 parameters.
+pub struct Geraet {
+    pub k: Arc<Klient>,
+    pub plattform: Arc<attrappen::Plattform>,
+    pub passkeys: Arc<attrappen::Passkeys>,
+    pub verzeichnis: tempfile::TempDir,
+}
+
+impl Testserver {
+    pub fn geraet(&self) -> Geraet {
+        let verzeichnis = tempfile::tempdir().unwrap();
+        let plattform = attrappen::Plattform::neu();
+        let passkeys = attrappen::Passkeys::neu();
+        let t: Arc<dyn Transport> = Arc::new(Direkt::neu(&self.basis).unwrap());
+        let k = Klient::mit_transport(
+            t,
+            verzeichnis.path().to_owned(),
+            Some(plattform.clone()),
+            Some(passkeys.clone()),
+            None,
+            (
+                kern::passwort::MIN_SPEICHER_KIB,
+                kern::passwort::MIN_DURCHLAEUFE,
+            ),
+        );
+        Geraet {
+            k,
+            plattform,
+            passkeys,
+            verzeichnis,
+        }
+    }
+
+    /// Registered and unlocked device of account `name`.
+    pub async fn konto(&self, name: &str) -> Geraet {
+        let g = self.geraet();
+        g.k.clone()
+            .registrieren(name.into(), self.einladung(), PASSPHRASE.into())
+            .await
+            .unwrap();
+        g
+    }
+}

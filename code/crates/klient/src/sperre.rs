@@ -3,7 +3,7 @@
 //! A timer locks even if the app is never resumed. Locking wipes every key the core holds
 //! ([`Entsperrt::wischen`]) and closes the database.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
@@ -34,12 +34,44 @@ impl Sperrzeit {
     }
 }
 
+/// A moment on both clocks. The monotonic clock stops while an iPhone sleeps, the wall clock can
+/// be set back by the user; the elapsed time is the larger of the two, so neither delays a lock.
+#[derive(Debug, Clone, Copy)]
+pub struct Zeitpunkt {
+    pub mono: Instant,
+    pub wand: SystemTime,
+}
+
+impl Zeitpunkt {
+    pub fn jetzt() -> Self {
+        Self {
+            mono: Instant::now(),
+            wand: SystemTime::now(),
+        }
+    }
+
+    /// Time since `frueher` (larger of both clocks).
+    pub fn seit(&self, frueher: &Zeitpunkt) -> Duration {
+        let mono = self.mono.saturating_duration_since(frueher.mono);
+        let wand = self.wand.duration_since(frueher.wand).unwrap_or_default();
+        mono.max(wand)
+    }
+
+    /// Later moment (tests).
+    pub fn plus(&self, d: Duration) -> Self {
+        Self {
+            mono: self.mono + d,
+            wand: self.wand + d,
+        }
+    }
+}
+
 /// Background bookkeeping. Each background phase gets a generation number; a timer only locks
 /// if its generation is still the current background phase.
 #[derive(Debug, Default)]
 pub struct Sperre {
     zeit: Sperrzeit,
-    hintergrund_seit: Option<Instant>,
+    hintergrund_seit: Option<Zeitpunkt>,
     generation: u64,
 }
 
@@ -60,7 +92,7 @@ impl Sperre {
     }
 
     /// App went to the background: generation and delay for the lock timer.
-    pub fn hintergrund(&mut self, jetzt: Instant) -> (u64, Duration) {
+    pub fn hintergrund(&mut self, jetzt: Zeitpunkt) -> (u64, Duration) {
         self.generation += 1;
         self.hintergrund_seit.get_or_insert(jetzt);
         (self.generation, self.zeit.dauer())
@@ -68,20 +100,20 @@ impl Sperre {
 
     /// App is in the foreground again: true if the lock is due (the timer may not have run,
     /// e.g. while the process was suspended).
-    pub fn vordergrund(&mut self, jetzt: Instant) -> bool {
+    pub fn vordergrund(&mut self, jetzt: Zeitpunkt) -> bool {
         self.generation += 1;
         match self.hintergrund_seit.take() {
-            Some(seit) => jetzt.saturating_duration_since(seit) >= self.zeit.dauer(),
+            Some(seit) => jetzt.seit(&seit) >= self.zeit.dauer(),
             None => false,
         }
     }
 
     /// Timer of generation `g` fired: true if still in that background phase and due.
-    pub fn faellig(&self, g: u64, jetzt: Instant) -> bool {
+    pub fn faellig(&self, g: u64, jetzt: Zeitpunkt) -> bool {
         g == self.generation
             && self
                 .hintergrund_seit
-                .is_some_and(|s| jetzt.saturating_duration_since(s) >= self.zeit.dauer())
+                .is_some_and(|s| jetzt.seit(&s) >= self.zeit.dauer())
     }
 }
 
@@ -130,24 +162,32 @@ mod tests {
 
     #[test]
     fn zeiten_und_generationen() {
-        let t0 = Instant::now();
+        let t0 = Zeitpunkt::jetzt();
         let mut s = Sperre::neu(Sperrzeit::Minute1);
         let (g, d) = s.hintergrund(t0);
         assert_eq!(d, Duration::from_secs(60));
-        assert!(!s.faellig(g, t0 + Duration::from_secs(59)));
-        assert!(s.faellig(g, t0 + Duration::from_secs(60)));
+        assert!(!s.faellig(g, t0.plus(Duration::from_secs(59))));
+        assert!(s.faellig(g, t0.plus(Duration::from_secs(60))));
         // Back in front within the time: no lock, the old timer is void.
-        assert!(!s.vordergrund(t0 + Duration::from_secs(30)));
-        assert!(!s.faellig(g, t0 + Duration::from_secs(120)));
+        assert!(!s.vordergrund(t0.plus(Duration::from_secs(30))));
+        assert!(!s.faellig(g, t0.plus(Duration::from_secs(120))));
         // Suspended process: the timer never ran, foreground decides.
-        s.hintergrund(t0 + Duration::from_secs(200));
-        assert!(s.vordergrund(t0 + Duration::from_secs(300)));
+        s.hintergrund(t0.plus(Duration::from_secs(200)));
+        assert!(s.vordergrund(t0.plus(Duration::from_secs(300))));
         // Sofort: due at once.
         s.setzen(Sperrzeit::Sofort);
         let (g, d) = s.hintergrund(t0);
         assert_eq!(d, Duration::ZERO);
         assert!(s.faellig(g, t0));
         assert_eq!(Sperrzeit::Minuten5.dauer().as_secs(), 300);
+        // Device slept (monotonic clock stood still), wall clock moved on: lock is due.
+        let mut s = Sperre::neu(Sperrzeit::Minute1);
+        s.hintergrund(t0);
+        let geschlafen = Zeitpunkt {
+            mono: t0.mono,
+            wand: t0.wand + Duration::from_secs(600),
+        };
+        assert!(s.vordergrund(geschlafen));
         assert_eq!(Sperrzeit::default(), Sperrzeit::Minuten15);
     }
 

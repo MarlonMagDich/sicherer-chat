@@ -9,12 +9,26 @@ pub mod entsperren;
 pub mod fehler;
 pub mod konto;
 pub mod netz;
+pub mod passphrase;
 pub mod relais;
 pub mod sitzung;
 pub mod sperre;
 pub mod tresor;
+pub mod woerter;
 
 pub use fehler::{Ergebnis, KlientFehler};
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex as StdMutex};
+
+use zeroize::Zeroizing;
+
+use crate::api::Api;
+use crate::entsperren::{Entsperrweg, Huellen, Passkeys, Plattformschluessel};
+use crate::konto::{Einladung, Einladungen, Einstellungen};
+use crate::netz::{Direkt, Transport};
+use crate::relais::Relais;
+use crate::sperre::{Entsperrt, Sperre, Zeitpunkt};
 
 /// Version of the client core (shown under „Über“).
 #[uniffi::export]
@@ -27,4 +41,349 @@ pub fn kern_version() -> String {
 pub async fn bereit() -> bool {
     tokio::task::yield_now().await;
     true
+}
+
+/// Events for the UI (implemented in Swift/Kotlin; called from a background thread).
+#[uniffi::export(with_foreign)]
+pub trait Beobachter: Send + Sync {
+    /// The core locked itself (auto-lock); show the lock screen.
+    fn gesperrt(&self);
+    /// Contacts or contact requests changed.
+    fn kontakte_geaendert(&self);
+}
+
+/// The client core: the only object the apps hold. All methods are safe to call from any
+/// thread; account operations run one at a time.
+#[derive(uniffi::Object)]
+pub struct Klient {
+    verzeichnis: PathBuf,
+    pub(crate) api: Api,
+    pub(crate) relais: Relais,
+    pub(crate) zustand: tokio::sync::Mutex<Option<Entsperrt>>,
+    sperre: StdMutex<Sperre>,
+    plattform: Option<Arc<dyn Plattformschluessel>>,
+    passkeys: Option<Arc<dyn Passkeys>>,
+    pub(crate) beobachter: Option<Arc<dyn Beobachter>>,
+    argon2: (u32, u32),
+    pub(crate) kopplung: StdMutex<Option<kern::kopplung::Kopplung>>,
+}
+
+fn verbinden<T: Send + 'static>(r: Result<Ergebnis<T>, tokio::task::JoinError>) -> Ergebnis<T> {
+    r.map_err(|_| KlientFehler::intern("join"))?
+}
+
+impl Klient {
+    /// Core over any transport (tests, Tor in BA-20). `argon2` = (KiB, passes) for new
+    /// passphrase wrappers.
+    pub fn mit_transport(
+        transport: Arc<dyn Transport>,
+        verzeichnis: PathBuf,
+        plattform: Option<Arc<dyn Plattformschluessel>>,
+        passkeys: Option<Arc<dyn Passkeys>>,
+        beobachter: Option<Arc<dyn Beobachter>>,
+        argon2: (u32, u32),
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            verzeichnis,
+            api: Api::neu(transport),
+            relais: Relais::default(),
+            zustand: tokio::sync::Mutex::new(None),
+            sperre: StdMutex::new(Sperre::default()),
+            plattform,
+            passkeys,
+            beobachter,
+            argon2,
+            kopplung: StdMutex::new(None),
+        })
+    }
+
+    pub fn verzeichnis(&self) -> &std::path::Path {
+        &self.verzeichnis
+    }
+
+    /// The unlocked state, or `Gesperrt`.
+    pub(crate) async fn offen(&self) -> Ergebnis<tokio::sync::MappedMutexGuard<'_, Entsperrt>> {
+        let g = self.zustand.lock().await;
+        tokio::sync::MutexGuard::try_map(g, Option::as_mut).map_err(|_| KlientFehler::gesperrt())
+    }
+
+    /// Unlocked state (integration tests; panics when locked).
+    #[doc(hidden)]
+    pub async fn offen_fuer_tests(&self) -> tokio::sync::MappedMutexGuard<'_, Entsperrt> {
+        self.offen().await.expect("entsperrt")
+    }
+
+    #[doc(hidden)]
+    pub fn api_fuer_tests(&self) -> &Api {
+        &self.api
+    }
+
+    fn huellen(&self) -> Ergebnis<Huellen> {
+        let h = Huellen::laden(&self.verzeichnis)?.ok_or_else(|| {
+            KlientFehler::entsperren("Auf diesem Gerät ist kein Konto eingerichtet.")
+        })?;
+        Ok(h.mit_argon2(self.argon2.0, self.argon2.1))
+    }
+
+    /// Takes over a freshly opened or created state; background key top-up.
+    pub(crate) async fn uebernehmen(self: &Arc<Self>, e: Entsperrt) {
+        self.sperre
+            .lock()
+            .expect("sperre")
+            .setzen(e.daten.einstellungen.sperrzeit);
+        *self.zustand.lock().await = Some(e);
+        let k = Arc::clone(self);
+        tokio::spawn(async move {
+            if let Ok(mut e) = k.offen().await {
+                let _ = konto::schluessel_auffuellen(&k.api, &mut e).await;
+            }
+        });
+    }
+
+    async fn entsperrt_mit(
+        self: &Arc<Self>,
+        s: Ergebnis<tresor::Speicherschluessel>,
+    ) -> Ergebnis<()> {
+        let s = s?;
+        let v = self.verzeichnis.clone();
+        let e = verbinden(tokio::task::spawn_blocking(move || konto::oeffnen(&v, s)).await)?;
+        self.uebernehmen(e).await;
+        Ok(())
+    }
+
+    fn plattform(&self) -> Ergebnis<Arc<dyn Plattformschluessel>> {
+        self.plattform.clone().ok_or_else(|| {
+            KlientFehler::entsperren("Entsperren mit diesem Gerät ist hier nicht verfügbar.")
+        })
+    }
+
+    fn passkeys(&self) -> Ergebnis<Arc<dyn Passkeys>> {
+        self.passkeys.clone().ok_or_else(|| {
+            KlientFehler::entsperren("Sicherheitsschlüssel sind hier nicht verfügbar.")
+        })
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Klient {
+    /// Core talking directly to `server` (e.g. `https://chat.marlonmagdich.de`), store in
+    /// `verzeichnis` (app sandbox, excluded from backups).
+    #[uniffi::constructor]
+    pub fn neu(
+        server: String,
+        verzeichnis: String,
+        plattform: Option<Arc<dyn Plattformschluessel>>,
+        passkeys: Option<Arc<dyn Passkeys>>,
+        beobachter: Option<Arc<dyn Beobachter>>,
+    ) -> Ergebnis<Arc<Self>> {
+        let t: Arc<dyn Transport> = Arc::new(Direkt::neu(&server)?);
+        Ok(Self::mit_transport(
+            t,
+            verzeichnis.into(),
+            plattform,
+            passkeys,
+            beobachter,
+            kern::passwort::STANDARD,
+        ))
+    }
+
+    /// Whether this device holds an account.
+    pub fn eingerichtet(&self) -> bool {
+        tresor::vorhanden(&self.verzeichnis) && entsperren::pfad(&self.verzeichnis).exists()
+    }
+
+    /// Whether the core is unlocked.
+    pub async fn ist_offen(&self) -> bool {
+        self.zustand.lock().await.is_some()
+    }
+
+    pub async fn benutzername(&self) -> Ergebnis<String> {
+        Ok(self.offen().await?.daten.name.clone())
+    }
+
+    /// Whether `name` is still free (needs a valid invite in invite mode).
+    pub async fn name_frei(&self, name: String, einladung: String) -> Ergebnis<bool> {
+        self.api.name_frei(&name, einladung.trim()).await
+    }
+
+    /// Creates the account with `einladung` and sets up the store with `passphrase`; unlocked
+    /// afterwards.
+    pub async fn registrieren(
+        self: Arc<Self>,
+        name: String,
+        einladung: String,
+        passphrase: String,
+    ) -> Ergebnis<()> {
+        let passphrase = Zeroizing::new(passphrase);
+        self.sperren().await;
+        let e = konto::registrieren(
+            &self.api,
+            &self.verzeichnis,
+            &name,
+            &einladung,
+            &passphrase,
+            self.argon2,
+        )
+        .await?;
+        self.uebernehmen(e).await;
+        Ok(())
+    }
+
+    pub async fn entsperren_mit_passphrase(self: Arc<Self>, passphrase: String) -> Ergebnis<()> {
+        if self.ist_offen().await {
+            return Ok(());
+        }
+        let passphrase = Zeroizing::new(passphrase);
+        let h = self.huellen()?;
+        let s = verbinden(tokio::task::spawn_blocking(move || h.mit_passphrase(&passphrase)).await);
+        self.entsperrt_mit(s).await
+    }
+
+    /// Unlock with the device key (biometric prompt on the platform side).
+    pub async fn entsperren_mit_geraet(self: Arc<Self>) -> Ergebnis<()> {
+        if self.ist_offen().await {
+            return Ok(());
+        }
+        let (h, p) = (self.huellen()?, self.plattform()?);
+        let s = verbinden(tokio::task::spawn_blocking(move || h.mit_plattform(p.as_ref())).await);
+        self.entsperrt_mit(s).await
+    }
+
+    /// Unlock with a passkey or security key (PRF).
+    pub async fn entsperren_mit_passkey(self: Arc<Self>) -> Ergebnis<()> {
+        if self.ist_offen().await {
+            return Ok(());
+        }
+        let (h, p) = (self.huellen()?, self.passkeys()?);
+        let s = verbinden(tokio::task::spawn_blocking(move || h.mit_passkey(p.as_ref())).await);
+        self.entsperrt_mit(s).await
+    }
+
+    /// Locks: relay closed, keys wiped, database closed.
+    pub async fn sperren(&self) {
+        self.relais.trennen().await;
+        *self.kopplung.lock().expect("kopplung") = None;
+        sperre::sperren(&mut *self.zustand.lock().await);
+    }
+
+    /// The app went to the background; locks after the chosen time (at once for „sofort“).
+    pub async fn hintergrund(self: Arc<Self>) {
+        let (g, d) = self
+            .sperre
+            .lock()
+            .expect("sperre")
+            .hintergrund(Zeitpunkt::jetzt());
+        let k = Arc::clone(&self);
+        tokio::spawn(async move {
+            tokio::time::sleep(d).await;
+            if k.sperre
+                .lock()
+                .expect("sperre")
+                .faellig(g, Zeitpunkt::jetzt())
+                && k.ist_offen().await
+            {
+                k.sperren().await;
+                if let Some(b) = &k.beobachter {
+                    b.gesperrt();
+                }
+            }
+        });
+        if d.is_zero() {
+            self.sperren().await;
+        }
+    }
+
+    /// The app is in the foreground again; true if it is locked now (show the lock screen).
+    pub async fn vordergrund(&self) -> bool {
+        let faellig = self
+            .sperre
+            .lock()
+            .expect("sperre")
+            .vordergrund(Zeitpunkt::jetzt());
+        if faellig {
+            self.sperren().await;
+        }
+        !self.ist_offen().await
+    }
+
+    pub async fn einstellungen(&self) -> Ergebnis<Einstellungen> {
+        Ok(self.offen().await?.daten.einstellungen.clone())
+    }
+
+    pub async fn einstellungen_setzen(&self, e: Einstellungen) -> Ergebnis<()> {
+        let mut o = self.offen().await?;
+        o.daten.einstellungen = e.clone();
+        konto::speichern(&mut o)?;
+        self.sperre.lock().expect("sperre").setzen(e.sperrzeit);
+        Ok(())
+    }
+
+    /// Unlock factors of this device (also while locked).
+    pub fn entsperrwege(&self) -> Ergebnis<Vec<Entsperrweg>> {
+        Ok(Huellen::laden(&self.verzeichnis)?
+            .map(|h| h.wege())
+            .unwrap_or_default())
+    }
+
+    /// Adds (or renews) unlocking with the device key.
+    pub async fn geraet_einrichten(&self) -> Ergebnis<()> {
+        let o = self.offen().await?;
+        let (mut h, p, s) = (self.huellen()?, self.plattform()?, o.schluessel.clone());
+        verbinden(tokio::task::spawn_blocking(move || h.plattform_setzen(&s, p.as_ref())).await)
+    }
+
+    /// Adds a passkey or security key named `name`; returns the new factor's id.
+    pub async fn passkey_hinzufuegen(&self, name: String) -> Ergebnis<String> {
+        let o = self.offen().await?;
+        let (mut h, p, s) = (self.huellen()?, self.passkeys()?, o.schluessel.clone());
+        verbinden(
+            tokio::task::spawn_blocking(move || h.passkey_hinzufuegen(&s, p.as_ref(), &name)).await,
+        )
+    }
+
+    /// Removes an unlock factor (not the passphrase).
+    pub async fn entsperrweg_entfernen(&self, id: String) -> Ergebnis<()> {
+        let _o = self.offen().await?;
+        self.huellen()?.entfernen(&id, self.plattform.as_deref())
+    }
+
+    /// Changes the passphrase after checking the old one.
+    pub async fn passphrase_aendern(&self, alt: String, neu: String) -> Ergebnis<()> {
+        let (alt, neu) = (Zeroizing::new(alt), Zeroizing::new(neu));
+        crate::passphrase::pruefen(&neu)?;
+        let o = self.offen().await?;
+        let (mut h, s) = (self.huellen()?, o.schluessel.clone());
+        verbinden(
+            tokio::task::spawn_blocking(move || {
+                h.mit_passphrase(&alt)?;
+                h.passphrase_setzen(&s, &neu)
+            })
+            .await,
+        )
+    }
+
+    /// Deletes the account on the server, then everything on this device.
+    pub async fn konto_loeschen(&self) -> Ergebnis<()> {
+        {
+            let mut o = self.offen().await?;
+            konto::loeschen(&self.api, &mut o).await?;
+        }
+        self.sperren().await;
+        konto::lokal_loeschen(&self.verzeichnis, self.plattform.as_ref())
+    }
+
+    pub async fn einladung_erstellen(&self) -> Ergebnis<Einladung> {
+        let mut o = self.offen().await?;
+        konto::einladung_erstellen(&self.api, &mut o).await
+    }
+
+    pub async fn einladungen(&self) -> Ergebnis<Einladungen> {
+        let mut o = self.offen().await?;
+        konto::einladungen(&self.api, &mut o).await
+    }
+
+    pub async fn einladung_zurueckziehen(&self, id: String) -> Ergebnis<()> {
+        let mut o = self.offen().await?;
+        konto::einladung_zurueckziehen(&self.api, &mut o, &id).await
+    }
 }
