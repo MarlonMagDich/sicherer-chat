@@ -65,8 +65,8 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
 ## Push (APNs)
 - Entitlement `aps-environment: production`; the app registers its token with `PUT /api/push {art: "apns"}`
   after unlock (and again when iOS hands over a new token).
-- The server needs the APNs auth key: access entry `apns-schluessel` (`.p8`, key id, team id) →
-  `CHAT_APNS_SCHLUESSEL` etc. (see `crates/server/src/lib.rs`). Without it, iOS devices get no pushes.
+- The server needs the APNs auth key: access entry `apns-schluessel` (fields `p8`, `schluessel_id`, `team`,
+  `thema` = `de.marlonmagdich.chat`) → `scripts/setup-env.sh` renders `CHAT_APNS_*`. Without it, iOS devices get no pushes.
 - Payload is always `{"aps":{"alert":"Neue Nachricht","sound":"default"}}` (D-22) – no sender, chat or content,
   so the lock screen never shows a chat name.
 
@@ -115,3 +115,14 @@ on the LXC `docker compose exec -T server /app/server einladung`, then update th
 > Connections go through Tor by default (Einstellungen → Tor); the first connection can take up to a minute.
 
 Contact information for App Review: name, phone and e-mail as in the imprint.
+
+## Release pipeline (T08, D-21)
+- Vault entries (admin creates them in the web UI): `apple-team` (field `team_id`), `app-store-connect`
+  (App Store Connect → Users and Access → Integrations → Team key, role App Manager; fields `key_id`,
+  `issuer_id`, `p8` = the .p8 content). Then `bash code/werkzeuge/github-secrets.sh` copies them into
+  GitHub secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`.
+- `.github/workflows/ios.yml` (macos-15): every main push touching the app builds a signed archive with
+  cloud-managed signing (`-allowProvisioningUpdates` with the API key; no certificates stored) and uploads it to
+  TestFlight (`fastlane testflight_hochladen`, build number = workflow run number). Manual dispatch with
+  `eintrag: true` also uploads `code/ios/fastlane/metadata` + screenshots (`fastlane eintrag_hochladen`), never submits.
+- Submission for review stays manual in App Store Connect after the admin accepted the TestFlight build.

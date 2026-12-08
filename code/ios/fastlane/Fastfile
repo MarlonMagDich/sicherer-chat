@@ -1,0 +1,62 @@
+# Release lanes of the iOS app (BA-23/T08, D-21). Run in CI (.github/workflows/ios.yml) from code/ios.
+# Environment: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (PEM or base64), BUILD_NUMMER.
+# Signing: Xcode cloud-managed certificates/profiles via the App Store Connect API key
+# (-allowProvisioningUpdates), so no certificate or profile is stored anywhere.
+require "base64"
+require "tmpdir"
+
+default_platform(:ios)
+
+platform :ios do
+  def asc_schluessel
+    p8 = ENV.fetch("ASC_KEY_P8")
+    p8 = Base64.decode64(p8) unless p8.include?("BEGIN PRIVATE KEY")
+    pfad = File.join(Dir.tmpdir, "AuthKey_#{ENV.fetch('ASC_KEY_ID')}.p8")
+    File.write(pfad, p8)
+    File.chmod(0o600, pfad)
+    {
+      pfad: pfad,
+      api: app_store_connect_api_key(key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+                                     key_filepath: pfad, in_house: false)
+    }
+  end
+
+  desc "Build a signed App Store archive and upload it to TestFlight"
+  lane :testflight_hochladen do
+    k = asc_schluessel
+    build = ENV.fetch("BUILD_NUMMER")
+    build_app(
+      project: "SichererChat.xcodeproj",
+      scheme: "SichererChat",
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: "build/release",
+      clean: true,
+      xcargs: [
+        "DEVELOPMENT_TEAM=#{ENV.fetch('APPLE_TEAM_ID')}",
+        "CODE_SIGN_STYLE=Automatic",
+        "CURRENT_PROJECT_VERSION=#{build}",
+        "-allowProvisioningUpdates",
+        "-authenticationKeyPath #{k[:pfad]}",
+        "-authenticationKeyID #{ENV.fetch('ASC_KEY_ID')}",
+        "-authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}"
+      ].join(" "),
+      export_xcargs: "-allowProvisioningUpdates -authenticationKeyPath #{k[:pfad]} " \
+                     "-authenticationKeyID #{ENV.fetch('ASC_KEY_ID')} -authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}"
+    )
+    upload_to_testflight(api_key: k[:api], skip_waiting_for_build_processing: true,
+                         distribute_external: false)
+  ensure
+    File.delete(k[:pfad]) if k && File.exist?(k[:pfad])
+  end
+
+  desc "Upload listing texts and screenshots (fastlane/metadata, fastlane/screenshots); never submits"
+  lane :eintrag_hochladen do
+    k = asc_schluessel
+    deliver(api_key: k[:api], skip_binary_upload: true, submit_for_review: false, force: true,
+            overwrite_screenshots: true, precheck_include_in_app_purchases: false,
+            run_precheck_before_submit: false)
+  ensure
+    File.delete(k[:pfad]) if k && File.exist?(k[:pfad])
+  end
+end

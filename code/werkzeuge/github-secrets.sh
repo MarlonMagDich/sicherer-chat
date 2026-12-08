@@ -19,6 +19,11 @@ ZUORDNUNG=(
 	"ANDROID_KEYSTORE_PASSWORT android-upload-schluessel passwort"
 	"GOOGLE_SERVICES_JSON fcm-google-services json"
 	"PLAY_DIENSTKONTO_JSON play-dienstkonto json"
+	# iOS (BA-23/T08): App Store Connect API key (role App Manager) + team id; cloud-managed signing.
+	"APPLE_TEAM_ID apple-team team_id"
+	"ASC_KEY_ID app-store-connect key_id"
+	"ASC_ISSUER_ID app-store-connect issuer_id"
+	"ASC_KEY_P8 app-store-connect p8"
 )
 
 if [[ "${1:-}" == "--rauchtest" ]]; then

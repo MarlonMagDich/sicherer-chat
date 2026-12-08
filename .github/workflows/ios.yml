@@ -1,0 +1,98 @@
+# iOS release (BA-23/T08, D-21): Rust core as XCFramework, signed App Store archive via fastlane
+# (cloud-managed signing with the App Store Connect API key) and upload to TestFlight. Listing texts
+# and screenshots are uploaded only on manual dispatch with `eintrag: true` (never submitted for review).
+# Secrets come from the vault via code/werkzeuge/github-secrets.sh: APPLE_TEAM_ID, ASC_KEY_ID,
+# ASC_ISSUER_ID, ASC_KEY_P8. Without them the job stops after the checks with a notice.
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "code/ios/**"
+      - "code/crates/**"
+      - "code/Cargo.lock"
+      - "code/build/ios.sh"
+      - "code/build/bindings.sh"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+    inputs:
+      eintrag:
+        description: "Also upload listing texts and screenshots (fastlane deliver, no submission)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: code
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      # Monotonic build number: run number of this workflow.
+      BUILD_NUMMER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secrets present?
+        id: zugang
+        run: |
+          if [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
+            echo "da=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::App Store Connect secrets missing – run code/werkzeuge/github-secrets.sh after the vault entries apple-team and app-store-connect exist"
+            echo "da=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache cargo (restore)
+        if: steps.zugang.outputs.da == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            code/target
+          key: ios-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
+          restore-keys: |
+            ios-server-${{ runner.os }}-
+            ios-${{ runner.os }}-
+
+      - name: Xcode
+        if: steps.zugang.outputs.da == 'true'
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          xcodebuild -version
+
+      - name: Rust core for iOS (XCFramework + bindings)
+        if: steps.zugang.outputs.da == 'true'
+        run: bash build/ios.sh
+
+      - name: fastlane
+        if: steps.zugang.outputs.da == 'true'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: code/ios
+
+      - name: Archive and upload to TestFlight
+        if: steps.zugang.outputs.da == 'true'
+        working-directory: code/ios
+        run: bundle exec fastlane testflight_hochladen
+
+      - name: Listing texts and screenshots
+        if: steps.zugang.outputs.da == 'true' && github.event_name == 'workflow_dispatch' && inputs.eintrag
+        working-directory: code/ios
+        run: bundle exec fastlane eintrag_hochladen

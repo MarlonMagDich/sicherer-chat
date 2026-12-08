@@ -1,0 +1,3 @@
+# fastlane for the iOS release workflow (BA-23/T08); version pinned in Gemfile.lock on first CI run.
+source "https://rubygems.org"
+gem "fastlane", "~> 2.228"
