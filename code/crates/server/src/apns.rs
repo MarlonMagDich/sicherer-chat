@@ -167,7 +167,7 @@ impl Apns {
 /// APNs device tokens: hex, 32 bytes today, Apple allows them to grow.
 fn token_gueltig(ziel: &str) -> bool {
     (64..=200).contains(&ziel.len())
-        && ziel.len() % 2 == 0
+        && ziel.len().is_multiple_of(2)
         && ziel.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -298,41 +298,45 @@ mod tests {
             Zustellung::Abgelaufen
         );
         assert_eq!(apns.senden("kaputt", jetzt).await, Zustellung::Abgelaufen);
-        let l = log.lock().unwrap();
-        assert_eq!(l.len(), 3);
-        let (pfad, kopf, body) = &l[0];
-        // The logged payload: the fixed alert only.
-        eprintln!("APNs payload: {body}");
-        assert_eq!(pfad, &format!("/3/device/{ziel}"));
-        assert_eq!(
-            body,
-            r#"{"aps":{"alert":"Neue Nachricht","sound":"default"}}"#
-        );
-        let v: Value = serde_json::from_str(body).unwrap();
-        assert_eq!(v.as_object().unwrap().len(), 1);
-        assert_eq!(v["aps"].as_object().unwrap().len(), 2);
-        assert_eq!(kopf["apns-push-type"], "alert");
-        assert_eq!(kopf["apns-topic"], "de.x.chat");
-        assert_eq!(kopf["apns-collapse-id"], "neu");
-        // Provider token reused, ES256 over header.claims with the .p8 key.
-        let auth = kopf["authorization"].to_str().unwrap().to_owned();
-        assert_eq!(auth, l[1].1["authorization"].to_str().unwrap());
-        let jwt = auth.strip_prefix("bearer ").unwrap();
-        let teile: Vec<&str> = jwt.split('.').collect();
-        let k: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(teile[0]).unwrap()).unwrap();
-        let c: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(teile[1]).unwrap()).unwrap();
-        assert_eq!(k, json!({"alg": "ES256", "kid": "ABC123DEFG"}));
-        assert_eq!(c, json!({"iss": "TEAM123456", "iat": jetzt}));
-        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &oeffentlich)
-            .verify(
-                format!("{}.{}", teile[0], teile[1]).as_bytes(),
-                &URL_SAFE_NO_PAD.decode(teile[2]).unwrap(),
-            )
-            .unwrap();
+        let erste_auth = {
+            let l = log.lock().unwrap();
+            assert_eq!(l.len(), 3);
+            let (pfad, kopf, body) = &l[0];
+            // The logged payload: the fixed alert only.
+            eprintln!("APNs payload: {body}");
+            assert_eq!(pfad, &format!("/3/device/{ziel}"));
+            assert_eq!(
+                body,
+                r#"{"aps":{"alert":"Neue Nachricht","sound":"default"}}"#
+            );
+            let v: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(v.as_object().unwrap().len(), 1);
+            assert_eq!(v["aps"].as_object().unwrap().len(), 2);
+            assert_eq!(kopf["apns-push-type"], "alert");
+            assert_eq!(kopf["apns-topic"], "de.x.chat");
+            assert_eq!(kopf["apns-collapse-id"], "neu");
+            // Provider token reused, ES256 over header.claims with the .p8 key.
+            let auth = kopf["authorization"].to_str().unwrap().to_owned();
+            assert_eq!(auth, l[1].1["authorization"].to_str().unwrap());
+            let jwt = auth.strip_prefix("bearer ").unwrap();
+            let teile: Vec<&str> = jwt.split('.').collect();
+            let k: Value =
+                serde_json::from_slice(&URL_SAFE_NO_PAD.decode(teile[0]).unwrap()).unwrap();
+            let c: Value =
+                serde_json::from_slice(&URL_SAFE_NO_PAD.decode(teile[1]).unwrap()).unwrap();
+            assert_eq!(k, json!({"alg": "ES256", "kid": "ABC123DEFG"}));
+            assert_eq!(c, json!({"iss": "TEAM123456", "iat": jetzt}));
+            UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &oeffentlich)
+                .verify(
+                    format!("{}.{}", teile[0], teile[1]).as_bytes(),
+                    &URL_SAFE_NO_PAD.decode(teile[2]).unwrap(),
+                )
+                .unwrap();
+            auth
+        };
         // A new token after 40 minutes.
-        drop(l);
         apns.senden(&ziel, jetzt + TOKEN_SEKUNDEN + 1).await;
         let l = log.lock().unwrap();
-        assert_ne!(l[3].1["authorization"], l[0].1["authorization"]);
+        assert_ne!(l[3].1["authorization"].to_str().unwrap(), erste_auth);
     }
 }

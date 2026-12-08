@@ -70,6 +70,9 @@ async fn verzeichnis(
     ))
 }
 
+/// Device id, credential, inbox address, confirmation (BA-21).
+type Verzeichnisgeraet = (i64, Vec<u8>, Vec<u8>, Option<Vec<u8>>);
+
 #[derive(Deserialize)]
 struct Hochladen {
     #[serde(default)]
@@ -179,7 +182,7 @@ async fn abrufen(
     )?;
     let mut conn = z.db();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let geraete: Vec<(i64, Vec<u8>, Vec<u8>, Option<Vec<u8>>)> = tx
+    let geraete: Vec<Verzeichnisgeraet> = tx
         .prepare(
             "SELECT g.id, g.credential, p.token_hash, g.bestaetigung FROM geraete g
              JOIN konten k ON k.id = g.konto
