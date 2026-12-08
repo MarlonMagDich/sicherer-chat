@@ -16,7 +16,10 @@ struct SichererChatApp: App {
                 .bildschutz()
                 .environment(app)
                 .environment(geraet)
-                .onAppear { app.starten() }
+                .onAppear {
+                    delegate.verbinden(app)
+                    app.starten()
+                }
         }
         .onChange(of: szene) { _, neu in
             Task {
@@ -57,7 +60,7 @@ enum Start {
     }
 }
 
-/// Notification permission (APNs token registration follows in BA-23).
+/// Notification permission; the APNs token arrives in AppDelegate (BA-23/T05).
 enum Mitteilungen {
     static func anfragen() async -> Bool {
         if Start.uiTest { return false }

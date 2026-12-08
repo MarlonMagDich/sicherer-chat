@@ -26,6 +26,7 @@ pub mod nachrichten;
 pub mod netz;
 pub mod notfall;
 pub mod passphrase;
+pub mod push;
 pub mod relais;
 pub mod schluesselwechsel;
 pub mod selbstloeschen;

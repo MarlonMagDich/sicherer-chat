@@ -65,3 +65,10 @@ final class GeraetewarnungTests: XCTestCase {
                        "Auf gejailbreakten oder gerooteten Geräten kann die Verschlüsselung umgangen werden.")
     }
 }
+
+final class PushTests: XCTestCase {
+    func testTokenAlsHex() {
+        XCTAssertEqual(Push.hex(Data([0x00, 0xab, 0x10, 0xff])), "00ab10ff")
+        XCTAssertEqual(Push.hex(Data(repeating: 0xcd, count: 32)).count, 64)
+    }
+}

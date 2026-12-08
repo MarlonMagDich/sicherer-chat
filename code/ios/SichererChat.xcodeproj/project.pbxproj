@@ -20,6 +20,7 @@
 		5221D3FB8D737F0AF76E29FC /* Kontakte.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6548AFBE0CB7F69CE45DA35D /* Kontakte.swift */; };
 		58C429A81E21CFEBD78945DB /* ChatLogik in Frameworks */ = {isa = PBXBuildFile; productRef = 08E3D20CE83D7AF1AB32DB33 /* ChatLogik */; };
 		62E6AE7721D45E510FB9A2EB /* Klient in Frameworks */ = {isa = PBXBuildFile; productRef = 421A872054F6C0BF605327E0 /* Klient */; };
+		72B2D98D3DA4511244EBCC6B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EAB5BA4975A44DE0345A6171 /* PrivacyInfo.xcprivacy */; };
 		7A6278FFF879121FAB35C738 /* Gestaltung.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93C9FF9915AC537CF6570637 /* Gestaltung.swift */; };
 		7C136C0188683FDC0109754D /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823C443BE8A633D0FB97AE3A /* Chat.swift */; };
 		B42EF10078ED64A24C5E3CC6 /* QrScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B3179362E90B8692FCEDE9 /* QrScanner.swift */; };
@@ -69,6 +70,7 @@
 		CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entsperren.swift; sourceTree = "<group>"; };
 		DD8848FE51F95D95704D57B7 /* SichererChat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SichererChat.entitlements; sourceTree = "<group>"; };
 		E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geraeteschluessel.swift; sourceTree = "<group>"; };
+		EAB5BA4975A44DE0345A6171 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		FB11A84C36548834E652F834 /* Einfuehrung.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einfuehrung.swift; sourceTree = "<group>"; };
 		FD4AD801E976DF0D38417F3D /* SichererChatUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SichererChatUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -91,6 +93,7 @@
 			children = (
 				02233F56C685883E1451A4B1 /* Assets.xcassets */,
 				9766DEBC1BE2B4684101B15C /* Info.plist */,
+				EAB5BA4975A44DE0345A6171 /* PrivacyInfo.xcprivacy */,
 				DD8848FE51F95D95704D57B7 /* SichererChat.entitlements */,
 				4BD7995510526453052DBF80 /* SichererChatApp.swift */,
 				D5709EC59DE65B58EDABC42C /* Ansichten */,
@@ -263,6 +266,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				01127D8EDD4AC2B8F594150B /* Assets.xcassets in Resources */,
+				72B2D98D3DA4511244EBCC6B /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

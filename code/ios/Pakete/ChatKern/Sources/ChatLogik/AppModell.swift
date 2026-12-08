@@ -32,6 +32,8 @@ public final class AppModell {
     public private(set) var tor: TorStatus?
     /// Shown once after a remote wipe or account deletion on the welcome screen.
     public var hinweis: String?
+    /// APNs device token (hex) of this app installation, once iOS handed it over.
+    public private(set) var pushToken: String?
 
     public let konfiguration: Konfiguration
 
@@ -94,6 +96,26 @@ public final class AppModell {
         let e = try? await k.einstellungen()
         phase = (e?.einfuehrungOffen ?? false) ? .einfuehrung : .offen
         Task { try? await k.synchronisieren() }
+        await pushAnmelden()
+    }
+
+    /// iOS handed over the APNs device token (BA-23/T05). It is registered with the server
+    /// right away when unlocked, otherwise after the next unlock (needs the session).
+    public func pushTokenErhalten(_ token: Data) async {
+        pushToken = Push.hex(token)
+        await pushAnmelden()
+    }
+
+    /// Sends the token to the server (`PUT /api/push`). Failures are silent: the server may run
+    /// without APNs, the next unlock tries again.
+    public func pushAnmelden() async {
+        guard let k = klient, let t = pushToken, phase == .offen || phase == .einfuehrung else { return }
+        try? await k.pushSetzen(art: "apns", ziel: t)
+    }
+
+    /// A push woke the app (content-free; it only says „Neue Nachricht“): fetch if unlocked.
+    public func geweckt() async {
+        try? await klient?.geweckt()
     }
 
     public func einfuehrungFertig() async {
@@ -185,6 +207,14 @@ public enum Speicherort {
     }
 
     public static let backupText = "Chats und Schlüssel sind von iCloud- und Computer-Backups ausgenommen. Ein aus einem Backup wiederhergestelltes iPhone startet ohne Chats. Auf ein neues Gerät kommst du nur, indem du es unter „Einstellungen → Meine Geräte“ mit einem deiner Geräte koppelst."
+}
+
+/// APNs helpers (D-22: the push carries only the fixed text „Neue Nachricht“).
+public enum Push {
+    /// Device token as lowercase hex, the form the server expects.
+    public static func hex(_ token: Data) -> String {
+        token.map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 public enum Adressen {

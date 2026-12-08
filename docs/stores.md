@@ -39,3 +39,33 @@ screenshots come from the emulator in CI (`tests/app_rauchtest.mjs`). Privacy po
 - Promotion internal → production by the admin in Play Console after acceptance (or `supply --track_promote_to`).
 - Personal developer accounts created after 2023-11-13 need a closed test with ≥ 12 testers for 14 days before
   production access.
+
+# App Store (iOS, BA-23)
+
+Bundle id `de.marlonmagdich.chat`, name „Sicherer Chat“, primary language de-DE, category Soziale Netze
+(secondary: Dienstprogramme), free, iPhone only, iOS 17+. Privacy policy URL as above.
+
+## App Privacy (App Store Connect „App-Datenschutz“)
+Must match `code/ios/App/PrivacyInfo.xcprivacy`. Tracking: **No** (no ATT prompt, no tracking domains).
+
+| Data type | Collected? | Linked to user | Tracking | Purpose | Reason |
+|---|---|---|---|---|---|
+| Identifiers → User ID | Yes | Yes | No | App Functionality | username (pseudonym) |
+| Identifiers → Device ID | Yes | Yes | No | App Functionality | APNs device token, only with notifications on |
+| User Content → Other User Content | Yes | Yes | No | App Functionality | messages the user chooses to report („Melden“), sealed to the operator |
+| User Content → Emails or Text Messages, Photos or Videos, Audio, Other files | No | – | – | – | end-to-end encrypted; Apple excludes data the developer cannot read („data that is end-to-end encrypted … not collected“) |
+| Contact Info, Health, Financial, Location, Contacts, Browsing/Search History, Purchases | No | – | – | – | not processed |
+| Usage Data, Diagnostics (crash data, performance) | No | – | – | – | no analytics, no crash reporting; Apple's own opt-in crash reports are not ours |
+| Sensitive Info | No | – | – | – | – |
+
+Required-reason APIs declared in the manifest: UserDefaults `CA92.1` (device-only settings),
+SystemBootTime `35F9.1` (Rust runtime/Tor elapsed time), FileTimestamp `C617.1` (store inside the container).
+No third-party SDKs with own manifests (Rust code is linked statically as `klientFFI.xcframework`).
+
+## Push (APNs)
+- Entitlement `aps-environment: production`; the app registers its token with `PUT /api/push {art: "apns"}`
+  after unlock (and again when iOS hands over a new token).
+- The server needs the APNs auth key: access entry `apns-schluessel` (`.p8`, key id, team id) →
+  `CHAT_APNS_SCHLUESSEL` etc. (see `crates/server/src/lib.rs`). Without it, iOS devices get no pushes.
+- Payload is always `{"aps":{"alert":"Neue Nachricht","sound":"default"}}` (D-22) – no sender, chat or content,
+  so the lock screen never shows a chat name.

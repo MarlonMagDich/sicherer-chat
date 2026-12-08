@@ -29,6 +29,7 @@ targets:
     entitlements:
       path: App/SichererChat.entitlements
       properties:
+        aps-environment: production
         com.apple.developer.devicecheck.appattest-environment: production
         com.apple.developer.associated-domains:
           - webcredentials:chat.marlonmagdich.de
