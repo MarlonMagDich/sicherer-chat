@@ -405,6 +405,7 @@ impl Klient {
     ) -> Ergebnis<KontaktAnsicht> {
         let mut o = self.offen().await?;
         let k = beziehung::qr_scannen(&self.api, &self.relais, &mut o, &text, aus_foto).await?;
+        self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
         Ok((&k).into())
     }
@@ -422,6 +423,7 @@ impl Klient {
             beziehung::Aufbau::default(),
         )
         .await?;
+        self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
         Ok((&k).into())
     }
@@ -434,18 +436,25 @@ impl Klient {
     pub async fn kontaktcode_einloesen(&self, code: String) -> Ergebnis<KontaktAnsicht> {
         let mut o = self.offen().await?;
         let k = beziehung::code_einloesen(&self.api, &self.relais, &mut o, &code).await?;
+        self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
         Ok((&k).into())
     }
 
     /// Fetches device inbox and contact requests; returns new contacts.
     pub async fn eingang_abholen(&self) -> Ergebnis<Vec<KontaktAnsicht>> {
-        let mut o = self.offen().await?;
-        let vorher = beziehung::anfragen(&o)?.len();
-        let neu = beziehung::eingang_abholen(&self.api, &self.relais, &mut o).await?;
-        if !neu.is_empty() || beziehung::anfragen(&o)?.len() != vorher {
-            self.kontakte_geaendert();
+        if self.ist_attrappe() {
+            return Ok(Vec::new());
         }
+        let neu = crate::nachrichten::mit_lauf!(self, l, {
+            let vorher = beziehung::anfragen(l.e)?.len();
+            let neu = beziehung::eingang_abholen(&mut l).await?;
+            if !neu.is_empty() || beziehung::anfragen(l.e)?.len() != vorher {
+                l.kontakte_geaendert = true;
+            }
+            crate::kontogruppe::abgleichen(&mut l)?;
+            Ok::<_, crate::KlientFehler>(neu)
+        })?;
         Ok(ansichten(&neu))
     }
 
@@ -463,7 +472,9 @@ impl Klient {
     }
 
     pub async fn anfrage_annehmen(&self, gruppe: String) -> Ergebnis<KontaktAnsicht> {
-        let k = beziehung::annehmen(&mut *self.offen().await?, &gruppe)?;
+        let mut o = self.offen().await?;
+        let k = beziehung::annehmen(&mut o, &gruppe)?;
+        self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
         Ok((&k).into())
     }
@@ -476,10 +487,18 @@ impl Klient {
 
     /// Deletes a contact (group mailbox on the server, MLS state, contact).
     pub async fn kontakt_loeschen(&self, gruppe: String) -> Ergebnis<()> {
-        let mut o = self.offen().await?;
-        beziehung::kontakt_loeschen(&self.api, &self.relais, &mut o, &gruppe).await?;
-        self.kontakte_geaendert();
-        Ok(())
+        crate::nachrichten::mit_lauf!(self, l, {
+            beziehung::kontakt_loeschen(l.api, l.relais, l.e, &gruppe).await?;
+            crate::nachrichten::chat_entfernen(&mut l, &gruppe)?;
+            // The other own devices delete it too (sync item).
+            crate::kontogruppe::eintrag_setzen(
+                &mut l,
+                &format!("kontakt:{gruppe}"),
+                serde_json::Value::Null,
+            )?;
+            l.kontakte_geaendert = true;
+            Ok(())
+        })
     }
 
     /// Safety number with a contact (blocks and QR text).
@@ -515,9 +534,10 @@ impl Klient {
 
     /// „Nummern stimmen überein“ after comparing the digits.
     pub async fn als_verifiziert_markieren(&self, gruppe: String) -> Ergebnis<KontaktAnsicht> {
-        let o = self.offen().await?;
+        let mut o = self.offen().await?;
         let k = zu_gruppe(&o.tresor, &gruppe)?.ok_or_else(nicht_gefunden)?;
         let k = speichern(&o.tresor, verifizieren(k)?)?;
+        self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
         Ok((&k).into())
     }
@@ -538,12 +558,21 @@ impl Klient {
         let k = zu_gruppe(&o.tresor, &gruppe)?.ok_or_else(nicht_gefunden)?;
         let k = speichern(&o.tresor, bestaetigen(k))?;
         let k = crate::schluesselwechsel::pruefen(&mut o, k)?;
+        self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
         Ok((&k).into())
     }
 }
 
 impl Klient {
+    /// Queues changed sync items (contacts) and sends them to the own other devices.
+    pub(crate) async fn abgleich_mit(&self, e: &mut crate::sperre::Entsperrt) {
+        let v = self.versatz.load(std::sync::atomic::Ordering::Relaxed);
+        let mut l = crate::nachrichten::Lauf::neu(&self.api, &self.relais, e, v);
+        let _ = crate::kontogruppe::abgleichen(&mut l);
+        let _ = l.abschliessen().await;
+    }
+
     pub(crate) fn kontakte_geaendert(&self) {
         if let Some(b) = &self.beobachter {
             let b: Arc<dyn crate::Beobachter> = Arc::clone(b);

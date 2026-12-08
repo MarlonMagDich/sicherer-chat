@@ -22,6 +22,7 @@ use crate::api::{Api, aus_b64, b64, feld, feld_b64};
 use crate::fehler::{Ergebnis, KlientFehler};
 use crate::kontakte::{self, Gruppenpostfach, Kontakt, KontaktGeraet, Kontaktzustand, Weg};
 use crate::konto::{self, url_teil};
+use crate::nachrichten::Lauf;
 use crate::netz::Methode;
 use crate::relais::Relais;
 use crate::sperre::Entsperrt;
@@ -32,6 +33,7 @@ pub const QR_GUELTIG_MS: u64 = 15 * 60_000;
 pub const CODE_GUELTIG_MS: u64 = 24 * 3_600_000;
 const LOKAL: &str = "beziehungen";
 /// Envelopes for messaging (own-device and group Welcomes), processed from BA-19 on.
+/// BA-18 kept own-device/group Welcome envelopes here; migrated once after unlock (BA-19).
 pub const WARTEND: &str = "wartend";
 const QR_PRAEFIX: &str = "sicherer-chat:kontakt:1:";
 
@@ -233,13 +235,18 @@ pub async fn code_erstellen(api: &Api, e: &mut Entsperrt) -> Ergebnis<String> {
 
 // ---- initiator ----
 
-struct FremdesGeraet {
-    ausweis: Vec<u8>,
-    postfach: Vec<u8>,
-    paket: Vec<u8>,
+pub(crate) struct FremdesGeraet {
+    pub ausweis: Vec<u8>,
+    pub postfach: Vec<u8>,
+    pub paket: Vec<u8>,
 }
 
-async fn geraete_abrufen(api: &Api, e: &mut Entsperrt, name: &str) -> Ergebnis<Vec<FremdesGeraet>> {
+/// Key packages of every device of `name` (each call consumes one per device).
+pub(crate) async fn geraete_abrufen(
+    api: &Api,
+    e: &mut Entsperrt,
+    name: &str,
+) -> Ergebnis<Vec<FremdesGeraet>> {
     let v = api
         .mit(
             e,
@@ -528,19 +535,16 @@ pub async fn code_einloesen(
 // ---- recipient ----
 
 /// Fetches and processes device inbox and contact-request mailbox. Returns new contacts.
-pub async fn eingang_abholen(
-    api: &Api,
-    relais: &Relais,
-    e: &mut Entsperrt,
-) -> Ergebnis<Vec<Kontakt>> {
+pub async fn eingang_abholen(l: &mut Lauf<'_>) -> Ergebnis<Vec<Kontakt>> {
     let mut neu = Vec::new();
-    let token = b64(&konto::postfach_token(e)?);
+    let (api, relais) = (l.api, l.relais);
+    let token = b64(&konto::postfach_token(l.e)?);
     for ziel in [
         json!({ "ziel": "geraet", "token": token }),
         json!({ "ziel": "anfrage" }),
     ] {
         loop {
-            let a = relais.anfrage(api, e, "abholen", ziel.clone()).await?;
+            let a = relais.anfrage(api, l.e, "abholen", ziel.clone()).await?;
             let eintraege = a
                 .get("eintraege")
                 .and_then(Value::as_array)
@@ -552,7 +556,7 @@ pub async fn eingang_abholen(
                     .get("daten")
                     .and_then(Value::as_str)
                     .and_then(|d| aus_b64(d).ok())
-                    && let Ok(Some(k)) = umschlag_verarbeiten(api, e, &d).await
+                    && let Ok(Some(k)) = umschlag_verarbeiten(l, &d).await
                 {
                     neu.push(k);
                 }
@@ -561,7 +565,10 @@ pub async fn eingang_abholen(
             let Some(bis) = letzte else { break };
             let mut q = ziel.clone();
             q["bis"] = json!(bis);
-            relais.anfrage(api, e, "quittieren", q).await?;
+            relais.anfrage(api, l.e, "quittieren", q).await?;
+            if l.loeschbefehl {
+                return Ok(neu);
+            }
             if a.get("mehr").and_then(Value::as_bool) != Some(true) {
                 break;
             }
@@ -572,27 +579,40 @@ pub async fn eingang_abholen(
 
 /// One envelope: joins the group if it is addressed to this device. Envelopes for other devices
 /// of this account fail to open and are skipped silently.
-pub async fn umschlag_verarbeiten(
-    api: &Api,
-    e: &mut Entsperrt,
-    umschlag: &[u8],
-) -> Ergebnis<Option<Kontakt>> {
-    let Ok((art, nutzlast)) = e.kern.oeffnen(umschlag) else {
+pub async fn umschlag_verarbeiten(l: &mut Lauf<'_>, umschlag: &[u8]) -> Ergebnis<Option<Kontakt>> {
+    let api = l.api;
+    let Ok((art, nutzlast)) = l.e.kern.oeffnen(umschlag) else {
         return Ok(None);
     };
+    if art == kern::umschlag::Art::Loeschbefehl {
+        crate::fernloeschen::pruefen(l, &nutzlast)?;
+        return Ok(None);
+    }
     let Some(r) = rahmen_lesen(&nutzlast) else {
         return Ok(None);
     };
-    if matches!(r.weg, Rahmenweg::Eigen | Rahmenweg::Gruppe) {
-        if art == kern::umschlag::Art::Welcome {
-            let mut w: Vec<String> = e.tresor.lesen_json(WARTEND)?.unwrap_or_default();
-            if w.len() < 500 {
-                w.push(b64(umschlag));
-                e.tresor.schreiben_json(WARTEND, &w)?;
-            }
-        }
+    if art != kern::umschlag::Art::Welcome && matches!(r.weg, Rahmenweg::Eigen | Rahmenweg::Gruppe)
+    {
         return Ok(None);
     }
+    match r.weg {
+        // Own other devices: only chats announced in the Konto-Gruppe (eigeneswelcome.rs).
+        Rahmenweg::Eigen => {
+            crate::eigeneswelcome::eigenes_welcome(l, &r.geheimnis, &r.welcome)?;
+            return Ok(None);
+        }
+        Rahmenweg::Gruppe => {
+            let jetzt = l.jetzt();
+            if crate::gruppen::liste::welcome_annehmen(l.e, &r.welcome, &r.geheimnis, jetzt)?
+                .is_some()
+            {
+                l.kontakte_geaendert = true;
+            }
+            return Ok(None);
+        }
+        _ => {}
+    }
+    let e = &mut *l.e;
     let gruppe = e.kern.beitreten(&r.welcome)?;
     let id = b64(&gruppe);
     let ergebnis = annehmen_pruefen(api, e, &gruppe, &id, art, &r).await;

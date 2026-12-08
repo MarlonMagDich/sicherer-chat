@@ -1,0 +1,374 @@
+//! Receive side of messaging (port of `web/src/lib/empfangen.ts`, plus the group hook of
+//! `gruppen.ts` `abholenJetzt`). `abholen` from the reader cursor (per-group random `leser` id) →
+//! MLS decrypt → the sender leaf must be one of the contact's known devices (same account
+//! identity and leaf key) or one of this account's own devices; anything else is dropped →
+//! store → `quittieren`. The kern state is saved before an ack, so an acked item is never lost.
+
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
+use serde_json::{Value, json};
+
+use super::inhalt::{Chat, Chatregel, Einmal, Inhalt, Nachricht, Zustellung, regel_uebernehmen};
+use super::teilnahme::{self, Partner, Teilnahme};
+use super::{Lauf, chat_sichern};
+use crate::api::{aus_b64, b64};
+use crate::fehler::Ergebnis;
+use crate::gruppen::liste::{self, gruppenname_sauber, mitglieder_gruppieren};
+use crate::kontakte::Gruppenpostfach;
+use crate::{abgleich, einmal, konto, kontogruppe, schluesselwechsel};
+
+/// Sender of a group message: credential username and account identity (base64url).
+pub struct Absender {
+    pub name: String,
+    pub identitaet: String,
+}
+
+/// Fetches and processes everything new in a chat's group mailbox, then (groups) commits stored
+/// proposals of others or repeats the own leave.
+pub fn abholen_jetzt<'b>(l: &'b mut Lauf<'_>, c: &'b mut Chat) -> BoxFuture<'b, Ergebnis<()>> {
+    async move {
+        abholen_basis(l, c).await?;
+        crate::gruppen::nach_abholen(l, c).await
+    }
+    .boxed()
+}
+
+async fn abholen_basis(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
+    if c.beendet {
+        return Ok(());
+    }
+    token_auffrischen(l, &c.gruppe)?;
+    loop {
+        let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
+        let mut anfrage = t.ziel();
+        anfrage["leser"] = json!(c.leser);
+        let a = match l.relais.anfrage(l.api, l.e, "abholen", anfrage).await {
+            Ok(a) => a,
+            Err(f) if f.code() == Some("nicht_gefunden") => {
+                c.beendet = true;
+                chat_sichern(l, c)?;
+                return Ok(());
+            }
+            Err(f) => return Err(f),
+        };
+        let eintraege = a
+            .get("eintraege")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut geaendert = false;
+        let mut letzte = None;
+        for x in &eintraege {
+            let Some(seq) = x.get("seq").and_then(Value::as_u64) else {
+                continue;
+            };
+            letzte = Some(seq);
+            if c.eigene_seqs.contains(&seq) {
+                continue;
+            }
+            let daten = x.get("daten").and_then(Value::as_str).unwrap_or("");
+            let commit = x.get("commit").and_then(Value::as_bool) == Some(true);
+            if commit && c.offener_commit.as_ref().is_some_and(|o| o.daten == daten) {
+                // Our own commit whose answer was lost: it won.
+                commit_bestaetigt(l, c).await?;
+                geaendert = true;
+                continue;
+            }
+            let Ok(d) = aus_b64(daten) else { continue };
+            let epoche = x.get("epoche").and_then(Value::as_u64);
+            if verarbeiten(l, c, &d, commit, epoche)? {
+                geaendert = true;
+            }
+        }
+        if let Some(bis) = a.get("zugestellt_bis").and_then(Value::as_u64) {
+            for n in &mut c.nachrichten {
+                if n.zustand == Some(Zustellung::Gesendet) && n.seq.is_some_and(|s| s <= bis) {
+                    n.zustand = Some(Zustellung::Zugestellt);
+                    geaendert = true;
+                }
+            }
+        }
+        match letzte {
+            Some(bis) => {
+                // Kern state and chat first, then the ack: an acked item is never lost.
+                konto::speichern(l.e)?;
+                chat_sichern(l, c)?;
+                // Ack with the fetch token: its epoch window covers exactly the items just read.
+                let mut q = t.ziel();
+                q["leser"] = json!(c.leser);
+                q["bis"] = json!(bis);
+                l.relais.anfrage(l.api, l.e, "quittieren", q).await?;
+            }
+            None if geaendert => chat_sichern(l, c)?,
+            None => {}
+        }
+        if letzte.is_none() || a.get("mehr").and_then(Value::as_bool) != Some(true) {
+            return Ok(());
+        }
+    }
+}
+
+/// One group item; true if the chat changed. Undecryptable or foreign items are dropped –
+/// except a commit the server ordered for an epoch we have not passed yet: the server took its
+/// token, so the chat is marked as disturbed (PB-01).
+fn verarbeiten(
+    l: &mut Lauf<'_>,
+    c: &mut Chat,
+    daten: &[u8],
+    ist_commit: bool,
+    epoche: Option<u64>,
+) -> Ergebnis<bool> {
+    use kern::gruppe::Eingang;
+    use kern::nachricht::Empfangen;
+    let g = aus_b64(&c.gruppe)?;
+    let r = match l.e.kern.empfangen(&g, daten, ist_commit) {
+        Ok(r) => r,
+        Err(_) => {
+            // A commit of an epoch already passed is a re-delivery (lost ack), not an attack.
+            let vorbei = match epoche {
+                Some(ep) => l.e.kern.epoche(&g)? > ep,
+                None => false,
+            };
+            if !ist_commit || c.gestoert || vorbei {
+                return Ok(false);
+            }
+            c.gestoert = true;
+            return Ok(true);
+        }
+    };
+    let (daten, absender) = match r {
+        Empfangen::Gruppe(Eingang::Vorschlag) => {
+            // Group leave: committed by another member after the fetch.
+            c.vorschlaege = true;
+            return Ok(false);
+        }
+        Empfangen::Gruppe(Eingang::Commit { entfernt, .. }) => {
+            // A foreign commit discards an own pending one (kern) and stored proposals.
+            c.offener_commit = None;
+            c.vorschlaege = false;
+            nach_commit(l, c, entfernt)?;
+            return Ok(true);
+        }
+        Empfangen::Gruppe(Eingang::Anwendung { .. }) => return Ok(false),
+        Empfangen::Nachricht { daten, absender } => (daten, absender),
+    };
+    let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
+    let mitglieder = l.e.kern.mitglieder(&g)?;
+    let Some(m) = mitglieder.iter().find(|x| x.index == absender) else {
+        return Ok(false);
+    };
+    let eigen = m.identitaet == l.e.kern.identitaet()?;
+    match &t.partner {
+        Partner::Kontakt(k) if !eigen => {
+            let bekannt = k
+                .geraete
+                .iter()
+                .find(|x| x.id == b64(&m.geraet_id))
+                .is_some_and(|x| x.schluessel == b64(&m.geraet_schluessel));
+            if b64(&m.identitaet) != k.identitaet || !bekannt {
+                return Ok(false);
+            }
+        }
+        // Only own devices are leaves of the Konto-Gruppe.
+        Partner::Konto if !eigen => return Ok(false),
+        // Groups: every current member may send (the kern checked leaf and co-signature).
+        _ => {}
+    }
+    let Some(inhalt) = Inhalt::lesen(&daten) else {
+        return Ok(false);
+    };
+    let absender = (matches!(t.partner, Partner::Gruppe(_)) && !eigen).then(|| Absender {
+        name: m.benutzername.clone(),
+        identitaet: b64(&m.identitaet),
+    });
+    inhalt_anwenden(l, c, &t, inhalt, eigen, absender)
+}
+
+fn inhalt_anwenden(
+    l: &mut Lauf<'_>,
+    c: &mut Chat,
+    t: &Teilnahme,
+    i: Inhalt,
+    eigen: bool,
+    absender: Option<Absender>,
+) -> Ergebnis<bool> {
+    if t.ist_konto() {
+        if let Inhalt::Abgleich { eintraege, .. } = i
+            && eigen
+        {
+            kontogruppe::eintraege_anwenden(l, &eintraege, true)?;
+        }
+        return Ok(false);
+    }
+    let jetzt = l.jetzt();
+    let (id, zeit, text, datei, einmal, unbekannt) = match i {
+        Inhalt::Regel { id, zeit, regel } => {
+            return Ok(regel_uebernehmen(c, Chatregel { regel, zeit, id }, jetzt));
+        }
+        // Sync items count only inside the Konto-Gruppe.
+        Inhalt::Abgleich { .. } => return Ok(false),
+        Inhalt::Geoeffnet { nachricht, .. } => {
+            let wer = match (&t.partner, &absender) {
+                (_, Some(a)) => a.name.clone(),
+                (Partner::Kontakt(k), None) => k.name.clone(),
+                _ => String::new(),
+            };
+            return einmal::quittung_anwenden(l, c, &nachricht, eigen, &wer);
+        }
+        Inhalt::Text {
+            id,
+            zeit,
+            text,
+            einmal,
+        } => (id, zeit, text, None, einmal, false),
+        Inhalt::Datei {
+            id,
+            zeit,
+            text,
+            datei,
+            einmal,
+        } => (id, zeit, text, Some(datei), einmal, false),
+        Inhalt::Unbekannt { id, zeit } => (id, zeit, String::new(), None, false, true),
+    };
+    if c.nachrichten.iter().any(|n| n.id == id) {
+        return Ok(false);
+    }
+    let mut n = Nachricht {
+        id,
+        eigen,
+        text,
+        zeit,
+        empfangen: jetzt,
+        angesehen: eigen.then_some(jetzt),
+        zustand: eigen.then_some(Zustellung::Gesendet),
+        seq: None,
+        absender: absender.as_ref().map(|a| a.name.clone()),
+        absender_identitaet: absender.map(|a| a.identitaet),
+        datei,
+        quittiert: false,
+        einmal: einmal.then(Einmal::default),
+        unbekannt,
+    };
+    if einmal {
+        // The sender side (own other devices too) keeps only the placeholder; a message already
+        // opened on another own device (sync item first) arrives as opened.
+        let schon = abgleich::stand_lesen(&l.e.tresor)?
+            .eintraege
+            .get(&einmal::schluessel(&c.gruppe, &n.id))
+            .is_some_and(|x| !x.w.is_null());
+        if eigen || schon {
+            einmal::inhalt_entfernen(&mut n);
+            if schon && let Some(e) = n.einmal.as_mut() {
+                e.geoeffnet = true;
+            }
+        }
+    }
+    c.nachrichten.push(n);
+    c.nachrichten.sort_by_key(|n| n.zeit);
+    c.aktivitaet = c.aktivitaet.max(jetzt);
+    Ok(true)
+}
+
+/// Merge after the server's ack; the mailbox token moves to the new epoch.
+pub async fn commit_bestaetigt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
+    let g = aus_b64(&c.gruppe)?;
+    let offen = c.offener_commit.take();
+    if let Err(f) = l.e.kern.bestaetigt(&g) {
+        // The kern has no pending commit (its state and the chat record diverged, PA-02):
+        // resync. Already past the commit's epoch → it was merged; else the group moved on.
+        let Some(o) = offen else { return Err(f.into()) };
+        if l.e.kern.epoche(&g)? <= o.epoche {
+            c.gestoert = true;
+        } else {
+            nach_commit(l, c, false)?;
+        }
+        konto::speichern(l.e)?;
+        return chat_sichern(l, c);
+    }
+    c.update = super::epochen::update_erfolgt(l.jetzt());
+    if let Some(o) = offen {
+        c.welcome_ausgang.extend(o.umschlaege);
+    }
+    nach_commit(l, c, false)?;
+    konto::speichern(l.e)?;
+    chat_sichern(l, c)?;
+    let _ = welcomes_senden(l, c).await;
+    Ok(())
+}
+
+/// Delivers Welcome envelopes of acked commits to the device inboxes (retried on failure).
+pub async fn welcomes_senden(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
+    while let Some(u) = c.welcome_ausgang.first().cloned() {
+        l.relais
+            .anfrage(
+                l.api,
+                l.e,
+                "einwerfen",
+                json!({ "ziel": "geraet", "postfach": u.postfach, "daten": u.daten }),
+            )
+            .await?;
+        c.welcome_ausgang.remove(0);
+        chat_sichern(l, c)?;
+    }
+    Ok(())
+}
+
+/// Self-heal: the kern is ahead of the stored token (a merge whose bookkeeping was lost). A
+/// replaced token reaches no newer epochs, so the current one is derived again.
+fn token_auffrischen(l: &mut Lauf<'_>, gruppe: &str) -> Ergebnis<()> {
+    let t = teilnahme::teilnahme(l.e, gruppe)?;
+    let g = aus_b64(gruppe)?;
+    if l.e.kern.epoche(&g)? <= t.postfach.epoche {
+        return Ok(());
+    }
+    let p = l.e.kern.postfach(&g)?;
+    teilnahme::postfach_setzen(
+        l.e,
+        gruppe,
+        Gruppenpostfach {
+            id: t.postfach.id,
+            token: b64(p.token.as_ref()),
+            epoche: p.epoche,
+        },
+    )
+}
+
+/// After a merged commit: new epoch token, key-change check / group refresh, removal.
+pub fn nach_commit(l: &mut Lauf<'_>, c: &mut Chat, entfernt: bool) -> Ergebnis<()> {
+    if entfernt {
+        c.beendet = true;
+        return Ok(());
+    }
+    let g = aus_b64(&c.gruppe)?;
+    let p = l.e.kern.postfach(&g)?;
+    let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
+    let postfach = Gruppenpostfach {
+        id: t.postfach.id.clone(),
+        token: b64(p.token.as_ref()),
+        epoche: p.epoche,
+    };
+    match t.partner {
+        Partner::Gruppe(mut e) => {
+            let selbst = l.e.kern.identitaet()?;
+            let mitglieder = mitglieder_gruppieren(&l.e.kern.mitglieder(&g)?, &selbst);
+            if let Some(n) = gruppenname_sauber(l.e.kern.gruppenname(&g)?.as_deref()) {
+                e.name = n;
+            }
+            e.admin = mitglieder.iter().any(|m| m.eigen && m.admin);
+            e.mitglieder = mitglieder;
+            e.postfach = postfach;
+            liste::speichern(&l.e.tresor, e)?;
+            l.kontakte_geaendert = true;
+        }
+        Partner::Kontakt(mut k) => {
+            k.postfach = postfach;
+            let vorher = k.zustand;
+            let k = crate::kontakte::speichern(&l.e.tresor, k)?;
+            if schluesselwechsel::pruefen(l.e, k)?.zustand != vorher {
+                l.kontakte_geaendert = true;
+            }
+        }
+        Partner::Konto => teilnahme::postfach_setzen(l.e, &c.gruppe, postfach)?,
+    }
+    Ok(())
+}

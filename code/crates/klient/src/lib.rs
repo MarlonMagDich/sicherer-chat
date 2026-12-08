@@ -4,17 +4,29 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod abgleich;
 pub mod api;
 pub mod beziehung;
+pub mod dateien;
+pub mod eigeneswelcome;
+pub mod einmal;
 pub mod entsperren;
 pub mod fehler;
+pub mod fehlversuche;
+pub mod fernloeschen;
+pub mod geraeteabgleich;
+pub mod gruppen;
 pub mod kontakte;
 pub mod konto;
+pub mod kontogruppe;
 pub mod kopplung;
+pub mod nachrichten;
 pub mod netz;
+pub mod notfall;
 pub mod passphrase;
 pub mod relais;
 pub mod schluesselwechsel;
+pub mod selbstloeschen;
 pub mod sitzung;
 pub mod sperre;
 pub mod tresor;
@@ -23,6 +35,7 @@ pub mod woerter;
 pub use fehler::{Ergebnis, KlientFehler};
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use zeroize::Zeroizing;
@@ -52,8 +65,10 @@ pub async fn bereit() -> bool {
 pub trait Beobachter: Send + Sync {
     /// The core locked itself (auto-lock); show the lock screen.
     fn gesperrt(&self);
-    /// Contacts or contact requests changed.
+    /// Contacts, contact requests or groups changed.
     fn kontakte_geaendert(&self);
+    /// A chat changed (new message, delivery state, rule, ended); `gruppe` = chat id.
+    fn chat_geaendert(&self, gruppe: String);
 }
 
 /// The client core: the only object the apps hold. All methods are safe to call from any
@@ -70,6 +85,12 @@ pub struct Klient {
     pub(crate) beobachter: Option<Arc<dyn Beobachter>>,
     argon2: (u32, u32),
     pub(crate) kopplung: StdMutex<Option<kopplung::NeueKopplung>>,
+    /// Test clock offset (ms), see `nachrichten::Lauf`.
+    pub(crate) versatz: AtomicI64,
+    /// Background loop while unlocked (relay pushes, sends, self-destruct sweep).
+    pub(crate) hintergrund: StdMutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Decoy view after the emergency passphrase (`notfall.rs`).
+    pub(crate) attrappe: AtomicBool,
 }
 
 pub(crate) fn verbinden<T: Send + 'static>(
@@ -100,6 +121,9 @@ impl Klient {
             beobachter,
             argon2,
             kopplung: StdMutex::new(None),
+            versatz: AtomicI64::new(0),
+            hintergrund: StdMutex::new(None),
+            attrappe: AtomicBool::new(false),
         })
     }
 
@@ -138,6 +162,8 @@ impl Klient {
             .expect("sperre")
             .setzen(e.daten.einstellungen.sperrzeit);
         *self.zustand.lock().await = Some(e);
+        let _ = self.vorbereiten().await;
+        self.hintergrund_starten();
         let k = Arc::clone(self);
         tokio::spawn(async move {
             if let Ok(mut e) = k.offen().await {
@@ -267,6 +293,7 @@ impl Klient {
 
     /// Locks: relay closed, keys wiped, database closed.
     pub async fn sperren(&self) {
+        self.hintergrund_beenden();
         self.relais.trennen().await;
         *self.kopplung.lock().expect("kopplung") = None;
         sperre::sperren(&mut *self.zustand.lock().await);

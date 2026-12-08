@@ -29,6 +29,8 @@ pub enum Art {
     Kopplung = 3,
     /// User report (BA-14), sealed to the operator's report key ([`meldung_verschliessen`]).
     Meldung = 4,
+    /// Account-signed remote wipe command for one device (BA-19, AE-09; `loeschbefehl.rs`).
+    Loeschbefehl = 5,
 }
 
 impl TryFrom<u8> for Art {
@@ -39,6 +41,7 @@ impl TryFrom<u8> for Art {
             2 => Ok(Art::Kontaktanfrage),
             3 => Ok(Art::Kopplung),
             4 => Ok(Art::Meldung),
+            5 => Ok(Art::Loeschbefehl),
             _ => Err(Fehler::Format("envelope content type")),
         }
     }

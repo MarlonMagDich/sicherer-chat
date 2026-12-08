@@ -177,19 +177,17 @@ impl Api {
         e: &mut Entsperrt,
         methode: Methode,
         pfad: &str,
-        body: Vec<u8>,
+        body: Option<Vec<u8>>,
     ) -> Ergebnis<Vec<u8>> {
         if e.server.token().is_none() {
             crate::sitzung::anmelden(self, e).await?;
         }
         let mut a = self
-            .binaer(methode, pfad, e.server.token(), Some(body.clone()))
+            .binaer(methode, pfad, e.server.token(), body.clone())
             .await?;
         if a.status == 401 {
             crate::sitzung::anmelden(self, e).await?;
-            a = self
-                .binaer(methode, pfad, e.server.token(), Some(body))
-                .await?;
+            a = self.binaer(methode, pfad, e.server.token(), body).await?;
         }
         if !(200..300).contains(&a.status) {
             return Err(fehler_aus(&a));

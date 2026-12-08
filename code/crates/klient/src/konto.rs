@@ -46,6 +46,9 @@ pub struct Einstellungen {
     /// Tutorial after registration still to show.
     #[serde(default)]
     pub einfuehrung_offen: bool,
+    /// Self-destruct default (synced to the own devices, BA-19).
+    #[serde(default)]
+    pub selbstloeschen: crate::selbstloeschen::Regel,
 }
 
 use std::path::Path;
