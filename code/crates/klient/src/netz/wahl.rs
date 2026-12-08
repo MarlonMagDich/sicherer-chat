@@ -44,6 +44,9 @@ pub struct Wahl {
     tor: Option<Arc<Tor>>,
     datei: PathBuf,
     wahl: Mutex<Netzwahl>,
+    /// Server default as read at start; a new flag only applies at the next start, so the
+    /// server can never switch a running session off Tor (D-26, no silent fallback).
+    server_standard_lauf: Option<bool>,
     /// „Ohne Tor verbinden“ confirmed after a Tor failure; this run only.
     einmal_direkt: AtomicBool,
 }
@@ -55,10 +58,12 @@ impl Wahl {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        let wahl: Netzwahl = wahl;
         Self {
             direkt,
             tor,
             datei,
+            server_standard_lauf: wahl.server_standard,
             wahl: Mutex::new(wahl),
             einmal_direkt: AtomicBool::new(false),
         }
@@ -70,7 +75,12 @@ impl Wahl {
 
     /// The Tor transport if requests currently go through Tor.
     pub fn tor_aktiv(&self) -> Option<&Arc<Tor>> {
-        let an = self.netzwahl().tor_an() && !self.einmal_direkt.load(Ordering::SeqCst);
+        let w = self.netzwahl();
+        let lauf = Netzwahl {
+            tor: w.tor,
+            server_standard: self.server_standard_lauf,
+        };
+        let an = lauf.tor_an() && !self.einmal_direkt.load(Ordering::SeqCst);
         self.tor.as_ref().filter(|_| an)
     }
 
@@ -78,21 +88,34 @@ impl Wahl {
         self.tor.as_ref()
     }
 
-    fn speichern(&self, w: Netzwahl) -> Ergebnis<()> {
+    /// Read-modify-write of `netz.json` under the mutex (no lost updates between the
+    /// user's choice and the server flag).
+    fn aendern(&self, f: impl FnOnce(&mut Netzwahl) -> bool) -> Ergebnis<()> {
+        let mut g = self.wahl.lock().expect("netzwahl");
+        let mut w = *g;
+        if !f(&mut w) {
+            return Ok(());
+        }
+        self.schreiben(&w)?;
+        *g = w;
+        Ok(())
+    }
+
+    fn schreiben(&self, w: &Netzwahl) -> Ergebnis<()> {
         let json = serde_json::to_vec(&w).map_err(|_| KlientFehler::intern("netz.json"))?;
         let neu = self.datei.with_extension("json.neu");
         std::fs::write(&neu, json).map_err(|_| KlientFehler::intern("netz.json"))?;
         std::fs::rename(&neu, &self.datei).map_err(|_| KlientFehler::intern("netz.json"))?;
-        *self.wahl.lock().expect("netzwahl") = w;
         Ok(())
     }
 
     /// The user's setting „Über Tor verbinden“. Switching it on also ends a confirmed
     /// direct connection of this run.
     pub fn tor_einstellen(&self, an: bool) -> Ergebnis<()> {
-        let mut w = self.netzwahl();
-        w.tor = Some(an);
-        self.speichern(w)?;
+        self.aendern(|w| {
+            w.tor = Some(an);
+            true
+        })?;
         if an {
             self.einmal_direkt.store(false, Ordering::SeqCst);
         }
@@ -104,14 +127,14 @@ impl Wahl {
         self.einmal_direkt.store(true, Ordering::SeqCst);
     }
 
-    /// Server default from `GET /api/app` (only applies while the user never chose).
+    /// Server default from `GET /api/app`: stored, applied only at the next start and only
+    /// while the user never chose.
     pub fn server_standard_setzen(&self, an: bool) -> Ergebnis<()> {
-        let mut w = self.netzwahl();
-        if w.server_standard != Some(an) {
+        self.aendern(|w| {
+            let neu = w.server_standard != Some(an);
             w.server_standard = Some(an);
-            self.speichern(w)?;
-        }
-        Ok(())
+            neu
+        })
     }
 }
 
@@ -175,5 +198,17 @@ mod tests {
         // the server default does not override the user's choice
         w.server_standard_setzen(true).unwrap();
         assert!(w.tor_aktiv().is_none());
+    }
+
+    #[test]
+    fn server_flag_schaltet_laufende_sitzung_nicht_ab() {
+        let d = tempfile::tempdir().unwrap();
+        let w = wahl(d.path());
+        assert!(w.tor_aktiv().is_some());
+        w.server_standard_setzen(false).unwrap();
+        // this run stays on Tor; the flag is stored for the next start
+        assert!(w.tor_aktiv().is_some());
+        assert_eq!(w.netzwahl().server_standard, Some(false));
+        assert!(wahl(d.path()).tor_aktiv().is_none());
     }
 }
