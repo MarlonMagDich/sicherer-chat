@@ -111,6 +111,13 @@ pub struct Konfig {
     pub ws_anmeldefrist: std::time::Duration,
     /// WebSocket ping interval; silent for 2.5 intervals → closed (PB-07, default 30 s).
     pub ws_ping: std::time::Duration,
+    /// `CHAT_ATTESTIERUNG` (`pflicht`/`aus`): new devices need App Attest / Play Integrity
+    /// (BA-21, D-27). The server binary defaults to `pflicht`; `Konfig::default()` (tests,
+    /// library use) to off. `aus` is the rollback switch.
+    pub attestierung: bool,
+    /// Attestation verifier ([`attest::Echt`] from `CHAT_APPLE_*`, `CHAT_PLAY_INTEGRITY_*`,
+    /// `CHAT_ANDROID_*`; tests inject a fake).
+    pub pruefer: Arc<dyn attest::Pruefer>,
 }
 
 impl Default for Konfig {
@@ -133,6 +140,8 @@ impl Default for Konfig {
             quote_dateien: 1024 * 1024 * 1024,
             ws_anmeldefrist: std::time::Duration::from_secs(10),
             ws_ping: std::time::Duration::from_secs(30),
+            attestierung: false,
+            pruefer: attest::standard(),
         }
     }
 }
@@ -184,18 +193,48 @@ impl Konfig {
             k.vapid = Some(Arc::new(push::Vapid::lesen(&v, kontakt)?));
         }
         if let Some(v) = var("CHAT_FCM_DIENSTKONTO") {
-            // The JSON key file, or its base64 form (single-line `.env`).
-            let json = if v.trim_start().starts_with('{') {
-                v
-            } else {
-                use base64::Engine;
-                let b = base64::engine::general_purpose::STANDARD
-                    .decode(v.trim())
-                    .map_err(|_| "CHAT_FCM_DIENSTKONTO: neither JSON nor base64")?;
-                String::from_utf8(b).map_err(|_| "CHAT_FCM_DIENSTKONTO: not UTF-8")?
-            };
+            let json = json_oder_base64(v, "CHAT_FCM_DIENSTKONTO")?;
             k.fcm = Some(Arc::new(fcm::Dienstkonto::lesen(&json, false)?));
         }
+        k.attestierung = match var("CHAT_ATTESTIERUNG").as_deref() {
+            None | Some("pflicht") => true,
+            Some("aus") => false,
+            _ => return Err("CHAT_ATTESTIERUNG must be 'pflicht' or 'aus'".into()),
+        };
+        let liste = |n: &str| -> Vec<String> {
+            var(n)
+                .map(|v| {
+                    v.split(',')
+                        .map(|t| t.trim().to_owned())
+                        .filter(|t| !t.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let mut echt = attest::Echt {
+            apple_apps: liste("CHAT_APPLE_APPS"),
+            apple_entwicklung: var("CHAT_APPLE_ENTWICKLUNG").as_deref() == Some("an"),
+            google: None,
+        };
+        // Play Integrity: own service account, else the FCM one (same Google project).
+        let konto = match var("CHAT_PLAY_INTEGRITY_DIENSTKONTO") {
+            Some(v) => Some(Arc::new(fcm::Dienstkonto::lesen(
+                &json_oder_base64(v, "CHAT_PLAY_INTEGRITY_DIENSTKONTO")?,
+                false,
+            )?)),
+            None => k.fcm.clone(),
+        };
+        if let (Some(konto), Some(paket)) = (konto, var("CHAT_ANDROID_PAKET")) {
+            echt.google = Some(attest::google::PlayIntegrity::neu(
+                konto,
+                attest::google::Regeln {
+                    paket,
+                    zertifikate: liste("CHAT_ANDROID_ZERTIFIKATE"),
+                },
+                None,
+            ));
+        }
+        k.pruefer = Arc::new(echt);
         Ok(k)
     }
 
@@ -206,6 +245,18 @@ impl Konfig {
     pub fn dateien(&self) -> PathBuf {
         self.daten.join("dateien")
     }
+}
+
+/// A JSON key file, or its base64 form (single-line `.env`).
+fn json_oder_base64(v: String, name: &str) -> Result<String, String> {
+    if v.trim_start().starts_with('{') {
+        return Ok(v);
+    }
+    use base64::Engine;
+    let b = base64::engine::general_purpose::STANDARD
+        .decode(v.trim())
+        .map_err(|_| format!("{name}: neither JSON nor base64"))?;
+    String::from_utf8(b).map_err(|_| format!("{name}: not UTF-8"))
 }
 
 /// Stored device linking package.

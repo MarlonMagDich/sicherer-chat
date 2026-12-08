@@ -31,7 +31,7 @@ use crate::konto::{
     sitzung_anlegen,
 };
 use crate::{
-    Eingabe, Fehler, Pfad, Zustand, aus_b64, aus_b64_fest, b64, hash, postfaecher, zufall,
+    Eingabe, Fehler, Pfad, Zustand, attest, aus_b64, aus_b64_fest, b64, hash, postfaecher, zufall,
 };
 
 /// Maximum devices per account.
@@ -95,6 +95,9 @@ struct Hinzufuegen {
     ticket: String,
     herausforderung: String,
     geraet: NeuesGeraet,
+    /// App Attest / Play Integrity over SHA-256 of the signed message (BA-21, D-27).
+    #[serde(default)]
+    attestierung: Option<attest::Nachweis>,
 }
 
 async fn hinzufuegen(
@@ -132,17 +135,19 @@ async fn hinzufuegen(
     let Some(konto) = konto else {
         return Err(abgelehnt());
     };
+    let nachricht = geraet_nachricht(&herausforderung, &postfach, &credential, &ticket);
     if !frisch
         || !signaturen_pruefen(
             &ed25519,
             &mldsa_schluessel,
-            &geraet_nachricht(&herausforderung, &postfach, &credential, &ticket),
+            &nachricht,
             &aus_b64(&a.geraet.signatur_ed25519)?,
             &aus_b64(&a.geraet.signatur_mldsa)?,
         )
     {
         return Err(abgelehnt());
     }
+    let stufe = attest::geraet_pruefen(&z, a.attestierung.as_ref(), &nachricht).await?;
     let heute = z.heute();
     let token = zufall::<32>();
     let name: String = {
@@ -173,8 +178,16 @@ async fn hinzufuegen(
             return Err(Fehler::Ungueltig("geraet_vorhanden"));
         }
         tx.execute(
-            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![konto, ed25519, mldsa_schluessel, credential, heute],
+            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag, stufe)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                konto,
+                ed25519,
+                mldsa_schluessel,
+                credential,
+                heute,
+                stufe.map(attest::Stufe::text)
+            ],
         )?;
         let geraet = tx.last_insert_rowid();
         tx.execute(

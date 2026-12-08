@@ -233,14 +233,15 @@ impl Api {
         einladung: &str,
         h: &[u8; 32],
         g: &NeuesGeraet,
+        attest: Option<Value>,
     ) -> Ergebnis<String> {
         let e = if einladung.is_empty() {
             Value::Null
         } else {
             json!(einladung)
         };
-        let body =
-            json!({ "name": name, "einladung": e, "herausforderung": b64(h), "geraet": g.json() });
+        let body = json!({ "name": name, "einladung": e, "herausforderung": b64(h),
+            "geraet": g.json(), "attestierung": attest });
         let v = self
             .roh(Methode::Post, "/api/konto", None, Some(&body))
             .await?;
@@ -272,8 +273,10 @@ impl Api {
         ticket: &[u8],
         h: &[u8; 32],
         g: &NeuesGeraet,
+        attest: Option<Value>,
     ) -> Ergebnis<(String, String)> {
-        let body = json!({ "ticket": b64(ticket), "herausforderung": b64(h), "geraet": g.json() });
+        let body = json!({ "ticket": b64(ticket), "herausforderung": b64(h), "geraet": g.json(),
+            "attestierung": attest });
         let v = self
             .roh(Methode::Post, "/api/geraete", None, Some(&body))
             .await?;

@@ -160,6 +160,9 @@ pub fn servertext(code: &str) -> &'static str {
             "Das Gerät konnte nicht hinzugefügt werden. Bitte starte die Kopplung neu."
         }
         "geraete_max" => "Dein Konto hat schon die höchste Zahl an Geräten.",
+        "attestierung_fehlt" | "attestierung_ungueltig" => {
+            "Dieses Gerät konnte nicht als echte App bestätigt werden. Bitte nutze die App aus dem App Store oder Google Play."
+        }
         "kanal_belegt" => {
             "Dieser Kopplungscode wurde schon benutzt. Bitte zeige auf dem neuen Gerät einen neuen Code an."
         }

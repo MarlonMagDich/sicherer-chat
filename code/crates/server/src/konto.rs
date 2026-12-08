@@ -3,7 +3,10 @@
 //! - `POST /api/herausforderung` → fresh 32-byte challenge (memory only, 5 minutes).
 //! - `POST /api/konto` registers an account with its first device. Needs a one-time invite
 //!   unless the registration switch is `offen` (D-01, R-01). The device proves possession of
-//!   both identity keys by signing the challenge with Ed25519 *and* ML-DSA-65 (hybrid).
+//!   both identity keys by signing the challenge with Ed25519 *and* ML-DSA-65 (hybrid), and –
+//!   while `CHAT_ATTESTIERUNG=pflicht` – that it is the genuine app with an App Attest / Play
+//!   Integrity attestation over SHA-256 of the signed message (`attestierung`, [`attest`],
+//!   D-27); only the level is stored with the device.
 //! - `POST /api/anmeldung` device login: challenge signed with both device keys → session.
 //! - `POST /api/abmeldung` ends the session.
 //! - `POST /api/name` username availability for the registration form; in invite mode only
@@ -30,8 +33,8 @@ pub use crate::herausforderung::{MLDSA_KONTEXT, signaturen_pruefen};
 pub(crate) use crate::sitzung::sitzung_anlegen;
 pub use crate::sitzung::{SITZUNG_TAGE, Sitzung};
 use crate::{
-    Eingabe, Fehler, Registrierung, Zustand, aus_b64, aus_b64_fest, b64, db, einladungen, hash,
-    postfaecher, zufall,
+    Eingabe, Fehler, Registrierung, Zustand, attest, aus_b64, aus_b64_fest, b64, db, einladungen,
+    hash, postfaecher, zufall,
 };
 
 /// Maximum size of the opaque MLS credential.
@@ -102,6 +105,9 @@ struct Registrierungsanfrage {
     einladung: Option<String>,
     herausforderung: String,
     geraet: NeuesGeraet,
+    /// App Attest / Play Integrity over SHA-256 of the signed message (BA-21, D-27).
+    #[serde(default)]
+    attestierung: Option<attest::Nachweis>,
 }
 
 async fn registrieren(
@@ -140,6 +146,8 @@ async fn registrieren(
     {
         return Err(Fehler::Abgelehnt("signatur_ungueltig"));
     }
+    // Before the invite is consumed: an unattested client learns nothing and uses up nothing.
+    let stufe = attest::geraet_pruefen(&z, a.attestierung.as_ref(), &nachricht).await?;
     let modus = registrierung(&z)?;
     let heute = z.heute();
     let token = zufall::<32>();
@@ -173,8 +181,16 @@ async fn registrieren(
             [konto],
         )?;
         tx.execute(
-            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![konto, ed25519, mldsa_schluessel, credential, heute],
+            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag, stufe)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                konto,
+                ed25519,
+                mldsa_schluessel,
+                credential,
+                heute,
+                stufe.map(attest::Stufe::text)
+            ],
         )?;
         let geraet = tx.last_insert_rowid();
         tx.execute(

@@ -220,6 +220,11 @@ CREATE TABLE meldungen (
     tag INTEGER NOT NULL
 ) STRICT;
 "#,
+    // BA-21 T03: attestation level of a device (`app`/`warnung`; NULL = added while
+    // attestation was off). Nothing else of the attestation is kept.
+    r#"
+ALTER TABLE geraete ADD COLUMN stufe TEXT;
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.

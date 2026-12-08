@@ -13,17 +13,19 @@
 //! 4. Existing device: waits until the new device is listed, then adds it to every chat
 //!    (`geraeteabgleich.rs`, retried until its key packages are online).
 //!
-//! Attestation (D-27, BA-21): [`attestierung`] is the hook for App Attest / Play Integrity over
-//! the server challenge; empty until then.
+//! Attestation (D-27, BA-21): the app's [`Attestierung`] attests over SHA-256 of the signed
+//! registration/pairing message (contains the server challenge); sent as `attestierung`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::api::{aus_b64, b64, feld, feld_b64};
+use crate::entsperren::PlattformFehler;
 use crate::fehler::{Ergebnis, KlientFehler};
 use crate::konto::{self, Einstellungen, Geraetedaten, Kontodaten};
 use crate::netz::Methode;
@@ -76,9 +78,48 @@ pub struct GeraetAnsicht {
     pub name: String,
 }
 
-/// Hook for the attestation object over the server challenge (BA-21). `None` = not sent.
-pub fn attestierung(_herausforderung: &[u8; 32]) -> Option<Vec<u8>> {
-    None
+/// Platform attestation (D-27), implemented by the app (BA-22/BA-24). Called from a background
+/// thread; may block while the platform API answers.
+#[uniffi::export(with_foreign)]
+pub trait Attestierung: Send + Sync {
+    /// Attests this app installation over `client_daten_hash` (SHA-256 of the message the server
+    /// checks, 32 bytes). iOS: `DCAppAttestService.generateKey` + `attestKey(_:clientDataHash:)`
+    /// → `art` „apple“, `daten` = base64 of the attestation object. Android: Play Integrity
+    /// standard request with `requestHash` = base64url (no padding) of the hash → `art`
+    /// „google“, `daten` = the token. `warnung`: the app's own jailbreak/root checks found
+    /// something.
+    fn attestieren(&self, client_daten_hash: Vec<u8>) -> Result<AttestNachweis, PlattformFehler>;
+}
+
+/// Answer of [`Attestierung::attestieren`].
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AttestNachweis {
+    pub art: String,
+    pub daten: String,
+    pub warnung: bool,
+}
+
+/// The `attestierung` field for registration/pairing over `nachricht`; `None` without a
+/// platform attestation (the server then refuses while enforcement is on).
+pub(crate) async fn attestierung(
+    a: Option<Arc<dyn Attestierung>>,
+    nachricht: &[u8],
+) -> Ergebnis<Option<Value>> {
+    let Some(a) = a else {
+        return Ok(None);
+    };
+    let h = Sha256::digest(nachricht).to_vec();
+    let n = verbinden(
+        tokio::task::spawn_blocking(move || {
+            a.attestieren(h).map_err(|_| {
+                KlientFehler::eingabe("Dieses Gerät konnte nicht als echte App bestätigt werden.")
+            })
+        })
+        .await,
+    )?;
+    Ok(Some(
+        json!({ "art": n.art, "daten": n.daten, "warnung": n.warnung }),
+    ))
 }
 
 /// Channel and code of a pairing QR; `None` if it is none of this app.
@@ -199,11 +240,12 @@ impl Klient {
         }
         let g = Geraetedaten::neu(&kern)?;
         let h = self.api.herausforderung().await?;
-        let _attest = attestierung(&h);
+        let nachricht = kern.geraet_nachricht(&h, &g.postfach, &g.credential, &ticket)?;
+        let attest = attestierung(self.attestierer(), &nachricht).await?;
         let signatur = kern.geraet_signieren(&h, &g.postfach, &g.credential, &ticket)?;
         let (sitzung, name) = self
             .api
-            .geraet_hinzufuegen(&ticket, &h, &g.geraet(&kern, signatur))
+            .geraet_hinzufuegen(&ticket, &h, &g.geraet(&kern, signatur), attest)
             .await?;
         if name != kern.benutzername() {
             return Err(fehlgeschlagen());

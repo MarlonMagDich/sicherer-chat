@@ -70,7 +70,7 @@ async fn ueber_tor_zum_onion_dienst() {
         postfach,
         signatur,
     };
-    api.registrieren("tora", &s.einladung(), &h, &neu)
+    api.registrieren("tora", &s.einladung(), &h, &neu, None)
         .await
         .unwrap();
     let t = std::time::Instant::now();

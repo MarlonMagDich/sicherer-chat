@@ -52,6 +52,7 @@ pub struct Einstellungen {
 }
 
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
@@ -169,6 +170,7 @@ pub async fn registrieren(
     einladung: &str,
     passphrase: &str,
     argon2: (u32, u32),
+    attest: Option<Arc<dyn crate::kopplung::Attestierung>>,
 ) -> Ergebnis<Entsperrt> {
     if !crate::passphrase::name_gueltig(name) {
         return Err(KlientFehler::eingabe(
@@ -179,9 +181,17 @@ pub async fn registrieren(
     let kern = kern::sitzung::Sitzung::neu(name)?;
     let g = Geraetedaten::neu(&kern)?;
     let h = api.herausforderung().await?;
+    let nachricht = kern.registrierung_nachricht(&h, &g.postfach, &g.credential)?;
+    let attest = crate::kopplung::attestierung(attest, &nachricht).await?;
     let signatur = kern.registrierung_signieren(&h, &g.postfach, &g.credential)?;
     let sitzung = api
-        .registrieren(name, einladung.trim(), &h, &g.geraet(&kern, signatur))
+        .registrieren(
+            name,
+            einladung.trim(),
+            &h,
+            &g.geraet(&kern, signatur),
+            attest,
+        )
         .await?;
     let daten = Kontodaten {
         v: 1,
