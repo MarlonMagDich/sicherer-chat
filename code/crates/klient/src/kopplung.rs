@@ -357,8 +357,31 @@ impl Klient {
             .find(|g| g.id == id)
             .map(|g| g.geraet);
         crate::nachrichten::mit_lauf!(self, l, {
+            // Account-signed command; the lost device gets the wipe command at its next
+            // login attempt (BA-21 T06).
+            let h = l.api.herausforderung().await?;
+            let (ed, ml) = l.e.kern.geraet_entfernen_signieren(&h, id)?;
+            let loeschbefehl = match geraet
+                .as_deref()
+                .and_then(|g| aus_b64(g).ok())
+                .and_then(|g| <[u8; 16]>::try_from(g).ok())
+            {
+                Some(ziel) => Some(b64(&l.e.kern.loeschbefehl_erstellen(&ziel, l.jetzt())?)),
+                None => None,
+            };
+            let body = json!({
+                "herausforderung": b64(&h),
+                "signatur_ed25519": b64(&ed),
+                "signatur_mldsa": b64(&ml),
+                "loeschbefehl": loeschbefehl,
+            });
             l.api
-                .mit(l.e, Methode::Delete, &format!("/api/geraete/{id}"), None)
+                .mit(
+                    l.e,
+                    Methode::Delete,
+                    &format!("/api/geraete/{id}"),
+                    Some(&body),
+                )
                 .await?;
             // Its leaves leave every chat by commit, so it cannot read the next epoch.
             let _ = crate::geraeteabgleich::geraete_abgleichen(&mut l, None).await;

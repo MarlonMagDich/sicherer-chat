@@ -138,6 +138,7 @@ pub fn einrichten(
         kern,
         daten,
         server,
+        fernloeschen: false,
     };
     speichern(&mut e)?;
     Ok(e)
@@ -158,6 +159,7 @@ pub fn oeffnen(verzeichnis: &Path, schluessel: Speicherschluessel) -> Ergebnis<E
         kern,
         daten,
         server: Serversitzung::default(),
+        fernloeschen: false,
     })
 }
 

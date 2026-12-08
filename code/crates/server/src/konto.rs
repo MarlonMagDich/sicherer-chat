@@ -292,6 +292,28 @@ async fn anmelden(
         .optional()?;
     let frisch = herausforderung_verbrauchen(&z, &herausforderung);
     let Some((geraet, mldsa_schluessel, name)) = gefunden else {
+        // A removed device with a queued wipe command gets it – only after proving it holds
+        // the device and account keys (BA-21 T06).
+        let auftrag: Option<(Vec<u8>, Vec<u8>)> = z
+            .db()
+            .query_row(
+                "SELECT mldsa, befehl FROM loeschauftraege WHERE ed25519 = ?1",
+                [ed25519],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((mldsa_schluessel, befehl)) = auftrag
+            && frisch
+            && signaturen_pruefen(
+                &ed25519,
+                &mldsa_schluessel,
+                &anmelde_nachricht(&herausforderung),
+                &aus_b64(&a.signatur_ed25519)?,
+                &aus_b64(&a.signatur_mldsa)?,
+            )
+        {
+            return Err(Fehler::Entfernt(b64(&befehl)));
+        }
         return Err(abgelehnt());
     };
     if !frisch

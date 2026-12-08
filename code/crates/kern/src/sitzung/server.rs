@@ -110,6 +110,23 @@ impl Sitzung {
         )?)
     }
 
+    /// Removal of own device `id` (server `geraete.rs`, BA-21):
+    /// `"sicherer-chat/geraet-entfernen/v1\0" ‖ challenge ‖ id (i64 BE)`.
+    pub fn geraet_entfernen_signieren(
+        &self,
+        herausforderung: &[u8; 32],
+        id: i64,
+    ) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
+        self.server_signieren(
+            &[
+                b"sicherer-chat/geraet-entfernen/v1\0".as_slice(),
+                herausforderung,
+                &id.to_be_bytes(),
+            ]
+            .concat(),
+        )
+    }
+
     /// Login proof: `"sicherer-chat/anmeldung/v1\0" ‖ challenge`.
     pub fn anmeldung_signieren(&self, herausforderung: &[u8; 32]) -> Ergebnis<(Vec<u8>, Vec<u8>)> {
         self.server_signieren(

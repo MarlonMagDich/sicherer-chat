@@ -26,6 +26,9 @@ pub enum Fehler {
     ZuViele,
     /// Item or file too large.
     ZuGross,
+    /// Login of a removed device that has a queued wipe command (base64, BA-21): `410` with
+    /// `loeschbefehl`, so the device can verify it with its account keys and wipe itself.
+    Entfernt(String),
     Intern,
 }
 
@@ -40,6 +43,7 @@ impl Fehler {
             Self::EpocheVeraltet(_) => "epoche_veraltet",
             Self::ZuViele => "zu_viele_anfragen",
             Self::ZuGross => "zu_gross",
+            Self::Entfernt(_) => "geraet_entfernt",
             Self::Intern => "intern",
         }
     }
@@ -53,6 +57,7 @@ impl Fehler {
             Self::NameVergeben | Self::EpocheVeraltet(_) | Self::Grenze(_) => StatusCode::CONFLICT,
             Self::ZuViele => StatusCode::TOO_MANY_REQUESTS,
             Self::ZuGross => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::Entfernt(_) => StatusCode::GONE,
             Self::Intern => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -62,6 +67,7 @@ impl Fehler {
         match self {
             Self::EpocheVeraltet(e) => json!({ "fehler": self.code(), "epoche": e }),
             Self::Ungueltig(d) => json!({ "fehler": self.code(), "detail": d }),
+            Self::Entfernt(b) => json!({ "fehler": self.code(), "loeschbefehl": b }),
             _ => json!({ "fehler": self.code() }),
         }
     }

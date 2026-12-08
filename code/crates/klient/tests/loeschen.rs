@@ -311,3 +311,71 @@ async fn fernloeschen_in_einzel_und_gruppenchat() {
             .any(|n| n.text == "Gruppe noch da?")
     );
 }
+
+/// BA-21 T06: removal from another own device with an account-signed command; the lost device
+/// gets the queued wipe command at its next login and wipes; its leaves leave 1:1 and group.
+#[tokio::test(flavor = "multi_thread")]
+async fn entfernen_mit_loeschauftrag_in_einzel_und_gruppenchat() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let (a, b) = (anna.k.clone(), bert.k.clone());
+    let ab = kontakt(&anna, &bert).await;
+    let ac = kontakt(&anna, &cara).await;
+    let g = a
+        .gruppe_anlegen("G".into(), vec![ab.clone(), ac])
+        .await
+        .unwrap()
+        .gruppe;
+    b.synchronisieren().await.unwrap();
+    cara.k.synchronisieren().await.unwrap();
+    let anna2 = s.koppeln(&a).await;
+    let a2 = anna2.k.clone();
+    a2.synchronisieren().await.unwrap();
+    b.synchronisieren().await.unwrap();
+    let anna_id = a.offen_fuer_tests().await.kern.identitaet().unwrap();
+    assert_eq!(blaetter(&bert, &ab, &anna_id).await, 2);
+    assert_eq!(blaetter(&bert, &g, &anna_id).await, 2);
+
+    let id = a
+        .geraete()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|x| !x.dieses)
+        .unwrap()
+        .id;
+    a.geraet_entfernen(id).await.unwrap();
+    assert_eq!(geraete_des_kontos(&s, "anna"), 1);
+    let auftraege: i64 =
+        s.z.db()
+            .query_row("SELECT COUNT(*) FROM loeschauftraege", [], |r| r.get(0))
+            .unwrap();
+    assert_eq!(auftraege, 1);
+
+    // The lost device comes online: its login yields the wipe command, it wipes itself.
+    assert!(a2.synchronisieren().await.is_err());
+    let _ = a2.synchronisieren().await;
+    a2.loeschung_abwarten().await;
+    assert!(dateien(&anna2).is_empty(), "{:?}", dateien(&anna2));
+    assert!(!a2.ist_offen().await && !a2.eingerichtet());
+
+    // The issuing device committed Remove in every chat.
+    b.synchronisieren().await.unwrap();
+    cara.k.synchronisieren().await.unwrap();
+    b.synchronisieren().await.unwrap();
+    assert_eq!(blaetter(&bert, &ab, &anna_id).await, 1);
+    assert_eq!(blaetter(&bert, &g, &anna_id).await, 1);
+    b.senden(g.clone(), "ohne das alte Gerät".into(), false)
+        .await
+        .unwrap();
+    a.synchronisieren().await.unwrap();
+    assert!(
+        a.nachrichten(g)
+            .await
+            .unwrap()
+            .iter()
+            .any(|n| n.text == "ohne das alte Gerät")
+    );
+}

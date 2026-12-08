@@ -14,9 +14,16 @@
 //!   the calling device itself (emergency wipe and remote wipe receiver, BA-19) – with its
 //!   sessions, key packages and inbox (cascade). Its open relay connection fails on the next
 //!   request or notification. The MLS leaves are removed by the client (commits).
+//!   Removing *another* device needs an account-signed command (BA-21 T06): body
+//!   `{herausforderung, signatur_ed25519, signatur_mldsa, loeschbefehl?}`, hybrid signature of
+//!   the calling device over `"sicherer-chat/geraet-entfernen/v1\0" ‖ challenge ‖ id (i64 BE)`
+//!   – a stolen session token alone cannot remove devices. `loeschbefehl` (the account-signed
+//!   `kern::loeschbefehl` for the target) is queued: the removed device gets it with `410
+//!   geraet_entfernt` when it next tries to log in, verifies it and wipes itself.
 //!
 //! Device names are not known to the server; they sync encrypted between own devices.
 
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
@@ -33,6 +40,11 @@ use crate::konto::{
 use crate::{
     Eingabe, Fehler, Pfad, Zustand, attest, aus_b64, aus_b64_fest, b64, hash, postfaecher, zufall,
 };
+
+/// Wipe commands are kept this long for a lost device that comes back online.
+pub const LOESCHAUFTRAG_TAGE: i64 = 365;
+/// Upper bound of a queued wipe command (`kern::loeschbefehl::LAENGE` is 3390 bytes).
+const MAX_LOESCHBEFEHL: usize = 8 * 1024;
 
 /// Maximum devices per account.
 pub const MAX_GERAETE: i64 = 10;
@@ -59,6 +71,14 @@ pub fn geraet_nachricht(
     n.extend_from_slice(postfach);
     n.extend_from_slice(&hash(credential));
     n.extend_from_slice(ticket);
+    n
+}
+
+/// Message the calling device signs to remove device `id`.
+pub fn entfernen_nachricht(herausforderung: &[u8; 32], id: i64) -> Vec<u8> {
+    let mut n = b"sicherer-chat/geraet-entfernen/v1\0".to_vec();
+    n.extend_from_slice(herausforderung);
+    n.extend_from_slice(&id.to_be_bytes());
     n
 }
 
@@ -233,13 +253,66 @@ async fn liste(State(z): State<Zustand>, s: Sitzung) -> Result<Json<Value>, Fehl
     Ok(Json(json!({ "geraete": geraete, "max": MAX_GERAETE })))
 }
 
+#[derive(Deserialize)]
+struct Entfernen {
+    herausforderung: String,
+    signatur_ed25519: String,
+    signatur_mldsa: String,
+    #[serde(default)]
+    loeschbefehl: Option<String>,
+}
+
 async fn entfernen(
     State(z): State<Zustand>,
     s: Sitzung,
     Pfad(id): Pfad<i64>,
+    koerper: Bytes,
 ) -> Result<StatusCode, Fehler> {
+    let befehl: Option<Entfernen> = if koerper.is_empty() {
+        None
+    } else {
+        Some(serde_json::from_slice(&koerper).map_err(|_| Fehler::Ungueltig("json"))?)
+    };
+    let abgelehnt = || Fehler::Abgelehnt("signatur_ungueltig");
+    let mut auftrag = None;
+    if id != s.geraet {
+        let b = befehl.as_ref().ok_or_else(abgelehnt)?;
+        let herausforderung: [u8; 32] = aus_b64_fest(&b.herausforderung)?;
+        let frisch = herausforderung_verbrauchen(&z, &herausforderung);
+        let (ed25519, mldsa_schluessel): (Vec<u8>, Vec<u8>) = z.db().query_row(
+            "SELECT ed25519, mldsa FROM geraete WHERE id = ?1",
+            [s.geraet],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let ed25519: [u8; 32] = ed25519.try_into().map_err(|_| Fehler::Intern)?;
+        if !frisch
+            || !signaturen_pruefen(
+                &ed25519,
+                &mldsa_schluessel,
+                &entfernen_nachricht(&herausforderung, id),
+                &aus_b64(&b.signatur_ed25519)?,
+                &aus_b64(&b.signatur_mldsa)?,
+            )
+        {
+            return Err(abgelehnt());
+        }
+        if let Some(l) = &b.loeschbefehl {
+            let l = aus_b64(l)?;
+            if l.is_empty() || l.len() > MAX_LOESCHBEFEHL {
+                return Err(Fehler::Ungueltig("loeschbefehl"));
+            }
+            auftrag = Some(l);
+        }
+    }
     let mut conn = z.db();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(l) = auftrag {
+        tx.execute(
+            "INSERT OR REPLACE INTO loeschauftraege (ed25519, mldsa, befehl, ablauf_tag)
+             SELECT ed25519, mldsa, ?1, ?2 FROM geraete WHERE id = ?3 AND konto = ?4",
+            params![l, z.heute() + LOESCHAUFTRAG_TAGE, id, s.konto],
+        )?;
+    }
     postfaecher::postfaecher_entfernen(&tx, s.konto, Some(id))?;
     let n = tx.execute(
         "DELETE FROM geraete WHERE id = ?1 AND konto = ?2",

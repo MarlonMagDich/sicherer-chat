@@ -76,6 +76,7 @@ pub struct FremdesGeraet {
 #[derive(Clone)]
 pub struct Api {
     t: Arc<dyn Transport>,
+    loeschbefehl: Arc<std::sync::Mutex<Option<Vec<u8>>>>,
 }
 
 fn fehler_aus(a: &Antwort) -> KlientFehler {
@@ -92,7 +93,18 @@ fn fehler_aus(a: &Antwort) -> KlientFehler {
 
 impl Api {
     pub fn neu(t: Arc<dyn Transport>) -> Self {
-        Self { t }
+        Self {
+            t,
+            loeschbefehl: Default::default(),
+        }
+    }
+
+    /// The wipe command of the last `410 geraet_entfernt` login answer (taken once).
+    pub fn loeschbefehl_nehmen(&self) -> Option<Vec<u8>> {
+        self.loeschbefehl
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 
     pub fn transport(&self) -> &Arc<dyn Transport> {
@@ -261,9 +273,36 @@ impl Api {
             "signatur_ed25519": b64(&sig.0),
             "signatur_mldsa": b64(&sig.1),
         });
-        let v = self
-            .roh(Methode::Post, "/api/anmeldung", None, Some(&body))
+        let a = self
+            .t
+            .senden(Anfrage {
+                methode: Methode::Post,
+                pfad: "/api/anmeldung".into(),
+                sitzung: None,
+                koerper: Some((
+                    serde_json::to_vec(&body).unwrap_or_default(),
+                    "application/json",
+                )),
+            })
             .await?;
+        if a.status == 410 {
+            // Removed device with a queued wipe command (BA-21 T06); the caller verifies it.
+            let befehl = serde_json::from_slice::<Value>(&a.koerper)
+                .ok()
+                .and_then(|v| {
+                    v.get("loeschbefehl")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .and_then(|b| aus_b64(&b).ok());
+            *self.loeschbefehl.lock().unwrap_or_else(|e| e.into_inner()) = befehl;
+            return Err(KlientFehler::server("geraet_entfernt"));
+        }
+        if !(200..300).contains(&a.status) {
+            return Err(fehler_aus(&a));
+        }
+        let v: Value =
+            serde_json::from_slice(&a.koerper).map_err(|_| KlientFehler::server("intern"))?;
         Ok(feld(&v, "sitzung")?.to_owned())
     }
 

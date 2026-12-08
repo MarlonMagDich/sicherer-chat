@@ -167,6 +167,12 @@ impl Klient {
             return Err(KlientFehler::netzwerk());
         }
         let g = self.zustand.lock().await;
+        if g.as_ref().is_some_and(|e| e.fernloeschen) {
+            // Removed with a wipe command (BA-21 T06), seen by an earlier call: wipe now.
+            drop(g);
+            crate::fernloeschen::ausfuehren(self).await;
+            return Err(KlientFehler::gesperrt());
+        }
         tokio::sync::MutexGuard::try_map(g, Option::as_mut).map_err(|_| KlientFehler::gesperrt())
     }
 

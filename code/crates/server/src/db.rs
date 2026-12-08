@@ -225,6 +225,14 @@ CREATE TABLE meldungen (
     r#"
 ALTER TABLE geraete ADD COLUMN stufe TEXT;
 ALTER TABLE geraete ADD COLUMN bestaetigung BLOB;
+-- T06: wipe command for a removed device, handed out when it tries to log in (keyed by its
+-- device key; opaque, account-signed; kept LOESCHAUFTRAG_TAGE days).
+CREATE TABLE loeschauftraege (
+    ed25519 BLOB PRIMARY KEY,
+    mldsa BLOB NOT NULL,
+    befehl BLOB NOT NULL,
+    ablauf_tag INTEGER NOT NULL
+) STRICT;
 "#,
 ];
 
