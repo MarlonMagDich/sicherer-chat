@@ -63,7 +63,7 @@ struct ChatAnsicht: View {
             Button(modell.regelKnopf) { regelOffen = true }
                 .font(.footnote).foregroundStyle(Color.leise)
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
-                .background(Color.kopf)
+                .background(Color.kopf).background(.regularMaterial)
         }
         .sheet(isPresented: $regelOffen) { RegelBogen(modell: modell) }
         .fullScreenCover(isPresented: Binding(get: { modell.offen != nil }, set: { if !$0 { Task { await modell.einmalSchliessen() } } })) {
@@ -148,15 +148,21 @@ struct ChatAnsicht: View {
                         .disabled(modell.pausiert)
                         .accessibilityLabel("Nachricht")
                         .accessibilityIdentifier("eingabe")
-                    Button("Senden") { Task { await modell.senden() } }
-                        .buttonStyle(Knopfstil(art: .haupt, breit: false))
-                        .disabled(!modell.sendenMoeglich)
-                        .accessibilityIdentifier("senden")
+                    // Icon instead of a text button: on the iPhone SE the field otherwise gets
+                    // so narrow that „Nachricht schreiben“ is cut off.
+                    Button { Task { await modell.senden() } } label: {
+                        Image(systemName: "arrow.up.circle.fill").font(.title)
+                            .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
+                    }
+                    .foregroundStyle(modell.sendenMoeglich ? Color.akzent : Color.leise)
+                    .disabled(!modell.sendenMoeglich)
+                    .accessibilityLabel("Senden")
+                    .accessibilityIdentifier("senden")
                 }
             }
         }
         .padding(.horizontal, Tokens.Abstand.m).padding(.vertical, Tokens.Abstand.s)
-        .background(Color.kopf)
+        .background(Color.kopf).background(.regularMaterial)
     }
 
     private func bildSenden(_ item: PhotosPickerItem) async {

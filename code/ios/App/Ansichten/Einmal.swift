@@ -10,7 +10,9 @@ struct EinmalSendeHinweis: View {
             Text("Einmal-Nachricht").font(.footnote.weight(.semibold))
             Text("Text, Bild oder Datei lässt sich nur ein einziges Mal öffnen und ist danach auf allen Geräten weg – auch bei dir. Bildschirmfotos oder ein Foto mit einem anderen Gerät kann Sicherer Chat nicht verhindern.")
                 .font(.footnote).foregroundStyle(Color.leise)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("einmal-hinweis")
     }
