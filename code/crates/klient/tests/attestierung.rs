@@ -116,3 +116,57 @@ async fn nur_attestierte_app_und_geraetestufe() {
         klient::geraete::Geraetestufe::Warnung
     );
 }
+
+/// D-30 (BA-23/T07): only the operator's App Review invite lets one device in without
+/// attestation; it is shown as „Gerät mit Warnung“ and the invite is used up.
+#[tokio::test(flavor = "multi_thread")]
+async fn pruefkontakt_ohne_attestierung() {
+    let geheim = server::zufall::<64>();
+    let s = Testserver::starten_mit(gemeinsam::mit_attestierung(geheim)).await;
+    let code = server::einladungen::pruefkontakt_einladung_anlegen(&s.z.db(), s.z.jetzt()).unwrap();
+    let bot = s.geraet_ohne_attestierung();
+    bot.k
+        .clone()
+        .registrieren(
+            "pruefkontakt".into(),
+            code.clone(),
+            gemeinsam::PASSPHRASE.into(),
+        )
+        .await
+        .unwrap();
+    bot.schluessel_abwarten().await;
+
+    // Single use: a second unattested client cannot reuse it …
+    let zweiter = s.geraet_ohne_attestierung();
+    assert!(
+        zweiter
+            .k
+            .clone()
+            .registrieren("mallory".into(), code, gemeinsam::PASSPHRASE.into())
+            .await
+            .is_err()
+    );
+    assert!(!zweiter.k.eingerichtet());
+    // … and a normal invite still needs attestation.
+    let f = zweiter
+        .k
+        .clone()
+        .registrieren(
+            "mallory".into(),
+            s.einladung(),
+            gemeinsam::PASSPHRASE.into(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(f.code(), Some("attestierung_fehlt"));
+
+    let anna = s.konto("anna").await;
+    kontakt(&bot, &anna).await;
+    assert_eq!(
+        anna.k
+            .kontakt_geraetestufe("pruefkontakt".into())
+            .await
+            .unwrap(),
+        klient::geraete::Geraetestufe::Warnung
+    );
+}

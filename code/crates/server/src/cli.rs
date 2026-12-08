@@ -12,6 +12,7 @@ use crate::{Konfig, Registrierung, Zustand, ablauf::SystemUhr, db, einladungen, 
 
 pub const HILFE: &str = "usage: server                                 run the server
        server einladung                       new registration invite (7 days)
+       server einladung pruefkontakt          invite for the App Review test contact (no attestation, D-30)
        server einladung zurueckziehen <code>  revoke an unused invite (code or id)
        server registrierung [offen|einladung] show or set the registration mode
        server meldungen [loeschen <id>]       list sealed reports or delete one
@@ -31,6 +32,10 @@ fn befehl(z: &Zustand, befehl: &str, rest: &[String]) -> Result<String, String> 
     match (befehl, rest) {
         ("einladung", []) => {
             einladungen::einladung_anlegen(&z.db(), None, z.jetzt()).map_err(|e| format!("{e:?}"))
+        }
+        ("einladung", [p]) if p == "pruefkontakt" => {
+            einladungen::pruefkontakt_einladung_anlegen(&z.db(), z.jetzt())
+                .map_err(|e| format!("{e:?}"))
         }
         ("einladung", [z2, code]) if z2 == "zurueckziehen" => {
             match einladungen::einladung_loeschen(&z.db(), code, z.jetzt())

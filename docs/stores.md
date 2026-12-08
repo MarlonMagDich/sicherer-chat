@@ -108,13 +108,18 @@ on the LXC `docker compose exec -T server /app/server einladung`, then update th
 > invite-only; please use this invite code: <code>.
 > Steps: „Konto erstellen“ → allow or skip notifications → enter the invite code → choose any username → the app
 > shows a 12-word passphrase; save it (e.g. screenshot is fine for review) and answer the recall question.
-> To try messaging, add the test contact: Kontakte → „Per Benutzername“ → <username of the test contact>.
+> To try messaging, add the test contact: Kontakte → „Per Benutzername“ → pruefkontakt.
 > It answers every text with „Antwort: <your text>“.
 > Report/block: Kontakte → tap the contact → „Melden“ / „Kontakt blockieren“ (groups: group info → „Melden“). Delete account: Einstellungen → „Konto löschen“.
 > The app requires App Attest (real device); it does not run in the simulator against our server.
 > Connections go through Tor by default (Einstellungen → Tor); the first connection can take up to a minute.
 
 Contact information for App Review: name, phone and e-mail as in the imprint.
+
+**Test contact `pruefkontakt`** (D-30): before submitting run `bash code/scripts/pruefkontakt.sh start` (first start
+mints the attestation-free invite `server einladung pruefkontakt` and registers the account; passphrase in access
+entry `pruefkontakt`); check with `… status`; after the review decision `… stopp`. Contacts see it as
+„Gerät mit Warnung“. It accepts every request and answers every message; it never logs content.
 
 ## Release pipeline (T08, D-21)
 - Vault entries (admin creates them in the web UI): `apple-team` (field `team_id`), `app-store-connect`

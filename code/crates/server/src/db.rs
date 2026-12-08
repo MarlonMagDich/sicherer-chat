@@ -236,6 +236,11 @@ CREATE TABLE loeschauftraege (
     ablauf_tag INTEGER NOT NULL
 ) STRICT;
 "#,
+    // BA-23 T07 (D-30): operator invite for the App Review test contact – the device registered
+    // with it needs no attestation and always gets the level „Gerät mit Warnung“.
+    r#"
+ALTER TABLE einladungen ADD COLUMN ohne_attestierung INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.

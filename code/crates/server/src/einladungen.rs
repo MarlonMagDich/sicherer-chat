@@ -295,6 +295,34 @@ pub fn einladung_gueltig(conn: &Connection, text: &str, jetzt: u64) -> Result<bo
     )?)
 }
 
+/// Operator invite for the App Review test contact (D-30): the one device registered with it
+/// skips attestation and gets the level „Gerät mit Warnung“.
+pub fn pruefkontakt_einladung_anlegen(conn: &Connection, jetzt: u64) -> Result<String, Fehler> {
+    let c = erzeugen(jetzt, EINLADUNG_STUNDEN);
+    conn.execute(
+        "INSERT INTO einladungen (hash, konto, ablauf_tag, ohne_attestierung) VALUES (?1, NULL, ?2, 1)",
+        params![c.hash, c.ablauf_tag],
+    )?;
+    Ok(c.text)
+}
+
+/// Whether `text` is an open invite that waives attestation (D-30). Only operator invites can.
+pub fn einladung_ohne_attestierung(
+    conn: &Connection,
+    text: &str,
+    jetzt: u64,
+) -> Result<bool, Fehler> {
+    let Some(h) = pruefen(text, jetzt) else {
+        return Ok(false);
+    };
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM einladungen
+                       WHERE hash = ?1 AND ablauf_tag >= ?2 AND konto IS NULL AND ohne_attestierung = 1)",
+        params![h, db::tag(jetzt)],
+        |r| r.get(0),
+    )?)
+}
+
 /// Stores a registration invite (`konto` None = operator) and returns its text.
 pub fn einladung_anlegen(
     conn: &Connection,

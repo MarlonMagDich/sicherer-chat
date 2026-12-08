@@ -159,7 +159,20 @@ async fn registrieren(
         return Err(Fehler::Abgelehnt("einladung_ungueltig"));
     }
     // Before the invite is consumed: an unattested client learns nothing and uses up nothing.
-    let stufe = attest::geraet_pruefen(&z, a.attestierung.as_ref(), &nachricht).await?;
+    // D-30: the App Review test contact registers with a special operator invite and no
+    // attestation; its device is always shown as „Gerät mit Warnung“.
+    let ohne = modus == Registrierung::Einladung
+        && a.attestierung.is_none()
+        && einladungen::einladung_ohne_attestierung(
+            &z.db(),
+            a.einladung.as_deref().unwrap_or_default(),
+            jetzt,
+        )?;
+    let stufe = if ohne {
+        Some(attest::Stufe::Warnung)
+    } else {
+        attest::geraet_pruefen(&z, a.attestierung.as_ref(), &nachricht).await?
+    };
     let bestaetigung =
         crate::bestaetigung::fuer(z.konfig.geraeteschluessel.as_deref(), &credential, stufe);
     let heute = z.heute();
