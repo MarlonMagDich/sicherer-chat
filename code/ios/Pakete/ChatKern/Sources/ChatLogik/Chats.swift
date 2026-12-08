@@ -1,0 +1,201 @@
+import Foundation
+import Klient
+import Observation
+
+/// Chat list (port of Chatliste.svelte).
+@MainActor
+@Observable
+public final class Chatliste {
+    public private(set) var chats: [Chatzeile] = []
+    public private(set) var geladen = false
+    public private(set) var fehler: String?
+    private let klient: Klient
+
+    public init(klient: Klient) { self.klient = klient }
+
+    public func laden() async {
+        do {
+            chats = try await klient.chats().sorted { $0.aktivitaetMs > $1.aktivitaetMs }
+            fehler = nil
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+        geladen = true
+    }
+
+    public func aktualisieren() async {
+        try? await klient.synchronisieren()
+        await laden()
+    }
+}
+
+/// One chat (port of Chat.svelte): messages, sending text/files (optionally one-time),
+/// self-destruct rule, key-change banner, one-time view.
+@MainActor
+@Observable
+public final class ChatModell {
+    public let gruppe: String
+    public private(set) var zeile: Chatzeile?
+    public private(set) var nachrichten: [NachrichtAnsicht] = []
+    public private(set) var regel: Regel?
+    public private(set) var standardRegel: Regel?
+    public private(set) var kontakt: KontaktAnsicht?
+    public private(set) var gruppeInfo: GruppeAnsicht?
+    public var entwurf = ""
+    /// Next message as one-time message (T07).
+    public var einmal = false
+    public private(set) var sendet = false
+    public private(set) var fehler: String?
+    /// Opened one-time content (shown full screen until closed).
+    public private(set) var offen: (id: String, inhalt: EinmalInhalt)?
+
+    private let klient: Klient
+
+    public init(klient: Klient, gruppe: String) {
+        self.klient = klient
+        self.gruppe = gruppe
+    }
+
+    public var istGruppe: Bool { zeile?.art == .gruppe }
+    public var titel: String { zeile?.titel ?? kontakt?.name ?? gruppeInfo?.name ?? "" }
+    public var schluesselGeaendert: Bool { kontakt?.zustand == .schluesselGeaendert }
+    public var beendet: Bool { zeile?.beendet ?? false }
+    public var gestoert: Bool { (zeile?.gestoert ?? false) && !beendet }
+    public var pausiert: Bool { (zeile?.pausiert ?? false) || schluesselGeaendert || gestoert }
+    public var verlaesst: Bool { gruppeInfo?.verlassen ?? false }
+
+    public var platzhalter: String {
+        if gestoert { return "Chat gestört" }
+        if verlaesst { return "Du verlässt die Gruppe" }
+        if pausiert { return "Chat pausiert" }
+        return "Nachricht schreiben"
+    }
+
+    public var sendenMoeglich: Bool {
+        !sendet && !pausiert && !beendet && !entwurf.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && entwurf.count <= Texte.maxText
+    }
+
+    public var regelKnopf: String {
+        guard let r = regel ?? standardRegel else { return "Selbstlöschung" }
+        return "Selbstlöschung: \(regelText(r: r))" + (regel == nil ? " (Standard)" : "")
+    }
+
+    public func laden() async {
+        do {
+            zeile = try await klient.chats().first { $0.gruppe == gruppe }
+            nachrichten = try await klient.nachrichten(gruppe: gruppe)
+            regel = try await klient.chatRegel(gruppe: gruppe)
+            standardRegel = try? await klient.einstellungen().selbstloeschen
+            if zeile?.art == .gruppe {
+                gruppeInfo = try? await klient.gruppe(gruppe: gruppe)
+            } else {
+                kontakt = try? await klient.kontakte().first { $0.gruppe == gruppe }
+            }
+            try? await klient.ansehen(gruppe: gruppe)
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+    }
+
+    /// Fetch new messages from the server, then reload.
+    public func abholen() async {
+        try? await klient.abholen(gruppe: gruppe)
+        await laden()
+    }
+
+    public func senden() async {
+        guard sendenMoeglich else { return }
+        let text = entwurf.trimmingCharacters(in: .whitespacesAndNewlines)
+        let alsEinmal = einmal
+        sendet = true
+        fehler = nil
+        entwurf = ""
+        defer { sendet = false }
+        do {
+            _ = try await klient.senden(gruppe: gruppe, text: text, einmal: alsEinmal)
+            einmal = false
+            await laden()
+        } catch {
+            entwurf = text
+            fehler = Fehlertext.von(error, sonst: "Die Nachricht konnte nicht gesendet werden.")
+        }
+    }
+
+    /// Image or file, with the draft as caption.
+    public func dateiSenden(name: String, typ: String, inhalt: Data, vorschau: String?) async {
+        if let grund = Texte.dateiPruefen(UInt64(inhalt.count)) {
+            fehler = grund
+            return
+        }
+        let text = entwurf.trimmingCharacters(in: .whitespacesAndNewlines)
+        let alsEinmal = einmal
+        sendet = true
+        fehler = nil
+        defer { sendet = false }
+        do {
+            _ = try await klient.dateiSenden(
+                gruppe: gruppe, datei: NeueDatei(name: name, typ: typ, inhalt: inhalt, vorschau: vorschau),
+                text: text, einmal: alsEinmal)
+            entwurf = ""
+            einmal = false
+            await laden()
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Die Datei konnte nicht gesendet werden.")
+        }
+    }
+
+    public func dateiLaden(_ n: NachrichtAnsicht) async throws -> Data {
+        try await klient.dateiLaden(gruppe: gruppe, nachricht: n.id)
+    }
+
+    public func regelSetzen(_ r: Regel?) async -> Bool {
+        do {
+            try await klient.chatRegelSetzen(gruppe: gruppe, regel: r)
+            regel = try await klient.chatRegel(gruppe: gruppe)
+            return true
+        } catch {
+            fehler = Fehlertext.von(error)
+            return false
+        }
+    }
+
+    public func schluesselBestaetigen() async {
+        do {
+            kontakt = try await klient.schluesselwechselBestaetigen(gruppe: gruppe)
+            await laden()
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+    }
+
+    // One-time view (T07).
+
+    /// Placeholder text of a one-time message bubble.
+    public static func einmalText(_ n: NachrichtAnsicht) -> String {
+        if n.eigen {
+            if n.geoeffnetVon.isEmpty { return n.geoeffnet ? "Einmal-Nachricht – geöffnet" : "Einmal-Nachricht – noch nicht geöffnet" }
+            return "Einmal-Nachricht – geöffnet von \(n.geoeffnetVon.joined(separator: ", "))"
+        }
+        return n.geoeffnet ? "Einmal-Nachricht – geöffnet" : "Einmal-Nachricht – antippen zum Öffnen"
+    }
+
+    public static func einmalOeffenbar(_ n: NachrichtAnsicht) -> Bool { n.einmal && !n.eigen && !n.geoeffnet }
+
+    public func einmalOeffnen(_ n: NachrichtAnsicht) async {
+        guard Self.einmalOeffenbar(n) else { return }
+        do {
+            offen = (n.id, try await klient.einmalOeffnen(gruppe: gruppe, nachricht: n.id))
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+    }
+
+    /// Closing deletes the content for good.
+    public func einmalSchliessen() async {
+        guard let o = offen else { return }
+        offen = nil
+        try? await klient.einmalSchliessen(gruppe: gruppe, nachricht: o.id)
+        await laden()
+    }
+}

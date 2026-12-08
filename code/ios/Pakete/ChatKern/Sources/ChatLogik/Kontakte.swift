@@ -1,0 +1,368 @@
+import Foundation
+import Klient
+import Observation
+
+/// Contacts hub (port of Kontakte.svelte): list, search, requests, detail actions.
+@MainActor
+@Observable
+public final class KontakteModell {
+    public private(set) var kontakte: [KontaktAnsicht] = []
+    public private(set) var anfragen: [AnfrageAnsicht] = []
+    public private(set) var geladen = false
+    public var suche = "" {
+        didSet { if suche != oldValue { Task { await suchen() } } }
+    }
+    public private(set) var treffer: [KontaktAnsicht]?
+    public private(set) var fehler: String?
+    public private(set) var stufen: [String: Geraetestufe] = [:]
+
+    public let klient: Klient
+
+    public init(klient: Klient) { self.klient = klient }
+
+    public var sichtbar: [KontaktAnsicht] { treffer ?? kontakte }
+
+    public var anfragenText: String? {
+        switch anfragen.count {
+        case 0: return nil
+        case 1: return "1 neue Kontaktanfrage"
+        default: return "\(anfragen.count) neue Kontaktanfragen"
+        }
+    }
+
+    public func laden() async {
+        do {
+            _ = try? await klient.eingangAbholen()
+            kontakte = try await klient.schluesselPruefen().sorted { $0.name < $1.name }
+            anfragen = try await klient.anfragen()
+            fehler = nil
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+        geladen = true
+        await suchen()
+    }
+
+    private func suchen() async {
+        let t = suche.trimmingCharacters(in: .whitespaces)
+        treffer = t.isEmpty ? nil : (try? await klient.kontakteSuchen(text: t))
+    }
+
+    /// Device level of a contact (T08), cached per name.
+    public func stufe(_ name: String) async -> Geraetestufe? {
+        if let s = stufen[name] { return s }
+        guard let s = try? await klient.kontaktGeraetestufe(name: name) else { return nil }
+        stufen[name] = s
+        return s
+    }
+
+    public func kontakt(_ gruppe: String) -> KontaktAnsicht? { kontakte.first { $0.gruppe == gruppe } }
+
+    /// Runs a contact action; nil on success, else the German error.
+    public func aktion(_ arbeit: (Klient) async throws -> Void, sonst: String = "Das hat nicht geklappt.") async -> String? {
+        do {
+            try await arbeit(klient)
+            await laden()
+            return nil
+        } catch {
+            return Fehlertext.von(error, sonst: sonst)
+        }
+    }
+}
+
+/// Adding contacts: in person (QR), by name, by code; incoming requests.
+@MainActor
+@Observable
+public final class KontaktHinzufuegen {
+    public private(set) var eigenerQr: String?
+    public private(set) var qrGueltigBis: Date?
+    public private(set) var code: String?
+    public private(set) var codeGueltigBis: Date?
+    public private(set) var laeuft = false
+    public private(set) var meldung: String?
+    public private(set) var fehler: String?
+
+    private let klient: Klient
+
+    public init(klient: Klient) { self.klient = klient }
+
+    private func start() {
+        laeuft = true
+        meldung = nil
+        fehler = nil
+    }
+
+    public func qrErzeugen() async {
+        do {
+            eigenerQr = try await klient.eigenerKontaktQr()
+            qrGueltigBis = Date().addingTimeInterval(15 * 60)
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+    }
+
+    /// Scanned contact QR. Photo/screenshot → contact, but not verified.
+    public func qrGescannt(_ text: String, ausFoto: Bool) async -> Bool {
+        guard !laeuft else { return false }
+        start()
+        defer { laeuft = false }
+        do {
+            let k = try await klient.kontaktQrScannen(text: text, ausFoto: ausFoto)
+            meldung = ausFoto && k.zustand != .verifiziert
+                ? "\(k.name) ist jetzt ein Kontakt, aber nicht verifiziert: Ein Foto oder Screenshot des QR-Codes beweist nicht, dass ihr euch gegenübersteht. Vergleicht die Sicherheitsnummer, um zu verifizieren."
+                : "\(k.name) ist jetzt ein verifizierter Kontakt."
+            return true
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Das ist kein Kontakt-QR-Code von Sicherer Chat.")
+            return false
+        }
+    }
+
+    public func perName(_ eingabe: String) async {
+        let n = eingabe.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !n.isEmpty, !laeuft else { return }
+        start()
+        defer { laeuft = false }
+        do {
+            let k = try await klient.kontaktAnfragen(name: n)
+            meldung = "Anfrage an \(k.name) gesendet. \(k.name) steht schon in deinen Kontakten (unverifiziert)."
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Die Anfrage konnte nicht gesendet werden.")
+        }
+    }
+
+    public func codeEinloesen(_ eingabe: String) async -> Bool {
+        var c = eingabe.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = c.range(of: "#kontakt=") { c = String(c[r.upperBound...]) }
+        guard !c.isEmpty, !laeuft else { return false }
+        start()
+        defer { laeuft = false }
+        do {
+            let k = try await klient.kontaktcodeEinloesen(code: c)
+            meldung = "\(k.name) ist jetzt dein Kontakt."
+            return true
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Der Code konnte nicht eingelöst werden.")
+            return false
+        }
+    }
+
+    public func codeErstellen() async {
+        guard !laeuft else { return }
+        start()
+        defer { laeuft = false }
+        do {
+            code = try await klient.kontaktcodeErstellen()
+            codeGueltigBis = Date().addingTimeInterval(24 * 3600)
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Der Code konnte nicht erstellt werden.")
+        }
+    }
+
+    public var codeLink: String? { code.map { "\(Adressen.webseite)/#kontakt=\($0)" } }
+
+    public func annehmen(_ a: AnfrageAnsicht) async {
+        start()
+        defer { laeuft = false }
+        do {
+            let k = try await klient.anfrageAnnehmen(gruppe: a.gruppe)
+            meldung = "\(k.name) ist jetzt dein Kontakt."
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Das hat nicht geklappt.")
+        }
+    }
+
+    public func ablehnen(_ a: AnfrageAnsicht) async {
+        start()
+        defer { laeuft = false }
+        do {
+            try await klient.anfrageAblehnen(gruppe: a.gruppe)
+            meldung = "Anfrage von \(a.name) abgelehnt."
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Das hat nicht geklappt.")
+        }
+    }
+}
+
+/// Safety number of a contact (port of Sicherheitsnummer.svelte). Only a live camera scan
+/// verifies; a photo never does.
+@MainActor
+@Observable
+public final class SicherheitsnummerModell {
+    public private(set) var ansicht: SicherheitsnummerAnsicht?
+    public private(set) var meldung: String?
+    public private(set) var fehler: String?
+    public let gruppe: String
+    public let name: String
+    private let klient: Klient
+
+    public init(klient: Klient, gruppe: String, name: String) {
+        self.klient = klient
+        self.gruppe = gruppe
+        self.name = name
+    }
+
+    public func laden() async {
+        do {
+            ansicht = try await klient.sicherheitsnummer(gruppe: gruppe)
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Die Sicherheitsnummer konnte nicht berechnet werden.")
+        }
+    }
+
+    /// Returns true when the scan is finished (stop the camera).
+    public func gescannt(_ text: String, ausFoto: Bool) async -> Bool {
+        meldung = nil
+        fehler = nil
+        if ausFoto {
+            fehler = "Ein Foto oder Screenshot reicht zum Verifizieren nicht. Scanne den QR-Code mit der Kamera oder vergleicht die Ziffern."
+            return false
+        }
+        do {
+            switch try await klient.sicherheitsnummerScannen(gruppe: gruppe, text: text) {
+            case .passt:
+                meldung = "\(name) ist jetzt verifiziert."
+                return true
+            case .eigener:
+                fehler = "Das ist dein eigener QR-Code. Scanne den QR-Code auf dem Gerät deines Kontakts."
+            case .falsch:
+                fehler = "Die Sicherheitsnummern stimmen nicht überein. Prüft, ob ihr den richtigen Kontakt vor euch habt."
+            case .unbekannt:
+                fehler = "Das ist kein Sicherheitsnummer-QR-Code von Sicherer Chat."
+            }
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+        return false
+    }
+
+    public func alsVerifiziert() async -> Bool {
+        do {
+            _ = try await klient.alsVerifiziertMarkieren(gruppe: gruppe)
+            meldung = "\(name) ist jetzt verifiziert."
+            return true
+        } catch {
+            fehler = Fehlertext.von(error)
+            return false
+        }
+    }
+}
+
+/// Group info and management (port of Gruppe.svelte / GruppeNeu.svelte).
+@MainActor
+@Observable
+public final class GruppeModell {
+    public private(set) var gruppe: GruppeAnsicht?
+    public private(set) var laeuft = false
+    public private(set) var fehler: String?
+    public let id: String
+    private let klient: Klient
+
+    public init(klient: Klient, gruppe: String) {
+        self.klient = klient
+        id = gruppe
+    }
+
+    public var ichBinAdmin: Bool { gruppe?.admin ?? false }
+    public var aktiv: Bool { !(gruppe?.verlassen ?? true) }
+    public var einzigerAdmin: Bool {
+        guard let g = gruppe, g.admin else { return false }
+        return g.mitglieder.filter(\.admin).count == 1 && g.mitglieder.count > 1
+    }
+
+    public var mitgliederTitel: String {
+        let n = gruppe?.mitglieder.count ?? 0
+        return n == 1 ? "1 Mitglied" : "\(n) Mitglieder"
+    }
+
+    public func laden() async {
+        do {
+            gruppe = try await klient.gruppe(gruppe: id)
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+    }
+
+    /// Runs a group action; true on success.
+    public func aktion(_ arbeit: (Klient, String) async throws -> Void) async -> Bool {
+        guard !laeuft else { return false }
+        laeuft = true
+        fehler = nil
+        defer { laeuft = false }
+        do {
+            try await arbeit(klient, id)
+            await laden()
+            return true
+        } catch {
+            fehler = Fehlertext.von(error)
+            return false
+        }
+    }
+}
+
+/// New group or adding members: contact selection.
+@MainActor
+@Observable
+public final class GruppeWahl {
+    public var name = ""
+    public private(set) var kontakte: [KontaktAnsicht] = []
+    public var gewaehlt: Set<String> = []
+    public var suche = ""
+    public private(set) var laeuft = false
+    public private(set) var fehler: String?
+    public let bestehend: GruppeAnsicht?
+    private let klient: Klient
+
+    public init(klient: Klient, bestehend: GruppeAnsicht? = nil) {
+        self.klient = klient
+        self.bestehend = bestehend
+    }
+
+    public var frei: Int { Texte.maxMitglieder - (bestehend?.mitglieder.count ?? 1) }
+
+    public var sichtbar: [KontaktAnsicht] {
+        let t = suche.trimmingCharacters(in: .whitespaces).lowercased()
+        return t.isEmpty ? kontakte : kontakte.filter { $0.name.lowercased().contains(t) }
+    }
+
+    public func laden() async {
+        let mitglieder = Set(bestehend?.mitglieder.map(\.name) ?? [])
+        kontakte = ((try? await klient.kontakte()) ?? []).filter { !mitglieder.contains($0.name) }
+            .sorted { $0.name < $1.name }
+    }
+
+    public func umschalten(_ k: KontaktAnsicht) {
+        guard k.zustand != .schluesselGeaendert else { return }
+        if gewaehlt.contains(k.gruppe) {
+            gewaehlt.remove(k.gruppe)
+        } else if gewaehlt.count < frei {
+            gewaehlt.insert(k.gruppe)
+        }
+    }
+
+    /// Returns the group id when done.
+    public func ausfuehren() async -> String? {
+        guard !gewaehlt.isEmpty else {
+            fehler = "Wähle mindestens einen Kontakt aus."
+            return nil
+        }
+        guard gewaehlt.count <= frei else {
+            fehler = "Eine Gruppe hat höchstens 50 Mitglieder."
+            return nil
+        }
+        laeuft = true
+        fehler = nil
+        defer { laeuft = false }
+        do {
+            if let b = bestehend {
+                try await klient.gruppeMitgliederHinzufuegen(gruppe: b.gruppe, kontakte: Array(gewaehlt))
+                return b.gruppe
+            }
+            let n = name.trimmingCharacters(in: .whitespaces)
+            return try await klient.gruppeAnlegen(name: String(n.prefix(Texte.maxGruppenname)), kontakte: Array(gewaehlt)).gruppe
+        } catch {
+            fehler = Fehlertext.von(error)
+            return nil
+        }
+    }
+}

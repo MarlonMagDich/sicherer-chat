@@ -1,0 +1,154 @@
+import ChatLogik
+import Klient
+import SwiftUI
+
+/// Navigation targets inside the tabs.
+enum Ziel: Hashable {
+    case chat(String)
+    case gruppe(String)
+    case neueGruppe
+    case mitgliederHinzufuegen(String)
+    case kontakt(String)
+    case kontaktQr
+    case kontaktName
+    case kontaktCode
+    case anfragen
+    case geraete
+    case entsperren
+    case sicherheit
+    case notfall
+    case melden(String)
+}
+
+/// Unlocked app: Chats, Kontakte, Einstellungen.
+struct Hauptansicht: View {
+    @Environment(AppModell.self) private var app
+    @State private var reiter = 0
+    @State private var chatsPfad = NavigationPath()
+    @State private var kontaktePfad = NavigationPath()
+    @State private var einstellungenPfad = NavigationPath()
+
+    var body: some View {
+        if let k = app.klient {
+            TabView(selection: $reiter) {
+                NavigationStack(path: $chatsPfad) {
+                    ChatlisteAnsicht(modell: Chatliste(klient: k)) { reiter = 1 }
+                        .navigationDestination(for: Ziel.self) { ZielAnsicht(ziel: $0, klient: k) }
+                }
+                .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
+                .tag(0)
+                NavigationStack(path: $kontaktePfad) {
+                    KontakteAnsicht(modell: KontakteModell(klient: k))
+                        .navigationDestination(for: Ziel.self) { ZielAnsicht(ziel: $0, klient: k) }
+                }
+                .tabItem { Label("Kontakte", systemImage: "person.2") }
+                .tag(1)
+                NavigationStack(path: $einstellungenPfad) {
+                    EinstellungenAnsicht(klient: k)
+                        .navigationDestination(for: Ziel.self) { ZielAnsicht(ziel: $0, klient: k) }
+                }
+                .tabItem { Label("Einstellungen", systemImage: "gearshape") }
+                .tag(2)
+            }
+            .tint(Color.akzent)
+        }
+    }
+}
+
+/// Screen for a navigation target.
+struct ZielAnsicht: View {
+    let ziel: Ziel
+    let klient: Klient
+
+    var body: some View {
+        switch ziel {
+        case let .chat(g): ChatAnsicht(modell: ChatModell(klient: klient, gruppe: g))
+        case let .gruppe(g): GruppeAnsicht(modell: GruppeModell(klient: klient, gruppe: g))
+        case .neueGruppe: GruppeNeuAnsicht(modell: GruppeWahl(klient: klient))
+        case let .mitgliederHinzufuegen(g): MitgliederHinzufuegen(klient: klient, gruppe: g)
+        case let .kontakt(g): KontaktDetail(modell: KontakteModell(klient: klient), gruppe: g)
+        case .kontaktQr: KontaktQrAnsicht(modell: KontaktHinzufuegen(klient: klient))
+        case .kontaktName: KontaktNameAnsicht(modell: KontaktHinzufuegen(klient: klient))
+        case .kontaktCode: KontaktCodeAnsicht(modell: KontaktHinzufuegen(klient: klient))
+        case .anfragen: AnfragenAnsicht(liste: KontakteModell(klient: klient), modell: KontaktHinzufuegen(klient: klient))
+        case .geraete: GeraeteAnsicht(modell: GeraeteModell(klient: klient))
+        case .entsperren: EntsperrEinstellungen(modell: Entsperrwege(klient: klient))
+        case .sicherheit: SicherheitAnsicht()
+        case .notfall: NotfallAnsicht(modell: SicherheitsEinstellungen(klient: klient))
+        case let .melden(g): MeldenAnsicht(modell: MeldenModell(klient: klient, gruppe: g))
+        }
+    }
+}
+
+/// Chat overview (port of Chatliste.svelte).
+struct ChatlisteAnsicht: View {
+    @Environment(AppModell.self) private var app
+    @State var modell: Chatliste
+    var zuKontakten: () -> Void
+
+    var body: some View {
+        List {
+            if modell.geladen && modell.chats.isEmpty {
+                VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                    Text("Noch keine Chats").font(.kartentitel)
+                    Text("Füge unter „Kontakte“ jemanden hinzu, dann kannst du hier schreiben.").foregroundStyle(Color.leise)
+                    Button("Kontakt hinzufügen", action: zuKontakten).buttonStyle(Knopfstil(art: .haupt, breit: false))
+                }
+                .karte().listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+            ForEach(modell.chats, id: \.gruppe) { c in
+                NavigationLink(value: Ziel.chat(c.gruppe)) { ChatZeileAnsicht(c: c) }
+                    .listRowBackground(Color.hintergrund)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color.hintergrund)
+        .accessibilityIdentifier("chatliste")
+        .navigationTitle("Chats")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink("Neue Gruppe", value: Ziel.neueGruppe)
+            }
+        }
+        .refreshable { await modell.aktualisieren() }
+        .task { await modell.laden() }
+        .onChange(of: app.chatStand) { _, _ in Task { await modell.laden() } }
+        .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
+    }
+}
+
+struct ChatZeileAnsicht: View {
+    let c: Chatzeile
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Tokens.Abstand.s) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(c.titel).font(.body.weight(.semibold)).lineLimit(1)
+                    if c.art == .gruppe { Marke(text: "Gruppe") }
+                }
+                Text(Texte.vorschau(c)).font(.info).lineLimit(2)
+                    .foregroundStyle(c.ungelesen > 0 ? Color.text : Color.leise)
+                    .fontWeight(c.ungelesen > 0 ? .semibold : .regular)
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 4) {
+                if let l = c.letzte { Text(Zeit.liste(ms: l.zeitMs)).font(.footnote).foregroundStyle(Color.leise) }
+                if c.gestoert && !c.beendet {
+                    Marke(text: "Gestört", ton: .gefahr)
+                } else if c.pausiert {
+                    Marke(text: "Pausiert")
+                } else if c.ungelesen > 0 {
+                    Text(c.ungelesen > 99 ? "99+" : "\(c.ungelesen)")
+                        .font(.footnote.weight(.bold)).foregroundStyle(Color.knopfText)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.knopf, in: Capsule())
+                        .accessibilityLabel("\(c.ungelesen) ungelesen")
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
