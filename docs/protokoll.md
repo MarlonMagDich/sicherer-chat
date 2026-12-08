@@ -113,7 +113,7 @@ Push, reports, files, groups and messaging (`konto.ts` push/melden/nachrichten p
 | Section | Change |
 |---|---|
 | BA-17 (done) | No browser clients: the API sends no CORS headers, the relay WebSocket refuses any `Origin`; operator CLI `server einladung zurueckziehen <code\|id>` |
-| BA-18 | Same API (`/api/konto`, challenge login, `/api/einladungen`, `/api/kopplung`, `/api/geraete`); HTTP + WebSocket via reqwest/tokio-tungstenite (rustls) behind a `Transport` trait; attestation hook in pairing left empty |
+| BA-18 (done) | Same API (`/api/konto`, challenge login, `/api/einladungen`, `/api/kopplung`, `/api/geraete`); HTTP + WebSocket via reqwest/tokio-tungstenite (rustls) behind a `Transport` trait; attestation hook in pairing left empty |
 | BA-19 | Content format gains a one-time-view flag inside the encrypted content (new content version, receivers on the old version show a placeholder); „geöffnet“ synced through the Konto-Gruppe; account-signed wipe command received from the device inbox |
 | BA-20 | Onion service on LXC 114 in front of the same server; requests on the onion path are rate-limited per account/device token instead of per IP (no IP exists there) |
 | BA-21 | Registration and pairing require an attestation object/token over a server challenge (`herausforderung`); device record gains platform + verdict only; server issues a hybrid-signed device confirmation (Ed25519 + ML-DSA-65, like `kern::release`) bound to the device credential, carried in device lists; `DELETE /api/geraete/{id}` takes an account-signed removal command and queues a wipe; APNs alert „Neue Nachricht“ without content, sender or chat id |
