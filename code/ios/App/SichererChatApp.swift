@@ -6,12 +6,15 @@ import UserNotifications
 @main
 struct SichererChatApp: App {
     @State private var app = AppModell(konfiguration: Start.konfiguration())
+    @State private var geraet = Geraeteeinstellungen()
     @Environment(\.scenePhase) private var szene
 
     var body: some Scene {
         WindowGroup {
             Wurzel()
+                .bildschutz()
                 .environment(app)
+                .environment(geraet)
                 .onAppear { app.starten() }
         }
         .onChange(of: szene) { _, neu in

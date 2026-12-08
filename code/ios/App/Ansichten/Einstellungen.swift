@@ -5,6 +5,7 @@ import SwiftUI
 /// Settings (port of Einstellungen.svelte, plus Tor, emergency passphrase, wipe, blocked).
 struct EinstellungenAnsicht: View {
     @Environment(AppModell.self) private var app
+    @Environment(Geraeteeinstellungen.self) private var geraet
     @State private var modell: SicherheitsEinstellungen
     @State private var kopiert: String?
     @State private var alt = ""
@@ -37,6 +38,7 @@ struct EinstellungenAnsicht: View {
                 NavigationLink("Entsperren einstellen", value: Ziel.entsperren).buttonStyle(.zweit)
             }
             torKarte
+            bildschutzKarte
             karte("Notfall-Passphrase", modell.notfall
                   ? "Eingerichtet. Wer den Chat damit öffnet, sieht leere Listen – im Hintergrund wird alles gelöscht."
                   : "Eine zweite Passphrase, die alles auf diesem Gerät löscht, wenn du zum Entsperren gezwungen wirst.") {
@@ -130,6 +132,17 @@ struct EinstellungenAnsicht: View {
             Text(t.erklaerung).font(.info).foregroundStyle(Color.leise)
             Text(t.pushHinweis).font(.info).foregroundStyle(Color.leise)
             if let s = app.tor, modell.tor { Text(s.text).font(.footnote).foregroundStyle(Color.leise) }
+        }
+        .karte()
+    }
+
+    @ViewBuilder private var bildschutzKarte: some View {
+        @Bindable var g = geraet
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            Toggle("Bildschirminhalt schützen", isOn: $g.bildschutz)
+                .font(.kartentitel).accessibilityIdentifier("bildschutz")
+            Text("Verdeckt deine Chats in der App-Übersicht und während der Bildschirm aufgenommen oder geteilt wird. Nach einem Bildschirmfoto erscheint ein Hinweis – verhindern kann iOS Bildschirmfotos nicht.")
+                .font(.info).foregroundStyle(Color.leise)
         }
         .karte()
     }

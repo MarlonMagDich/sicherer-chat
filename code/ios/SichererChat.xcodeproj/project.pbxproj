@@ -28,6 +28,7 @@
 		D6E4C8DD1D268294E0AF0BED /* Registrieren.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D805476A48DA2AE0C268C9C /* Registrieren.swift */; };
 		D772B688D2A8567136919E9E /* Geraetestufe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017A382AE4C23442429171E6 /* Geraetestufe.swift */; };
 		EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F946A54432CEAC84E32F10 /* Einstellungen.swift */; };
+		EFA74F106DE81E1B1F0AC842 /* Bildschutz.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156B87000F8FF5A985402BD8 /* Bildschutz.swift */; };
 		F8F561674BE6B96B94BCE48A /* SichererChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD7995510526453052DBF80 /* SichererChatApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -46,6 +47,7 @@
 		02233F56C685883E1451A4B1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		056E355948193ECE189EF4DD /* Passkeydienst.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Passkeydienst.swift; sourceTree = "<group>"; };
 		0DD41757235CC56ED280EB7B /* ChatKern */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ChatKern; path = Pakete/ChatKern; sourceTree = SOURCE_ROOT; };
+		156B87000F8FF5A985402BD8 /* Bildschutz.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bildschutz.swift; sourceTree = "<group>"; };
 		2D93150B36C5C0EAF867870A /* SichererChat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SichererChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		301AE724D3DD4F8A2D263806 /* Wurzel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wurzel.swift; sourceTree = "<group>"; };
 		4BD7995510526453052DBF80 /* SichererChatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SichererChatApp.swift; sourceTree = "<group>"; };
@@ -153,6 +155,7 @@
 		D5709EC59DE65B58EDABC42C /* Ansichten */ = {
 			isa = PBXGroup;
 			children = (
+				156B87000F8FF5A985402BD8 /* Bildschutz.swift */,
 				823C443BE8A633D0FB97AE3A /* Chat.swift */,
 				FB11A84C36548834E652F834 /* Einfuehrung.swift */,
 				79FAF5FE3B106FF29888D43E /* Einmal.swift */,
@@ -268,6 +271,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */,
+				EFA74F106DE81E1B1F0AC842 /* Bildschutz.swift in Sources */,
 				7C136C0188683FDC0109754D /* Chat.swift in Sources */,
 				1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */,
 				CECB1690608B513DADC01641 /* Einmal.swift in Sources */,
