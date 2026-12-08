@@ -1,9 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">Sicherer Chat</string>
-    <string name="title_activity_main">Sicherer Chat</string>
-    <string name="package_name">de.marlonmagdich.chat</string>
-    <string name="custom_url_scheme">de.marlonmagdich.chat</string>
-    <string name="neue_nachricht">Neue Nachricht</string>
-    <string name="kanal_nachrichten">Nachrichten</string>
-</resources>

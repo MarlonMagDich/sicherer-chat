@@ -10,7 +10,6 @@ services:
     environment:
       CHAT_ADRESSE: "0.0.0.0:8080"
       CHAT_DATEN: /daten
-      CHAT_WEB: /app/web
       # only cloudflared may set CF-Connecting-IP (rate limits, never logged or stored)
       CHAT_VERTRAUTER_PROXY: "10.89.11.3"
     volumes:

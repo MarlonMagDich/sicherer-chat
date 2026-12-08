@@ -50,7 +50,7 @@ ziele: # target systems (BA-11)
     ssh_schluessel: ssh-deploy
     ausnahmen: [ "/.env", "/tunnel.token", "/daten/" ]
     nach_deploy: "bash scripts/install-backup.sh && docker compose up -d --build --remove-orphans"
-    # explicit releases: web changes need code/scripts/release-signieren.sh before deploying
+    # explicit releases (BA-17: web client off, image = server binary only)
     auto_nach_pruefung: false
 
 #  - name: produktiv
