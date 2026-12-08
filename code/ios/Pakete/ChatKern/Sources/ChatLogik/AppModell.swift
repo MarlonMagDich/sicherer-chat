@@ -130,6 +130,15 @@ public final class AppModell {
         starten()
     }
 
+    /// „Passphrase vergessen?“ → delete all data of this device (store, wrappers, device key)
+    /// while locked; the account stays on the server and on other devices.
+    public func lokalLoeschen() {
+        klient = nil
+        konfiguration.plattform?.loeschen()
+        try? FileManager.default.removeItem(at: konfiguration.verzeichnis)
+        zurueckgesetzt(hinweis: "Die Daten auf diesem Gerät sind gelöscht.")
+    }
+
     // Beobachter events (main actor).
     func meldenGesperrt() {
         guard let k = klient else { return }

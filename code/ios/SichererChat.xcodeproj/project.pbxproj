@@ -11,6 +11,7 @@
 		11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */; };
 		1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB11A84C36548834E652F834 /* Einfuehrung.swift */; };
 		30E2E0F34C8F0B4CFAA7A139 /* Koppeln.swift in Sources */ = {isa = PBXBuildFile; fileRef = 980F18FCC494EE4CF8914F9B /* Koppeln.swift */; };
+		3B4193536484A0BA53C163DE /* Entsperren.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */; };
 		3BC2C1F06314AD56AD4F62F6 /* Wurzel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 301AE724D3DD4F8A2D263806 /* Wurzel.swift */; };
 		45C839B56D209B1127D9ADCF /* Geraeteschluessel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */; };
 		50D8F00C0AF4FAC54CD46F66 /* Passkeydienst.swift in Sources */ = {isa = PBXBuildFile; fileRef = 056E355948193ECE189EF4DD /* Passkeydienst.swift */; };
@@ -47,6 +48,7 @@
 		980F18FCC494EE4CF8914F9B /* Koppeln.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Koppeln.swift; sourceTree = "<group>"; };
 		A7B3179362E90B8692FCEDE9 /* QrScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrScanner.swift; sourceTree = "<group>"; };
 		B3D38AB120AE9FC1E00D0282 /* StartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartTests.swift; sourceTree = "<group>"; };
+		CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entsperren.swift; sourceTree = "<group>"; };
 		DD8848FE51F95D95704D57B7 /* SichererChat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SichererChat.entitlements; sourceTree = "<group>"; };
 		E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geraeteschluessel.swift; sourceTree = "<group>"; };
 		FB11A84C36548834E652F834 /* Einfuehrung.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einfuehrung.swift; sourceTree = "<group>"; };
@@ -138,6 +140,7 @@
 			isa = PBXGroup;
 			children = (
 				FB11A84C36548834E652F834 /* Einfuehrung.swift */,
+				CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */,
 				980F18FCC494EE4CF8914F9B /* Koppeln.swift */,
 				4D805476A48DA2AE0C268C9C /* Registrieren.swift */,
 				301AE724D3DD4F8A2D263806 /* Wurzel.swift */,
@@ -245,6 +248,7 @@
 			files = (
 				11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */,
 				1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */,
+				3B4193536484A0BA53C163DE /* Entsperren.swift in Sources */,
 				45C839B56D209B1127D9ADCF /* Geraeteschluessel.swift in Sources */,
 				7A6278FFF879121FAB35C738 /* Gestaltung.swift in Sources */,
 				30E2E0F34C8F0B4CFAA7A139 /* Koppeln.swift in Sources */,

@@ -15,6 +15,9 @@ struct Einfuehrung: View {
             case 1:
                 Text(name.isEmpty ? "Willkommen!" : "Willkommen, \(name)!").titel()
                 Text("Dein Konto ist fertig. In zwei kurzen Schritten zeigen wir dir, wie du Leute hinzufügst und schreibst.")
+                if let k = app.klient, Geraeteschluessel.verfuegbar {
+                    FaceIdAngebot(modell: Entsperrwege(klient: k))
+                }
             case 2:
                 Text("Leute hinzufügen").titel()
                 Text("Öffne unten Kontakte und wähle unter „Kontakt hinzufügen“:")
@@ -38,5 +41,27 @@ struct Einfuehrung: View {
             }
         }
         .task { name = (try? await app.klient?.benutzername()) ?? "" }
+    }
+}
+
+/// Offer to unlock with Face ID (recommended) right after registration.
+struct FaceIdAngebot: View {
+    @State var modell: Entsperrwege
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            Text("Mit \(Geraeteschluessel.biometrieName) entsperren").font(.kartentitel)
+            Text("Empfohlen: Der Schlüssel bleibt im Secure Enclave dieses iPhones – nicht synchronisiert und in keinem Backup. Die Passphrase bleibt deine Reserve.")
+                .font(.info).foregroundStyle(Color.leise)
+            if modell.mitGeraet {
+                Marke(text: "Eingerichtet", ton: .gut)
+            } else {
+                Button("\(Geraeteschluessel.biometrieName) einrichten") { Task { await modell.geraetEinrichten() } }
+                    .buttonStyle(.haupt).disabled(modell.laeuft)
+            }
+            Fehlerzeile(text: modell.fehler)
+        }
+        .karte()
+        .task { await modell.laden() }
     }
 }
