@@ -6,14 +6,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash build/ios.sh --nur-bindungen >/dev/null
-(cd ios/Pakete/ChatKern && swift test -q 2>&1 | tail -n 40)
+# End-to-end test of the models against a local server + gegenstelle (EndeZuEndeTests).
+umg="$(mktemp -d)"
+port=$((20000 + RANDOM % 20000))
+bash build/testumgebung.sh "$umg" "$port" >/dev/null
+# shellcheck disable=SC1091
+. "$umg/umgebung"
+trap 'kill $PIDS 2>/dev/null || true; rm -rf "$umg"' EXIT
+(cd ios/Pakete/ChatKern && CHAT_SERVER="$CHAT_SERVER" CHAT_EINLADUNG="$CHAT_EINLADUNG" \
+  CHAT_KONTAKTCODE="$CHAT_KONTAKTCODE" swift test -q 2>&1 | tail -n 40) >"$umg/test.log"
+cat "$umg/test.log"
+grep -q "with 0 failures" "$umg/test.log"
+if grep -q "skipped" "$umg/test.log"; then echo "Ende-zu-Ende-Test übersprungen"; exit 1; fi
 find ios/App ios/UITests -name '*.swift' -print0 | xargs -0 swiftc -parse
 xg="$(command -v xcodegen || echo "$HOME/.local/bin/xcodegen")"
 if [ -x "$xg" ]; then
   kopie="$(mktemp -d)"
-  trap 'rm -rf "$kopie"' EXIT
   rsync -a --exclude .build --exclude SichererChat.xcodeproj ios/ "$kopie/"
   (cd "$kopie" && "$xg" --quiet >/dev/null)
   diff -r "$kopie/SichererChat.xcodeproj" ios/SichererChat.xcodeproj
+  rm -rf "$kopie"
 fi
 echo "iOS (Linux): ok"

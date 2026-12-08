@@ -1,0 +1,164 @@
+import XCTest
+
+/// UI tests on the simulator (BA-22/T10) against build/testumgebung.sh: local server without
+/// attestation/Tor and the scripted partner „gegenstelle“. The runner passes CHAT_SERVER,
+/// CHAT_EINLADUNG, CHAT_KONTAKTCODE and optionally CHAT_BILDER (directory for screenshots)
+/// via TEST_RUNNER_* variables.
+final class AblaufTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var umgebung: [String: String] { ProcessInfo.processInfo.environment }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        guard umgebung["CHAT_SERVER"] != nil else { throw XCTSkip("keine Testumgebung") }
+        app = XCUIApplication()
+        app.launchEnvironment["CHAT_SERVER"] = umgebung["CHAT_SERVER"]
+        app.launchEnvironment["CHAT_ZURUECKSETZEN"] = "1"
+    }
+
+    func testRegistrierungNachrichtUndEinmal() throws {
+        app.launch()
+        registrieren()
+        kontaktPerCode()
+        nachricht()
+        einmal()
+    }
+
+    // MARK: Steps
+
+    private func registrieren() {
+        XCTContext.runActivity(named: "Registrierung") { _ in
+            XCTAssertTrue(app.staticTexts["willkommen"].waitForExistence(timeout: 30))
+            bild("01-willkommen")
+            app.buttons["Konto erstellen"].tap()
+            XCTAssertTrue(app.staticTexts["Möchtest du Benachrichtigungen?"].waitForExistence(timeout: 5))
+            bild("02-benachrichtigungen")
+            app.buttons["Nein, danke"].tap()
+            XCTAssertTrue(app.staticTexts["Gut zu wissen"].waitForExistence(timeout: 5))
+            bild("03-hinweise")
+            app.buttons["Verstanden, weiter"].tap()
+
+            let einladung = app.textFields["einladung"]
+            XCTAssertTrue(einladung.waitForExistence(timeout: 5))
+            einladung.tap()
+            einladung.typeText(umgebung["CHAT_EINLADUNG"] ?? "")
+            let name = app.textFields["benutzername"]
+            name.tap()
+            name.typeText("ui\(Int.random(in: 10000...99999))")
+            XCTAssertTrue(app.staticTexts["Verfügbar."].waitForExistence(timeout: 15))
+            let pass = app.descendants(matching: .any)["passphrase"]
+            let text = (pass.value as? String) ?? ""
+            let teile = text.split(separator: " ").map(String.init)
+            XCTAssertEqual(teile.count, 13, "12 Wörter und eine Zahl")
+            bild("04-formular")
+            schalterAn(app.switches["verstanden"])
+            app.buttons["weiter"].tap()
+
+            XCTAssertTrue(app.staticTexts["Hast du sie gespeichert?"].waitForExistence(timeout: 5))
+            let zahl = teile.first { Int($0) != nil } ?? ""
+            let woerter = teile.filter { $0 != zahl }
+            let zahlFeld = app.textFields["antwort-zahl"]
+            zahlFeld.tap()
+            zahlFeld.typeText(zahl)
+            for i in 0..<woerter.count {
+                let f = app.textFields["antwort-\(i)"]
+                if f.exists {
+                    f.tap()
+                    f.typeText(woerter[i])
+                }
+            }
+            bild("05-abfrage")
+            app.buttons["erstellen"].tap()
+
+            XCTAssertTrue(app.staticTexts["einfuehrung-schritt"].waitForExistence(timeout: 60), "Konto erstellt")
+            bild("06-einfuehrung")
+            for _ in 0..<3 { app.buttons["einfuehrung-weiter"].tap() }
+            XCTAssertTrue(app.tabBars.buttons["Chats"].waitForExistence(timeout: 10))
+            bild("07-chats-leer")
+        }
+    }
+
+    private func kontaktPerCode() {
+        XCTContext.runActivity(named: "Kontakt per Code") { _ in
+            app.tabBars.buttons["Kontakte"].tap()
+            app.buttons["per-code"].tap()
+            let feld = app.textFields["kontaktcode"]
+            XCTAssertTrue(feld.waitForExistence(timeout: 5))
+            feld.tap()
+            feld.typeText(umgebung["CHAT_KONTAKTCODE"] ?? "")
+            app.buttons["einloesen"].tap()
+            XCTAssertTrue(app.staticTexts["gegenstelle ist jetzt dein Kontakt."].waitForExistence(timeout: 30))
+            bild("08-kontakt")
+        }
+    }
+
+    private func nachricht() {
+        XCTContext.runActivity(named: "Nachricht") { _ in
+            app.tabBars.buttons["Chats"].tap()
+            let zeile = app.staticTexts["gegenstelle"].firstMatch
+            XCTAssertTrue(zeile.waitForExistence(timeout: 20))
+            bild("09-chatliste")
+            zeile.tap()
+            let eingabe = app.textViews["eingabe"].exists ? app.textViews["eingabe"] : app.textFields["eingabe"]
+            XCTAssertTrue(eingabe.waitForExistence(timeout: 10))
+            eingabe.tap()
+            eingabe.typeText("Hallo aus dem Simulator")
+            app.buttons["senden"].tap()
+            XCTAssertTrue(app.staticTexts["Antwort: Hallo aus dem Simulator"].waitForExistence(timeout: 60))
+            bild("10-chat")
+        }
+    }
+
+    private func einmal() {
+        XCTContext.runActivity(named: "Einmal-Nachricht") { _ in
+            // Received one-time message: placeholder, open once, gone after closing.
+            let oeffnen = app.buttons["einmal-oeffnen"].firstMatch
+            XCTAssertTrue(oeffnen.waitForExistence(timeout: 60))
+            XCTAssertTrue(oeffnen.label.contains("Einmal-Nachricht – antippen zum Öffnen"))
+            XCTAssertFalse(app.staticTexts["Geheim von der Gegenstelle"].exists)
+            oeffnen.tap()
+            XCTAssertTrue(app.staticTexts["einmal-text"].waitForExistence(timeout: 20))
+            XCTAssertEqual(app.staticTexts["einmal-text"].label, "Geheim von der Gegenstelle")
+            bild("11-einmal-offen")
+            app.buttons["einmal-schliessen"].tap()
+            XCTAssertTrue(app.staticTexts["Einmal-Nachricht – geöffnet"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.staticTexts["Geheim von der Gegenstelle"].exists)
+
+            // Sending one: the honest note, then the partner opens it.
+            app.buttons["einmal"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["einmal-hinweis"].waitForExistence(timeout: 5))
+            bild("12-einmal-senden")
+            let eingabe = app.textViews["eingabe"].exists ? app.textViews["eingabe"] : app.textFields["eingabe"]
+            eingabe.tap()
+            eingabe.typeText("Nur einmal lesbar")
+            app.buttons["senden"].tap()
+            XCTAssertTrue(app.staticTexts["Einmal gelesen"].waitForExistence(timeout: 60))
+            XCTAssertFalse(app.staticTexts["Nur einmal lesbar"].exists, "der Absender behält keine Kopie")
+            bild("13-einmal-gelesen")
+        }
+    }
+
+    // MARK: Helpers
+
+    private func schalterAn(_ s: XCUIElement) {
+        XCTAssertTrue(s.waitForExistence(timeout: 5))
+        if (s.value as? String) != "1" {
+            s.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(s.value as? String, "1")
+    }
+
+    /// Screenshot as attachment and, with CHAT_BILDER, as PNG for the layout review.
+    private func bild(_ name: String) {
+        let s = XCUIScreen.main.screenshot()
+        let a = XCTAttachment(screenshot: s)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+        if let ordner = umgebung["CHAT_BILDER"] {
+            let geraet = umgebung["SIMULATOR_DEVICE_NAME"] ?? "geraet"
+            let url = URL(fileURLWithPath: ordner).appendingPathComponent("\(geraet)-\(name).png")
+            try? s.pngRepresentation.write(to: url)
+        }
+    }
+}

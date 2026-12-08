@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# UI tests of the iOS app on simulators (BA-22/T10, macOS with Xcode; run by
+# .github/workflows/ios-tests.yml). Needs a `build-for-testing` in ios/build first.
+# Per device (iPhone SE = smallest, Pro Max = 6.9″) a fresh test environment
+# (build/testumgebung.sh: local server + gegenstelle), then `test-without-building`.
+# Screenshots land in ios/build/bilder/<geraet>-<schritt>.png, results in ios/build/ergebnisse/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bilder="$PWD/ios/build/bilder"
+ergebnisse="$PWD/ios/build/ergebnisse"
+mkdir -p "$bilder" "$ergebnisse"
+xctestrun="$(ls ios/build/Build/Products/*.xctestrun | head -n 1)"
+laufzeit="$(xcrun simctl list runtimes -j | python3 -c '
+import json, sys
+r = [x for x in json.load(sys.stdin)["runtimes"] if x["isAvailable"] and x["platform"] == "iOS"]
+print(sorted(r, key=lambda x: [int(t) for t in x["version"].split(".")])[-1]["identifier"])')"
+typen="$(xcrun simctl list devicetypes -j)"
+
+geraetetyp() { # first available device type whose name matches one of the arguments
+  for name in "$@"; do
+    id="$(python3 -c '
+import json, sys
+n = sys.argv[1]
+for t in json.loads(sys.stdin.read())["devicetypes"]:
+    if t["name"] == n:
+        print(t["identifier"]); break' "$name" <<<"$typen")"
+    [ -n "$id" ] && { echo "$name|$id"; return; }
+  done
+  return 1
+}
+
+fehler=0
+port=18080
+for wunsch in "iPhone SE (3rd generation)|iPhone SE (2nd generation)" \
+              "iPhone 17 Pro Max|iPhone 16 Pro Max|iPhone 15 Pro Max"; do
+  IFS='|' read -r -a namen <<<"$wunsch"
+  treffer="$(geraetetyp "${namen[@]}")" || { echo "Kein Simulator für: $wunsch"; fehler=1; continue; }
+  name="${treffer%%|*}"
+  sim="$(xcrun simctl create "UI $name" "${treffer#*|}" "$laufzeit")"
+  xcrun simctl boot "$sim"
+  umg="$(mktemp -d)"
+  bash build/testumgebung.sh "$umg" "$port" >/dev/null
+  # shellcheck disable=SC1091
+  . "$umg/umgebung"
+  kurz="$(echo "$name" | tr -cd 'A-Za-z0-9')"
+  echo "== $name ($laufzeit)"
+  if ! TEST_RUNNER_CHAT_SERVER="$CHAT_SERVER" TEST_RUNNER_CHAT_EINLADUNG="$CHAT_EINLADUNG" \
+       TEST_RUNNER_CHAT_KONTAKTCODE="$CHAT_KONTAKTCODE" TEST_RUNNER_CHAT_BILDER="$bilder" \
+       xcodebuild test-without-building -xctestrun "$xctestrun" -destination "id=$sim" \
+       -resultBundlePath "$ergebnisse/$kurz.xcresult" -quiet; then
+    fehler=1
+    tail -n 40 "$umg/gegenstelle.log" || true
+  fi
+  # shellcheck disable=SC2086
+  kill $PIDS 2>/dev/null || true
+  xcrun simctl shutdown "$sim" || true
+  xcrun simctl delete "$sim" || true
+  port=$((port + 1))
+done
+ls "$bilder" | head -n 40
+exit "$fehler"

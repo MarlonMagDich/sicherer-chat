@@ -28,7 +28,7 @@ async fn main() {
         None,
     )
     .expect("klient");
-    let pass = klient::passphrase_erzeugen().text;
+    let pass = klient::passphrase::passphrase_erzeugen().text;
     k.clone()
         .registrieren("gegenstelle".into(), einladung.clone(), pass)
         .await

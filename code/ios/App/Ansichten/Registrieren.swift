@@ -136,6 +136,19 @@ struct PassphraseKarte: View {
     let vorschlag: Vorschlag
     var neu: (() -> Void)?
 
+    private var teile: [(text: String, nummer: Int?)] {
+        var n = 0
+        var zahlGesehen = false
+        return vorschlag.text.split(separator: " ").map { t in
+            if !zahlGesehen && String(t) == vorschlag.zahl {
+                zahlGesehen = true
+                return (String(t), nil)
+            }
+            n += 1
+            return (String(t), n)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
             Text("Deine Passphrase").font(.body.weight(.semibold))
@@ -143,19 +156,27 @@ struct PassphraseKarte: View {
                 .font(.info).foregroundStyle(Color.leise)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading,
                       spacing: Tokens.Abstand.xs) {
-                ForEach(Array(vorschlag.woerter.enumerated()), id: \.offset) { i, w in
+                // In passphrase order; words numbered 1–12 (as asked in the recall check), the
+                // number at its random position, highlighted.
+                ForEach(Array(teile.enumerated()), id: \.offset) { _, t in
                     HStack(spacing: 6) {
-                        Text("\(i + 1).").font(.info.monospacedDigit()).foregroundStyle(Color.leise)
-                        Text(w).font(.body.monospaced())
+                        if let n = t.nummer {
+                            Text("\(n).").font(.info.monospacedDigit()).foregroundStyle(Color.leise)
+                            Text(t.text).font(.body.monospaced())
+                        } else {
+                            Text("Zahl").font(.info).foregroundStyle(Color.leise)
+                            Text(t.text).font(.body.monospaced().bold())
+                                .padding(.horizontal, 6)
+                                .background(Color.akzent.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                        }
                     }
                 }
-                Text(vorschlag.zahl).font(.body.monospaced().bold())
-                    .padding(.horizontal, 6).background(Color.akzent.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
             }
-            .textSelection(.enabled)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("passphrase")
             .accessibilityValue(vorschlag.text)
+            Text(vorschlag.text).font(.body.monospaced()).textSelection(.enabled)
+                .padding(.top, Tokens.Abstand.xs)
             if let neu {
                 Button("Neuer Vorschlag", action: neu).buttonStyle(.zweit)
             }

@@ -1,0 +1,74 @@
+# iOS app (BA-22/T10): Rust core as XCFramework, Xcode build, ChatKern package tests and
+# XCUITest UI tests (registration, message, one-time view) on iPhone SE and a 6.9″ simulator
+# against a local test server (code/build/testumgebung.sh). No secrets needed.
+name: iOS-Tests
+
+on:
+  push:
+    paths:
+      - "code/ios/**"
+      - "code/crates/**"
+      - "code/Cargo.lock"
+      - "code/build/ios*.sh"
+      - "code/build/bindings.sh"
+      - "code/build/testumgebung.sh"
+      - ".github/workflows/ios-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    runs-on: macos-15
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: code
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            code/target
+          key: ios-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          xcodebuild -version
+
+      - name: Rust core for iOS (XCFramework + bindings)
+        run: bash build/ios.sh
+
+      - name: Xcode project matches project.yml
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen --quiet && git diff --exit-code -- SichererChat.xcodeproj
+
+      - name: Build app and UI tests
+        run: |
+          xcodebuild build-for-testing -project ios/SichererChat.xcodeproj -scheme SichererChat \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO -quiet
+
+      - name: UI tests (iPhone SE, 6.9″)
+        run: bash build/ios_uitests.sh
+
+      - name: Screenshots and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-tests
+          path: |
+            code/ios/build/bilder
+            code/ios/build/ergebnisse
+          retention-days: 14
