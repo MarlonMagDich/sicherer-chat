@@ -5,6 +5,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod api;
+pub mod entsperren;
 pub mod fehler;
 pub mod konto;
 pub mod sitzung;

@@ -42,7 +42,10 @@ impl KlientFehler {
         if code == "netzwerk" {
             return Self::netzwerk();
         }
-        Self::Server { code: code.to_owned(), text: servertext(code).to_owned() }
+        Self::Server {
+            code: code.to_owned(),
+            text: servertext(code).to_owned(),
+        }
     }
 
     /// Server code, if this is a server error.
@@ -54,28 +57,40 @@ impl KlientFehler {
     }
 
     pub fn netzwerk() -> Self {
-        Self::Netzwerk { text: servertext("netzwerk").to_owned() }
+        Self::Netzwerk {
+            text: servertext("netzwerk").to_owned(),
+        }
     }
 
     pub fn gesperrt() -> Self {
-        Self::Gesperrt { text: "Die App ist gesperrt. Bitte zuerst entsperren.".to_owned() }
+        Self::Gesperrt {
+            text: "Die App ist gesperrt. Bitte zuerst entsperren.".to_owned(),
+        }
     }
 
     pub fn entsperren(text: &str) -> Self {
-        Self::Entsperren { text: text.to_owned() }
+        Self::Entsperren {
+            text: text.to_owned(),
+        }
     }
 
     pub fn eingabe(text: &str) -> Self {
-        Self::Eingabe { text: text.to_owned() }
+        Self::Eingabe {
+            text: text.to_owned(),
+        }
     }
 
     pub fn kopplung(text: &str) -> Self {
-        Self::Kopplung { text: text.to_owned() }
+        Self::Kopplung {
+            text: text.to_owned(),
+        }
     }
 
     /// Internal failure; `was` is for developers only and never shown (no secrets in it).
     pub fn intern(_was: &str) -> Self {
-        Self::Intern { text: "Ein interner Fehler ist aufgetreten. Bitte versuche es erneut.".to_owned() }
+        Self::Intern {
+            text: "Ein interner Fehler ist aufgetreten. Bitte versuche es erneut.".to_owned(),
+        }
     }
 }
 
@@ -95,7 +110,9 @@ impl From<kern::Fehler> for KlientFehler {
 
 impl From<rusqlite::Error> for KlientFehler {
     fn from(_: rusqlite::Error) -> Self {
-        Self::Intern { text: "Der lokale Speicher ist nicht lesbar.".to_owned() }
+        Self::Intern {
+            text: "Der lokale Speicher ist nicht lesbar.".to_owned(),
+        }
     }
 }
 
@@ -109,12 +126,18 @@ pub fn servertext(code: &str) -> &'static str {
         "epoche_veraltet" => "Der Chat hat sich inzwischen geändert. Bitte erneut versuchen.",
         "zu_viele_anfragen" => "Zu viele Anfragen. Bitte warte etwas und versuche es dann erneut.",
         "zu_gross" => "Die Daten sind zu groß.",
-        "speicher_voll" => "Der Server hat gerade keinen Speicherplatz frei. Versuche es später erneut.",
+        "speicher_voll" => {
+            "Der Server hat gerade keinen Speicherplatz frei. Versuche es später erneut."
+        }
         "intern" => "Auf dem Server ist ein Fehler aufgetreten. Bitte später erneut versuchen.",
         "anmeldung_fehlgeschlagen" => "Die Anmeldung am Server ist fehlgeschlagen.",
-        "signatur_ungueltig" => "Die Anmeldung konnte nicht bestätigt werden. Bitte erneut versuchen.",
+        "signatur_ungueltig" => {
+            "Die Anmeldung konnte nicht bestätigt werden. Bitte erneut versuchen."
+        }
         "einladung_ungueltig" => "Der Einladungscode ist ungültig, abgelaufen oder schon benutzt.",
-        "einladungen_aufgebraucht" => "Du hast schon die höchste Zahl offener Einladungen erstellt.",
+        "einladungen_aufgebraucht" => {
+            "Du hast schon die höchste Zahl offener Einladungen erstellt."
+        }
         "einladungen_monat" => {
             "Du hast in den letzten 30 Tagen schon die höchste Zahl an Einladungen erstellt."
         }
@@ -144,7 +167,14 @@ mod tests {
         let f = KlientFehler::server("name_vergeben");
         assert_eq!(f.code(), Some("name_vergeben"));
         assert_eq!(f.to_string(), "Dieser Benutzername ist schon vergeben.");
-        assert!(matches!(KlientFehler::server("netzwerk"), KlientFehler::Netzwerk { .. }));
-        assert!(KlientFehler::server("gibt_es_nicht").text().starts_with("Unbekannter Fehler"));
+        assert!(matches!(
+            KlientFehler::server("netzwerk"),
+            KlientFehler::Netzwerk { .. }
+        ));
+        assert!(
+            KlientFehler::server("gibt_es_nicht")
+                .text()
+                .starts_with("Unbekannter Fehler")
+        );
     }
 }

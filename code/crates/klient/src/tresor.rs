@@ -113,8 +113,10 @@ impl Tresor {
         conn.pragma_update(None, "key", schluessel.pragma().as_str())?;
         conn.pragma_update(None, "cipher_memory_security", "ON")?;
         // First read decides whether the key fits (wrong key → "file is not a database").
-        conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
-            .map_err(|_| KlientFehler::entsperren("Der Speicher ließ sich nicht öffnen."))?;
+        conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .map_err(|_| KlientFehler::entsperren("Der Speicher ließ sich nicht öffnen."))?;
         conn.pragma_update(None, "journal_mode", "DELETE")?;
         conn.pragma_update(None, "secure_delete", "ON")?;
         conn.pragma_update(None, "temp_store", "MEMORY")?;
@@ -133,13 +135,16 @@ impl Tresor {
     pub fn lesen(&self, name: &str) -> Ergebnis<Option<Zeroizing<Vec<u8>>>> {
         Ok(self
             .conn
-            .query_row("SELECT wert FROM daten WHERE name = ?1", [name], |r| r.get::<_, Vec<u8>>(0))
+            .query_row("SELECT wert FROM daten WHERE name = ?1", [name], |r| {
+                r.get::<_, Vec<u8>>(0)
+            })
             .optional()?
             .map(Zeroizing::new))
     }
 
     pub fn entfernen(&self, name: &str) -> Ergebnis<()> {
-        self.conn.execute("DELETE FROM daten WHERE name = ?1", [name])?;
+        self.conn
+            .execute("DELETE FROM daten WHERE name = ?1", [name])?;
         Ok(())
     }
 
@@ -148,7 +153,9 @@ impl Tresor {
         let mut s = self.conn.prepare(
             "SELECT name FROM daten WHERE substr(name, 1, length(?1)) = ?1 ORDER BY name",
         )?;
-        let namen = s.query_map([praefix], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+        let namen = s
+            .query_map([praefix], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
         Ok(namen)
     }
 
@@ -162,7 +169,9 @@ impl Tresor {
     pub fn lesen_json<T: DeserializeOwned>(&self, name: &str) -> Ergebnis<Option<T>> {
         match self.lesen(name)? {
             None => Ok(None),
-            Some(b) => serde_json::from_slice(&b).map(Some).map_err(|_| KlientFehler::intern("json")),
+            Some(b) => serde_json::from_slice(&b)
+                .map(Some)
+                .map_err(|_| KlientFehler::intern("json")),
         }
     }
 
@@ -206,7 +215,8 @@ mod tests {
         {
             let t = Tresor::anlegen(dir.path(), &k).unwrap();
             t.schreiben("kern", b"geheimer zustand").unwrap();
-            t.schreiben_json("konto", &serde_json::json!({"name": "anna"})).unwrap();
+            t.schreiben_json("konto", &serde_json::json!({"name": "anna"}))
+                .unwrap();
             t.schreiben("kontakt:b", b"2").unwrap();
             t.schreiben("kontakt:a", b"1").unwrap();
             t.schreiben("kontakt:a", b"1b").unwrap();
@@ -220,7 +230,10 @@ mod tests {
         assert!(!roh.starts_with(b"SQLite format 3"));
 
         let t = Tresor::oeffnen(dir.path(), &k).unwrap();
-        assert_eq!(t.lesen("kern").unwrap().unwrap().as_slice(), b"geheimer zustand");
+        assert_eq!(
+            t.lesen("kern").unwrap().unwrap().as_slice(),
+            b"geheimer zustand"
+        );
         assert_eq!(t.lesen("kontakt:a").unwrap().unwrap().as_slice(), b"1b");
         assert!(t.lesen("kontakt:b").unwrap().is_none());
         let v: serde_json::Value = t.lesen_json("konto").unwrap().unwrap();

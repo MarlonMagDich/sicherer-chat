@@ -17,6 +17,8 @@ required-features = ["bindgen"]
 [features]
 # Only for build/bindings.sh: the UniFFI generator CLI (not part of the app library).
 bindgen = ["uniffi/cli"]
+# In-memory platform callbacks for tests (never in an app build).
+attrappen = []
 
 [dependencies]
 # Pinned (BA-18 T01): the FFI surface and crypto/store stack change only by explicit update.
@@ -31,6 +33,7 @@ aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
 hkdf = "=0.13.0"
 sha2 = "=0.11.3"
 hmac = "=0.13.0"
+unicode-normalization = "=0.1.26"
 getrandom = "=0.4.3"
 base64 = "=0.22.1"
 serde = { version = "=1.0.229", features = ["derive"] }
@@ -43,5 +46,6 @@ rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_r
 rustls-platform-verifier = "=0.7.1"
 
 [dev-dependencies]
+klient = { path = ".", features = ["attrappen"] }
 server = { path = "../server" }
 tempfile = "=3.27.0"
