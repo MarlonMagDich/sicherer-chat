@@ -147,6 +147,16 @@ impl Sitzung {
         self.geraet.id()
     }
 
+    /// Signs a remote wipe command for the own device `geraet` (`loeschbefehl.rs`).
+    pub fn loeschbefehl_erstellen(&self, geraet: &[u8; 16], zeit: u64) -> Ergebnis<Vec<u8>> {
+        crate::loeschbefehl::erstellen(&self.konto, geraet, zeit)
+    }
+
+    /// Verifies a remote wipe command for this device of this account; returns its time.
+    pub fn loeschbefehl_pruefen(&self, befehl: &[u8]) -> Ergebnis<u64> {
+        crate::loeschbefehl::pruefen(&self.konto.identitaet(), &self.geraet.id(), befehl)
+    }
+
     /// TLS-encoded account identity (Ed25519 + ML-DSA-65 public keys).
     pub fn identitaet(&self) -> Ergebnis<Vec<u8>> {
         Ok(self.konto.identitaet().tls_serialize_detached()?)

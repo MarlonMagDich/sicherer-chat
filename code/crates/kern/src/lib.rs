@@ -7,6 +7,7 @@ pub mod gruppe;
 pub mod gruppeninfo;
 pub mod identitaet;
 pub mod kopplung;
+pub mod loeschbefehl;
 pub mod nachricht;
 pub mod passwort;
 pub mod polster;

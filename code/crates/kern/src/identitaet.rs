@@ -27,6 +27,8 @@ pub const ED25519_LAENGE: usize = 32;
 pub const MLDSA_SCHLUESSEL: usize = 1952;
 /// ML-DSA-65 signature length.
 pub const MLDSA_SIGNATUR: usize = 3309;
+/// Ed25519 signature length.
+pub const ED25519_SIGNATUR: usize = 64;
 /// Maximum username length in bytes.
 pub const NAME_MAX: usize = 64;
 
