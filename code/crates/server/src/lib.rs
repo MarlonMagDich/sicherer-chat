@@ -3,6 +3,7 @@
 //! opaque padded ciphertext (BA-04).
 
 pub mod ablauf;
+pub mod apns;
 pub mod attest;
 pub mod befehle;
 pub mod begrenzung;
@@ -96,6 +97,12 @@ pub struct Konfig {
     pub fcm: Option<Arc<fcm::Dienstkonto>>,
     /// Tests only (no env var): FCM endpoint of a local fake instead of Google.
     pub fcm_basis: Option<String>,
+    /// `CHAT_APNS_SCHLUESSEL` (access entry `apns-schluessel`, the `.p8`) with
+    /// `CHAT_APNS_SCHLUESSEL_ID`, `CHAT_APNS_TEAM`, `CHAT_APNS_THEMA`, `CHAT_APNS_UMGEBUNG`:
+    /// iOS pushes (BA-21); APNs is off without them.
+    pub apns: Option<Arc<apns::Zugang>>,
+    /// Tests only (no env var): APNs endpoint of a local fake.
+    pub apns_basis: Option<String>,
     /// Tests only (no env var): accept `http://127.0.0.1` Web Push endpoints.
     pub push_lokal: bool,
     /// `CHAT_MIN_FREI_MB`: free space the data directory keeps; below it new deposits and
@@ -137,6 +144,8 @@ impl Default for Konfig {
             vapid: None,
             fcm: None,
             fcm_basis: None,
+            apns: None,
+            apns_basis: None,
             push_lokal: false,
             min_frei: 1024 * 1024 * 1024,
             tor_standard: true,
@@ -200,6 +209,21 @@ impl Konfig {
         if let Some(v) = var("CHAT_FCM_DIENSTKONTO") {
             let json = json_oder_base64(v, "CHAT_FCM_DIENSTKONTO")?;
             k.fcm = Some(Arc::new(fcm::Dienstkonto::lesen(&json, false)?));
+        }
+        if let Some(p8) = var("CHAT_APNS_SCHLUESSEL") {
+            let pflicht = |n: &str| var(n).ok_or_else(|| format!("{n} missing (APNs)"));
+            let entwicklung = match var("CHAT_APNS_UMGEBUNG").as_deref() {
+                None | Some("produktion") => false,
+                Some("entwicklung") => true,
+                _ => return Err("CHAT_APNS_UMGEBUNG must be 'produktion' or 'entwicklung'".into()),
+            };
+            k.apns = Some(Arc::new(apns::Zugang::lesen(
+                &p8,
+                &pflicht("CHAT_APNS_SCHLUESSEL_ID")?,
+                &pflicht("CHAT_APNS_TEAM")?,
+                &pflicht("CHAT_APNS_THEMA")?,
+                entwicklung,
+            )?));
         }
         k.attestierung = match var("CHAT_ATTESTIERUNG").as_deref() {
             None | Some("pflicht") => true,
