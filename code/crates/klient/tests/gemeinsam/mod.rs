@@ -114,3 +114,23 @@ impl Geraet {
         panic!("key packages not uploaded");
     }
 }
+
+impl Testserver {
+    /// Pairs a new device to the account of `alt`; returns it after the chats were extended.
+    pub async fn koppeln(&self, alt: &Arc<Klient>) -> Geraet {
+        let neu = self.geraet();
+        let qr = neu.k.kopplung_starten().unwrap();
+        let a = tokio::spawn({
+            let alt = alt.clone();
+            async move { alt.geraet_koppeln(qr).await }
+        });
+        assert!(neu.k.kopplung_abwarten().await.unwrap());
+        neu.k
+            .clone()
+            .kopplung_abschliessen(PASSPHRASE.into())
+            .await
+            .unwrap();
+        a.await.unwrap().unwrap();
+        neu
+    }
+}

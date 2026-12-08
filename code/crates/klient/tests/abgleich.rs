@@ -1,29 +1,8 @@
 //! BA-19: own devices – pairing snapshot, own-device Welcomes, sync items, removal.
 mod gemeinsam;
 
-use std::sync::Arc;
-
-use gemeinsam::{Geraet, PASSPHRASE, Testserver};
-use klient::Klient;
+use gemeinsam::Testserver;
 use klient::kontakte::Kontaktzustand;
-
-/// Pairs a new device to the account of `alt`; returns it after the chats were extended.
-pub async fn koppeln(s: &Testserver, alt: &Arc<Klient>) -> Geraet {
-    let neu = s.geraet();
-    let qr = neu.k.kopplung_starten().unwrap();
-    let a = tokio::spawn({
-        let alt = alt.clone();
-        async move { alt.geraet_koppeln(qr).await }
-    });
-    assert!(neu.k.kopplung_abwarten().await.unwrap());
-    neu.k
-        .clone()
-        .kopplung_abschliessen(PASSPHRASE.into())
-        .await
-        .unwrap();
-    a.await.unwrap().unwrap();
-    neu
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn zweites_geraet_bekommt_chats_und_nachrichten() {
@@ -35,7 +14,7 @@ async fn zweites_geraet_bekommt_chats_und_nachrichten() {
     let chat = b.kontakt_qr_scannen(qr, false).await.unwrap().gruppe;
     a.eingang_abholen().await.unwrap();
 
-    let anna2 = koppeln(&s, &a).await;
+    let anna2 = s.koppeln(&a).await;
     let a2 = anna2.k.clone();
     a2.synchronisieren().await.unwrap();
     // Contact (with its verification state) and chat arrived through the Konto-Gruppe.
