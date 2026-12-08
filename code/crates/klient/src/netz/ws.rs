@@ -5,8 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
 use super::{Kanal, Zukunft};
@@ -15,18 +17,22 @@ use crate::fehler::{Ergebnis, KlientFehler};
 /// Largest frame accepted from the server (relay `MAX_WS` plus headroom).
 const MAX_RAHMEN: usize = 4 * 1024 * 1024;
 
-struct Tungstenite(WebSocketStream<MaybeTlsStream<TcpStream>>);
+struct Tungstenite<S>(WebSocketStream<S>);
+
+fn konfig() -> WebSocketConfig {
+    let mut konfig = WebSocketConfig::default();
+    konfig.max_message_size = Some(MAX_RAHMEN);
+    konfig.max_frame_size = Some(MAX_RAHMEN);
+    konfig
+}
 
 pub(crate) async fn verbinden(
     url: &str,
     tls: Option<Arc<rustls::ClientConfig>>,
 ) -> Ergebnis<Box<dyn Kanal>> {
-    let mut konfig = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
-    konfig.max_message_size = Some(MAX_RAHMEN);
-    konfig.max_frame_size = Some(MAX_RAHMEN);
     let verbinden = tokio_tungstenite::connect_async_tls_with_config(
         url,
-        Some(konfig),
+        Some(konfig()),
         false,
         tls.map(Connector::Rustls),
     );
@@ -34,10 +40,28 @@ pub(crate) async fn verbinden(
         .await
         .map_err(|_| KlientFehler::netzwerk())?
         .map_err(|_| KlientFehler::netzwerk())?;
+    let ws: WebSocketStream<MaybeTlsStream<TcpStream>> = ws;
     Ok(Box::new(Tungstenite(ws)))
 }
 
-impl Kanal for Tungstenite {
+/// WebSocket handshake over an already open stream (Tor, BA-20); `url` is `ws://host/path`.
+pub(crate) async fn ueber<S>(
+    url: &str,
+    strom: S,
+    fehler: fn() -> KlientFehler,
+) -> Ergebnis<Box<dyn Kanal>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let verbinden = tokio_tungstenite::client_async_with_config(url, strom, Some(konfig()));
+    let (ws, _) = tokio::time::timeout(Duration::from_secs(30), verbinden)
+        .await
+        .map_err(|_| fehler())?
+        .map_err(|_| fehler())?;
+    Ok(Box::new(Tungstenite(ws)))
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin + Send> Kanal for Tungstenite<S> {
     fn senden(&mut self, text: String) -> Zukunft<'_, Ergebnis<()>> {
         Box::pin(async move {
             self.0

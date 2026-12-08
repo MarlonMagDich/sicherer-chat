@@ -32,6 +32,16 @@ impl Testserver {
         }
     }
 
+    /// Also serves the onion path (`CHAT_ONION_ADRESSE`, BA-20) on `adresse`, where a local
+    /// tor's `HiddenServicePort 80` points.
+    pub async fn onion_lauschen(&self, adresse: &str) {
+        let listener = tokio::net::TcpListener::bind(adresse).await.unwrap();
+        let app = server::app(self.z.clone())
+            .layer(axum::Extension(server::begrenzung::Onion))
+            .into_make_service();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+    }
+
     /// Operator invite (as `server einladung anlegen`).
     pub fn einladung(&self) -> String {
         server::einladungen::einladung_anlegen(&self.z.db(), None, self.z.jetzt()).unwrap()

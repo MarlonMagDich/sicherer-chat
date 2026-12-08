@@ -62,6 +62,16 @@ impl KlientFehler {
         }
     }
 
+    /// Tor is on and the onion service is unreachable (BA-20). Never followed by a silent
+    /// fallback; the app offers „Ohne Tor verbinden“ only after the user confirms (D-26).
+    pub fn tor() -> Self {
+        Self::Netzwerk {
+            text: "Keine Verbindung über Tor. Der Chat-Server ist über das Tor-Netzwerk gerade \
+                   nicht erreichbar."
+                .to_owned(),
+        }
+    }
+
     pub fn gesperrt() -> Self {
         Self::Gesperrt {
             text: "Die App ist gesperrt. Bitte zuerst entsperren.".to_owned(),

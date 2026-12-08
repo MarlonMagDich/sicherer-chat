@@ -136,6 +136,13 @@ impl Begrenzer {
         f.retain(|_, w| w.start + w.dauer > jetzt);
     }
 
+    /// Counter keys (tests: which kind of key a path produced; values stay hashed).
+    #[doc(hidden)]
+    pub fn schluessel_fuer_tests(&self) -> Vec<String> {
+        let f = self.fenster.lock().unwrap_or_else(|e| e.into_inner());
+        f.keys().cloned().collect()
+    }
+
     /// Number of counters in memory.
     pub fn anzahl(&self) -> usize {
         self.fenster.lock().unwrap_or_else(|e| e.into_inner()).len()

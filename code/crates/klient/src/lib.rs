@@ -69,6 +69,8 @@ pub trait Beobachter: Send + Sync {
     fn kontakte_geaendert(&self);
     /// A chat changed (new message, delivery state, rule, ended); `gruppe` = chat id.
     fn chat_geaendert(&self, gruppe: String);
+    /// The built-in Tor client changed phase or progress (BA-20).
+    fn tor_geaendert(&self, status: netz::TorStatus);
 }
 
 /// The client core: the only object the apps hold. All methods are safe to call from any
@@ -95,6 +97,8 @@ pub struct Klient {
     pub(crate) loeschung: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     /// Weak self reference for tasks that must outlive a call (remote wipe).
     pub(crate) selbst: std::sync::Weak<Klient>,
+    /// Built-in Tor client when the core was created with an onion address (BA-20).
+    pub(crate) tor: std::sync::OnceLock<Arc<netz::Tor>>,
 }
 
 pub(crate) fn verbinden<T: Send + 'static>(
@@ -130,6 +134,7 @@ impl Klient {
             hintergrund: StdMutex::new(None),
             attrappe: AtomicBool::new(false),
             loeschung: StdMutex::new(None),
+            tor: std::sync::OnceLock::new(),
         })
     }
 
@@ -207,25 +212,62 @@ impl Klient {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Klient {
-    /// Core talking directly to `server` (e.g. `https://chat.marlonmagdich.de`), store in
-    /// `verzeichnis` (app sandbox, excluded from backups).
+    /// Core talking to `server` (e.g. `https://chat.marlonmagdich.de`), or through the built-in
+    /// Tor client to `onion` (`<56>.onion`, BA-20) when given; store in `verzeichnis` (app
+    /// sandbox, excluded from backups).
     #[uniffi::constructor]
     pub fn neu(
         server: String,
+        onion: Option<String>,
         verzeichnis: String,
         plattform: Option<Arc<dyn Plattformschluessel>>,
         passkeys: Option<Arc<dyn Passkeys>>,
         beobachter: Option<Arc<dyn Beobachter>>,
     ) -> Ergebnis<Arc<Self>> {
-        let t: Arc<dyn Transport> = Arc::new(Direkt::neu(&server)?);
-        Ok(Self::mit_transport(
+        let melder: Option<netz::tor::Melder> = beobachter.clone().map(|b| {
+            let m: netz::tor::Melder = Arc::new(move |s| b.tor_geaendert(s));
+            m
+        });
+        let tor = match onion {
+            Some(o) => Some(Arc::new(netz::Tor::neu(
+                &o,
+                std::path::Path::new(&verzeichnis),
+                melder,
+            )?)),
+            None => None,
+        };
+        let t: Arc<dyn Transport> = match &tor {
+            Some(t) => t.clone(),
+            None => Arc::new(Direkt::neu(&server)?),
+        };
+        let k = Self::mit_transport(
             t,
             verzeichnis.into(),
             plattform,
             passkeys,
             beobachter,
             kern::passwort::STANDARD,
-        ))
+        );
+        if let Some(t) = tor {
+            let _ = k.tor.set(t);
+        }
+        Ok(k)
+    }
+
+    /// State of the built-in Tor client (`Aus` without Tor); changes also arrive via
+    /// `Beobachter::tor_geaendert`.
+    pub fn tor_status(&self) -> netz::TorStatus {
+        self.tor
+            .get()
+            .map_or_else(netz::TorStatus::aus, |t| t.status())
+    }
+
+    /// Starts Tor now (app start) instead of on the first request; returns at once.
+    pub async fn tor_starten(&self) -> Ergebnis<()> {
+        if let Some(t) = self.tor.get() {
+            t.starten().await?;
+        }
+        Ok(())
     }
 
     /// Whether this device holds an account.

@@ -9,9 +9,11 @@ use std::pin::Pin;
 use crate::fehler::Ergebnis;
 
 pub mod http;
+pub mod tor;
 pub mod ws;
 
 pub use http::Direkt;
+pub use tor::{Tor, TorPhase, TorStatus};
 
 /// Boxed future returned by transport methods (object-safe async trait).
 pub type Zukunft<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
