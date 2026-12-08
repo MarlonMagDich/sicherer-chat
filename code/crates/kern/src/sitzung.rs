@@ -106,6 +106,11 @@ impl Sitzung {
         crate::kopplung::verschliessen(&self.anbieter, &self.konto, code, daten)
     }
 
+    /// Seals a report (BA-14 JSON) to the operator's X-Wing report key (envelope art 4).
+    pub fn meldung_verschliessen(&self, betreiber: &[u8], nutzlast: &[u8]) -> Ergebnis<Vec<u8>> {
+        crate::umschlag::meldung_verschliessen(&self.anbieter, betreiber, nutzlast)
+    }
+
     pub fn exportieren(&self) -> Ergebnis<Zeroizing<Vec<u8>>> {
         let a = Abbild {
             version: VERSION,

@@ -27,6 +27,7 @@
 		CECB1690608B513DADC01641 /* Einmal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FAF5FE3B106FF29888D43E /* Einmal.swift */; };
 		D6E4C8DD1D268294E0AF0BED /* Registrieren.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D805476A48DA2AE0C268C9C /* Registrieren.swift */; };
 		D772B688D2A8567136919E9E /* Geraetestufe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017A382AE4C23442429171E6 /* Geraetestufe.swift */; };
+		EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F946A54432CEAC84E32F10 /* Einstellungen.swift */; };
 		F8F561674BE6B96B94BCE48A /* SichererChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD7995510526453052DBF80 /* SichererChatApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -60,6 +61,7 @@
 		980F18FCC494EE4CF8914F9B /* Koppeln.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Koppeln.swift; sourceTree = "<group>"; };
 		A7B3179362E90B8692FCEDE9 /* QrScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrScanner.swift; sourceTree = "<group>"; };
 		B3D38AB120AE9FC1E00D0282 /* StartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartTests.swift; sourceTree = "<group>"; };
+		C1F946A54432CEAC84E32F10 /* Einstellungen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einstellungen.swift; sourceTree = "<group>"; };
 		CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entsperren.swift; sourceTree = "<group>"; };
 		DD8848FE51F95D95704D57B7 /* SichererChat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SichererChat.entitlements; sourceTree = "<group>"; };
 		E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geraeteschluessel.swift; sourceTree = "<group>"; };
@@ -154,6 +156,7 @@
 				823C443BE8A633D0FB97AE3A /* Chat.swift */,
 				FB11A84C36548834E652F834 /* Einfuehrung.swift */,
 				79FAF5FE3B106FF29888D43E /* Einmal.swift */,
+				C1F946A54432CEAC84E32F10 /* Einstellungen.swift */,
 				CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */,
 				017A382AE4C23442429171E6 /* Geraetestufe.swift */,
 				9685848BC7F9C8EEFA54E359 /* Gruppen.swift */,
@@ -268,6 +271,7 @@
 				7C136C0188683FDC0109754D /* Chat.swift in Sources */,
 				1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */,
 				CECB1690608B513DADC01641 /* Einmal.swift in Sources */,
+				EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */,
 				3B4193536484A0BA53C163DE /* Entsperren.swift in Sources */,
 				45C839B56D209B1127D9ADCF /* Geraeteschluessel.swift in Sources */,
 				D772B688D2A8567136919E9E /* Geraetestufe.swift in Sources */,

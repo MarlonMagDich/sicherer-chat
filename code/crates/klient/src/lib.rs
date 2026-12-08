@@ -21,6 +21,7 @@ pub mod kontakte;
 pub mod konto;
 pub mod kontogruppe;
 pub mod kopplung;
+pub mod melden;
 pub mod nachrichten;
 pub mod netz;
 pub mod notfall;

@@ -662,6 +662,10 @@ async fn annehmen_pruefen(
     {
         return Err(verwerfen());
     }
+    // Blocked accounts (BA-14, BA-22): discarded unseen, the sender learns nothing.
+    if crate::melden::ist_blockiert(&e.tresor, &b64(&identitaet))? {
+        return Err(verwerfen());
+    }
     // The username in the credential is self-asserted: the server directory entry of that name
     // must belong to the same account (PA2-02). Lookup errors discard too (fail closed).
     if !name_gehoert(api, e, &name, &identitaet)
