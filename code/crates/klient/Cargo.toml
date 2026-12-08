@@ -44,6 +44,14 @@ futures-util = "=0.3.34"
 # WebSocket TLS uses the OS trust store like reqwest (webpki-roots only satisfies the feature).
 rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-platform-verifier = "=0.7.1"
+# Tor (BA-20, D-26): Arti client with onion-service client and bridges (pluggable transports).
+# rustls instead of native-tls: one TLS stack on iOS and Android; Arti's dir cache uses the
+# SQLCipher-built rusqlite above (tor-dirmgr accepts rusqlite >=0.36,<0.43).
+arti-client = { version = "=0.49.0", default-features = false, features = ["tokio", "rustls", "compression", "onion-service-client", "bridge-client", "pt-client"] }
+# Plain HTTP/1.1 over the Arti stream (the onion address authenticates and encrypts end to end).
+hyper = { version = "=1.13.0", features = ["client", "http1"] }
+hyper-util = { version = "=0.1.21", features = ["tokio"] }
+http-body-util = "=0.1.5"
 
 [dev-dependencies]
 klient = { path = ".", features = ["attrappen"] }
