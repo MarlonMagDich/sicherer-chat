@@ -21,7 +21,7 @@ qualitaet:
   max_reparaturen: 3
 
 ablauf:
-  auto_weiter: true
+  auto_weiter: false   # paused 2026-12-08 (admin): only BA-34 until the account switch works; set back to true afterwards
   parallel_worktrees: true
   max_parallel: 2
   # modell_wahl: auto        # BA-20; fest | auto; missing = Werkstatt default (off = fest)
