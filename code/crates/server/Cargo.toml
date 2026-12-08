@@ -26,7 +26,12 @@ tracing-subscriber = "0.3"
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 # FCM (BA-14): RS256 for the service account JWT (already in the tree via rustls).
 aws-lc-rs = "1.19"
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
+# App Attest (BA-21): CBOR attestation object, X.509 chain to Apple's root, nonce extension.
+ciborium = "0.2"
+rustls-webpki = { version = "0.103", default-features = false, features = ["aws-lc-rs", "std"] }
+rustls-pki-types = "1"
+x509-parser = "0.18"
 
 [dev-dependencies]
 # Cross-check: proofs built by the real crypto core are accepted (BA-05).

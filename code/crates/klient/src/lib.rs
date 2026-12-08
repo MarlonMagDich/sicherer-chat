@@ -14,6 +14,7 @@ pub mod entsperren;
 pub mod fehler;
 pub mod fehlversuche;
 pub mod fernloeschen;
+pub mod geraete;
 pub mod geraeteabgleich;
 pub mod gruppen;
 pub mod kontakte;
@@ -101,6 +102,19 @@ pub struct Klient {
     pub(crate) selbst: std::sync::Weak<Klient>,
     /// Transport choice Tor/direct of `neu` (BA-20); unset for `mit_transport` (tests).
     pub(crate) wahl: std::sync::OnceLock<Arc<netz::Wahl>>,
+    /// App Attest / Play Integrity of the app (BA-21), see [`Klient::attestierung_setzen`].
+    attestierer: StdMutex<Option<Arc<dyn kopplung::Attestierung>>>,
+    /// Tests only: server device key instead of the pinned one (`geraete.rs`).
+    pub(crate) test_geraeteschluessel: StdMutex<Option<Vec<u8>>>,
+}
+
+impl Klient {
+    pub(crate) fn attestierer(&self) -> Option<Arc<dyn kopplung::Attestierung>> {
+        self.attestierer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
 }
 
 pub(crate) fn verbinden<T: Send + 'static>(
@@ -138,6 +152,8 @@ impl Klient {
             vorne: AtomicBool::new(true),
             loeschung: StdMutex::new(None),
             wahl: std::sync::OnceLock::new(),
+            attestierer: StdMutex::new(None),
+            test_geraeteschluessel: StdMutex::new(None),
         })
     }
 
@@ -151,6 +167,12 @@ impl Klient {
             return Err(KlientFehler::netzwerk());
         }
         let g = self.zustand.lock().await;
+        if g.as_ref().is_some_and(|e| e.fernloeschen) {
+            // Removed with a wipe command (BA-21 T06), seen by an earlier call: wipe now.
+            drop(g);
+            crate::fernloeschen::ausfuehren(self).await;
+            return Err(KlientFehler::gesperrt());
+        }
         tokio::sync::MutexGuard::try_map(g, Option::as_mut).map_err(|_| KlientFehler::gesperrt())
     }
 
@@ -389,10 +411,17 @@ impl Klient {
             &einladung,
             &passphrase,
             self.argon2,
+            self.attestierer(),
         )
         .await?;
         self.uebernehmen(e).await;
         Ok(())
+    }
+
+    /// Sets the platform attestation (App Attest / Play Integrity, D-27) used by registration
+    /// and pairing. Without it the server refuses new devices.
+    pub fn attestierung_setzen(&self, a: Arc<dyn kopplung::Attestierung>) {
+        *self.attestierer.lock().unwrap_or_else(|e| e.into_inner()) = Some(a);
     }
 
     pub async fn entsperren_mit_passphrase(self: Arc<Self>, passphrase: String) -> Ergebnis<()> {

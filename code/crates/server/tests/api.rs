@@ -115,6 +115,17 @@ impl Umgebung {
         name: &str,
         einladung: Option<&str>,
     ) -> (StatusCode, Value, Geraet) {
+        self.registrieren_mit(name, einladung, |_| Value::Null)
+            .await
+    }
+
+    /// [`Self::registrieren`] with an attestation built from the signed message (BA-21).
+    async fn registrieren_mit(
+        &self,
+        name: &str,
+        einladung: Option<&str>,
+        attest: impl Fn(&[u8]) -> Value,
+    ) -> (StatusCode, Value, Geraet) {
         let g = Geraet::neu();
         let h = self.herausforderung().await;
         let credential = format!("credential:{name}").into_bytes();
@@ -135,7 +146,8 @@ impl Umgebung {
                         "postfach": b64(&g.postfach()),
                         "signatur_ed25519": b64(&g.ed(&n)),
                         "signatur_mldsa": b64(&g.mldsa(&n)),
-                    }
+                    },
+                    "attestierung": attest(&n),
                 })),
             )
             .await;
@@ -1537,6 +1549,16 @@ async fn gruppe_token_fenster_neue_und_entfernte_mitglieder() {
 impl Umgebung {
     /// Registers `g` as a further device with `ticket`; returns (status, body).
     async fn geraet_hinzufuegen(&self, g: &Geraet, ticket: &[u8; 32]) -> (StatusCode, Value) {
+        self.geraet_hinzufuegen_mit(g, ticket, |_| Value::Null)
+            .await
+    }
+
+    async fn geraet_hinzufuegen_mit(
+        &self,
+        g: &Geraet,
+        ticket: &[u8; 32],
+        attest: impl Fn(&[u8]) -> Value,
+    ) -> (StatusCode, Value) {
         let h = self.herausforderung().await;
         let credential = b"credential:weiteres".to_vec();
         let n = server::geraete::geraet_nachricht(&h, &g.postfach(), &credential, ticket);
@@ -1554,7 +1576,32 @@ impl Umgebung {
                     "postfach": b64(&g.postfach()),
                     "signatur_ed25519": b64(&g.ed(&n)),
                     "signatur_mldsa": b64(&g.mldsa(&n)),
-                }
+                },
+                "attestierung": attest(&n),
+            })),
+        )
+        .await
+    }
+
+    /// `DELETE /api/geraete/{id}` signed by device `g` (BA-21 T06).
+    async fn entfernen_signiert(
+        &self,
+        sitzung: &str,
+        g: &Geraet,
+        id: i64,
+        loeschbefehl: Option<&[u8]>,
+    ) -> (StatusCode, Value) {
+        let h = self.herausforderung().await;
+        let n = server::geraete::entfernen_nachricht(&h, id);
+        self.json(
+            Method::DELETE,
+            &format!("/api/geraete/{id}"),
+            Some(sitzung),
+            Some(json!({
+                "herausforderung": b64(&h),
+                "signatur_ed25519": b64(&g.ed(&n)),
+                "signatur_mldsa": b64(&g.mldsa(&n)),
+                "loeschbefehl": loeschbefehl.map(b64),
             })),
         )
         .await
@@ -1628,8 +1675,18 @@ async fn geraet_hinzufuegen_liste_entfernen() {
         u.json(Method::DELETE, &pfad(id2), Some(&sb), None).await.0,
         StatusCode::NOT_FOUND
     );
+    // Another device needs a command signed by the calling device (BA-21 T06).
+    let (s, v) = u.json(Method::DELETE, &pfad(id2), Some(&s1), None).await;
     assert_eq!(
-        u.json(Method::DELETE, &pfad(id2), Some(&s1), None).await.0,
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("signatur_ungueltig"))
+    );
+    assert_eq!(
+        u.entfernen_signiert(&s1, &Geraet::neu(), id2, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        u.entfernen_signiert(&s1, &g1, id2, None).await.0,
         StatusCode::NO_CONTENT
     );
     assert_eq!(
@@ -1879,14 +1936,7 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
     let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
     let id2 = v["geraete"][1]["id"].as_i64().unwrap();
     assert_eq!(
-        u.json(
-            Method::DELETE,
-            &format!("/api/geraete/{id2}"),
-            Some(&s1),
-            None
-        )
-        .await
-        .0,
+        u.entfernen_signiert(&s1, &g1, id2, None).await.0,
         StatusCode::NO_CONTENT
     );
     assert_eq!(abos(&u), 0);
@@ -1976,4 +2026,298 @@ async fn meldungen_nur_chiffrat_begrenzt_und_fuer_betreiber_lesbar() {
         )
         .await;
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+}
+
+// ---------------------------------------------------------------- attestation (BA-21)
+
+/// Test verifier: accepts `{art: "test", daten: b64(SHA-256(message))}`, i.e. only an
+/// attestation made for exactly this registration/pairing message.
+#[derive(Debug)]
+struct TestPruefer;
+
+impl server::attest::Pruefer for TestPruefer {
+    fn pruefen<'a>(
+        &'a self,
+        n: &'a server::attest::Nachweis,
+        nachricht: [u8; 32],
+        _: u64,
+    ) -> server::attest::Zukunft<'a> {
+        Box::pin(async move {
+            if n.art == "test" && n.daten == b64(&nachricht) {
+                Ok(server::attest::Stufe::Geprueft)
+            } else {
+                Err("test")
+            }
+        })
+    }
+}
+
+fn echt(n: &[u8]) -> Value {
+    json!({ "art": "test", "daten": b64(&hash(n)) })
+}
+
+fn mit_attestierung(geheim: [u8; 64]) -> impl FnOnce(&mut Konfig) {
+    move |k| {
+        k.attestierung = true;
+        k.pruefer = Arc::new(TestPruefer);
+        k.geraeteschluessel = Some(Arc::new(
+            server::bestaetigung::Schluessel::aus_geheimnis(&geheim).unwrap(),
+        ));
+    }
+}
+
+fn stufe(u: &Umgebung, name: &str) -> Vec<(Option<String>, Option<Vec<u8>>)> {
+    u.z.db()
+        .prepare(
+            "SELECT g.stufe, g.bestaetigung FROM geraete g JOIN konten k ON k.id = g.konto
+             WHERE k.name = ?1 ORDER BY g.id",
+        )
+        .unwrap()
+        .query_map([name], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn registrierung_nur_mit_attestierung() {
+    let geheim = zufall::<64>();
+    let u = Umgebung::mit(mit_attestierung(geheim));
+    let e = u.einladung();
+    // Without a valid invite the attestation is never looked at (no Play Integrity quota).
+    let (s, v, _) = u.registrieren("anna", Some("falsch")).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("einladung_ungueltig"))
+    );
+    // A manipulated client without attestation: refused, the invite is not used up.
+    let (s, v, _) = u.registrieren("anna", Some(&e)).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("attestierung_fehlt"))
+    );
+    // An attestation for another message (replayed, other challenge or keys): refused.
+    let (s, v, _) = u
+        .registrieren_mit("anna", Some(&e), |_| echt(b"andere nachricht"))
+        .await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("attestierung_ungueltig"))
+    );
+    let (s, v, _) = u
+        .registrieren_mit(
+            "anna",
+            Some(&e),
+            |n| json!({"art": "apple", "daten": b64(&hash(n))}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(stufe(&u, "anna").len(), 0);
+
+    let (s, v, g1) = u.registrieren_mit("anna", Some(&e), echt).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let s1 = v["sitzung"].as_str().unwrap().to_string();
+    // Only the level and its confirmation are stored; the confirmation verifies in kern.
+    let o = kern::release::oeffentlich(&geheim).unwrap();
+    let st = stufe(&u, "anna");
+    assert_eq!(st[0].0.as_deref(), Some("app"));
+    assert_eq!(
+        kern::geraetebestaetigung::pruefen(&o, b"credential:anna", st[0].1.as_ref().unwrap())
+            .unwrap(),
+        kern::geraetebestaetigung::Stufe::App
+    );
+
+    // Pairing: without or with a foreign attestation refused, with one accepted.
+    let g2 = g1.weiteres();
+    let t = u.ticket(&s1).await;
+    let (s, v) = u.geraet_hinzufuegen(&g2, &t).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("attestierung_fehlt"))
+    );
+    let t = u.ticket(&s1).await;
+    let (s, _) = u.geraet_hinzufuegen_mit(&g2, &t, |_| echt(b"x")).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let t = u.ticket(&s1).await;
+    let (s, v) = u.geraet_hinzufuegen_mit(&g2, &t, echt).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+
+    // Contacts see each device with its confirmation in the directory.
+    let (sb, _) = {
+        let e = u.einladung();
+        let (s, v, g) = u.registrieren_mit("bert", Some(&e), echt).await;
+        assert_eq!(s, StatusCode::CREATED);
+        (v["sitzung"].as_str().unwrap().to_string(), g)
+    };
+    let (s, v) = u
+        .json(Method::GET, "/api/verzeichnis/anna", Some(&sb), None)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let ausweise = v["ausweise"].as_array().unwrap();
+    let best = v["bestaetigungen"].as_array().unwrap();
+    assert_eq!((ausweise.len(), best.len()), (2, 2));
+    for (a, b) in ausweise.iter().zip(best) {
+        let a = server::aus_b64(a.as_str().unwrap()).unwrap();
+        let b = server::aus_b64(b.as_str().unwrap()).unwrap();
+        kern::geraetebestaetigung::pruefen(&o, &a, &b).unwrap();
+    }
+    let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
+    assert_eq!(v["geraete"][1]["stufe"], "app");
+    assert!(v["geraete"][1]["bestaetigung"].is_string());
+}
+
+#[tokio::test]
+async fn schalter_aus_ohne_attestierung() {
+    let u = Umgebung::mit(|k| {
+        mit_attestierung(zufall::<64>())(k);
+        k.attestierung = false;
+    });
+    let e = u.einladung();
+    let (s, _, _) = u.registrieren("anna", Some(&e)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(stufe(&u, "anna"), vec![(None, None)]);
+    // An invalid attestation does not block, it only gives no level.
+    let e = u.einladung();
+    let (s, _, _) = u.registrieren_mit("bert", Some(&e), |_| echt(b"x")).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(stufe(&u, "bert"), vec![(None, None)]);
+}
+
+#[tokio::test]
+async fn bestaetigung_nachgetragen_beim_start() {
+    let verzeichnis = tempfile::tempdir().unwrap();
+    let mut k = Konfig {
+        daten: verzeichnis.path().join("daten"),
+        ..Konfig::default()
+    };
+    k.attestierung = true;
+    k.pruefer = Arc::new(TestPruefer);
+    let z = Zustand::oeffnen(k.clone(), Arc::new(TestUhr::neu(START))).unwrap();
+    {
+        let u = Umgebung {
+            z: z.clone(),
+            uhr: Arc::new(TestUhr::neu(START)),
+            app: server::app(z.clone()),
+            _verzeichnis: tempfile::tempdir().unwrap(),
+        };
+        let e = u.einladung();
+        assert_eq!(
+            u.registrieren_mit("anna", Some(&e), echt).await.0,
+            StatusCode::CREATED
+        );
+        assert_eq!(stufe(&u, "anna")[0].1, None);
+    }
+    drop(z);
+    let geheim = zufall::<64>();
+    k.geraeteschluessel = Some(Arc::new(
+        server::bestaetigung::Schluessel::aus_geheimnis(&geheim).unwrap(),
+    ));
+    let z = Zustand::oeffnen(k, Arc::new(TestUhr::neu(START))).unwrap();
+    let b: Vec<u8> = z
+        .db()
+        .query_row("SELECT bestaetigung FROM geraete", [], |r| r.get(0))
+        .unwrap();
+    kern::geraetebestaetigung::pruefen(
+        &kern::release::oeffentlich(&geheim).unwrap(),
+        b"credential:anna",
+        &b,
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn entfernen_mit_loeschauftrag() {
+    let u = Umgebung::neu();
+    let (s1, g1) = u.konto("anna").await;
+    let g2 = g1.weiteres();
+    let t = u.ticket(&s1).await;
+    let (_, v) = u.geraet_hinzufuegen(&g2, &t).await;
+    let s2 = v["sitzung"].as_str().unwrap().to_string();
+    let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
+    let id2 = v["geraete"][1]["id"].as_i64().unwrap();
+    // A stolen session token alone cannot remove another device.
+    assert_eq!(
+        u.json(
+            Method::DELETE,
+            &format!("/api/geraete/{id2}"),
+            Some(&s1),
+            None
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    // A device of another account signing with its own keys: refused.
+    let (sb, gb) = u.konto("bert").await;
+    assert_eq!(
+        u.entfernen_signiert(&s1, &gb, id2, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        u.entfernen_signiert(&sb, &gb, id2, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let befehl = vec![5u8; 3390];
+    let (s, v) = u.entfernen_signiert(&s1, &g1, id2, Some(&befehl)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    assert_eq!(
+        u.json(Method::GET, "/api/geraete", Some(&s2), None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    // The lost device's login yields the wipe command – only with its keys.
+    let (s, v) = anmelden(&u, &g2).await;
+    assert_eq!(s, StatusCode::GONE);
+    assert_eq!(v["fehler"], "geraet_entfernt");
+    assert_eq!(
+        server::aus_b64(v["loeschbefehl"].as_str().unwrap()).unwrap(),
+        befehl
+    );
+    let mut fremd = Geraet::neu();
+    fremd.ed_pk = g2.ed_pk;
+    assert_eq!(anmelden(&u, &fremd).await.0, StatusCode::FORBIDDEN);
+    // Kept LOESCHAUFTRAG_TAGE days.
+    u.uhr
+        .vorstellen((server::geraete::LOESCHAUFTRAG_TAGE as u64 + 2) * 86_400);
+    server::ablauf::aufraeumen(&u.z).await.unwrap();
+    assert_eq!(anmelden(&u, &g2).await.0, StatusCode::FORBIDDEN);
+    // Self-removal still needs no signature (emergency wipe).
+    let (_, v) = anmelden(&u, &g1).await;
+    let s1 = v["sitzung"].as_str().unwrap().to_string();
+    let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
+    let id1 = v["geraete"][0]["id"].as_i64().unwrap();
+    assert_eq!(
+        u.json(
+            Method::DELETE,
+            &format!("/api/geraete/{id1}"),
+            Some(&s1),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
+async fn konto_loeschen_entfernt_loeschauftraege() {
+    let u = Umgebung::neu();
+    let (s1, g1) = u.konto("anna").await;
+    let g2 = g1.weiteres();
+    let t = u.ticket(&s1).await;
+    u.geraet_hinzufuegen(&g2, &t).await;
+    let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
+    let id2 = v["geraete"][1]["id"].as_i64().unwrap();
+    let (s, _) = u.entfernen_signiert(&s1, &g1, id2, Some(&[5u8; 64])).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let anzahl = |u: &Umgebung| -> i64 {
+        u.z.db()
+            .query_row("SELECT COUNT(*) FROM loeschauftraege", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(anzahl(&u), 1);
+    // Deleting the account also drops its queued wipe commands (deletion promise).
+    let (s, _) = u.json(Method::DELETE, "/api/konto", Some(&s1), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(anzahl(&u), 0);
+    assert_eq!(anmelden(&u, &g2).await.0, StatusCode::FORBIDDEN);
 }

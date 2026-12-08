@@ -13,17 +13,19 @@
 //! 4. Existing device: waits until the new device is listed, then adds it to every chat
 //!    (`geraeteabgleich.rs`, retried until its key packages are online).
 //!
-//! Attestation (D-27, BA-21): [`attestierung`] is the hook for App Attest / Play Integrity over
-//! the server challenge; empty until then.
+//! Attestation (D-27, BA-21): the app's [`Attestierung`] attests over SHA-256 of the signed
+//! registration/pairing message (contains the server challenge); sent as `attestierung`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::api::{aus_b64, b64, feld, feld_b64};
+use crate::entsperren::PlattformFehler;
 use crate::fehler::{Ergebnis, KlientFehler};
 use crate::konto::{self, Einstellungen, Geraetedaten, Kontodaten};
 use crate::netz::Methode;
@@ -76,9 +78,48 @@ pub struct GeraetAnsicht {
     pub name: String,
 }
 
-/// Hook for the attestation object over the server challenge (BA-21). `None` = not sent.
-pub fn attestierung(_herausforderung: &[u8; 32]) -> Option<Vec<u8>> {
-    None
+/// Platform attestation (D-27), implemented by the app (BA-22/BA-24). Called from a background
+/// thread; may block while the platform API answers.
+#[uniffi::export(with_foreign)]
+pub trait Attestierung: Send + Sync {
+    /// Attests this app installation over `client_daten_hash` (SHA-256 of the message the server
+    /// checks, 32 bytes). iOS: `DCAppAttestService.generateKey` + `attestKey(_:clientDataHash:)`
+    /// → `art` „apple“, `daten` = base64 of the attestation object. Android: Play Integrity
+    /// standard request with `requestHash` = base64url (no padding) of the hash → `art`
+    /// „google“, `daten` = the token. `warnung`: the app's own jailbreak/root checks found
+    /// something.
+    fn attestieren(&self, client_daten_hash: Vec<u8>) -> Result<AttestNachweis, PlattformFehler>;
+}
+
+/// Answer of [`Attestierung::attestieren`].
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AttestNachweis {
+    pub art: String,
+    pub daten: String,
+    pub warnung: bool,
+}
+
+/// The `attestierung` field for registration/pairing over `nachricht`; `None` without a
+/// platform attestation (the server then refuses while enforcement is on).
+pub(crate) async fn attestierung(
+    a: Option<Arc<dyn Attestierung>>,
+    nachricht: &[u8],
+) -> Ergebnis<Option<Value>> {
+    let Some(a) = a else {
+        return Ok(None);
+    };
+    let h = Sha256::digest(nachricht).to_vec();
+    let n = verbinden(
+        tokio::task::spawn_blocking(move || {
+            a.attestieren(h).map_err(|_| {
+                KlientFehler::eingabe("Dieses Gerät konnte nicht als echte App bestätigt werden.")
+            })
+        })
+        .await,
+    )?;
+    Ok(Some(
+        json!({ "art": n.art, "daten": n.daten, "warnung": n.warnung }),
+    ))
 }
 
 /// Channel and code of a pairing QR; `None` if it is none of this app.
@@ -199,11 +240,12 @@ impl Klient {
         }
         let g = Geraetedaten::neu(&kern)?;
         let h = self.api.herausforderung().await?;
-        let _attest = attestierung(&h);
+        let nachricht = kern.geraet_nachricht(&h, &g.postfach, &g.credential, &ticket)?;
+        let attest = attestierung(self.attestierer(), &nachricht).await?;
         let signatur = kern.geraet_signieren(&h, &g.postfach, &g.credential, &ticket)?;
         let (sitzung, name) = self
             .api
-            .geraet_hinzufuegen(&ticket, &h, &g.geraet(&kern, signatur))
+            .geraet_hinzufuegen(&ticket, &h, &g.geraet(&kern, signatur), attest)
             .await?;
         if name != kern.benutzername() {
             return Err(fehlgeschlagen());
@@ -309,20 +351,41 @@ impl Klient {
         {
             return Err(KlientFehler::server("eigenes_geraet"));
         }
+        // Without the target's device id no wipe command can be built: refuse instead of
+        // removing the device without wiping it.
         let geraet = eigene_geraete(self)
             .await?
             .into_iter()
             .find(|g| g.id == id)
-            .map(|g| g.geraet);
+            .ok_or_else(|| KlientFehler::server("nicht_gefunden"))?
+            .geraet;
+        let ziel: [u8; 16] = aus_b64(&geraet)
+            .ok()
+            .and_then(|g| <[u8; 16]>::try_from(g).ok())
+            .ok_or_else(|| KlientFehler::server("ungueltig"))?;
         crate::nachrichten::mit_lauf!(self, l, {
+            // Account-signed command; the lost device gets the wipe command at its next
+            // login attempt (BA-21 T06).
+            let h = l.api.herausforderung().await?;
+            let (ed, ml) = l.e.kern.geraet_entfernen_signieren(&h, id)?;
+            let loeschbefehl = b64(&l.e.kern.loeschbefehl_erstellen(&ziel, l.jetzt())?);
+            let body = json!({
+                "herausforderung": b64(&h),
+                "signatur_ed25519": b64(&ed),
+                "signatur_mldsa": b64(&ml),
+                "loeschbefehl": loeschbefehl,
+            });
             l.api
-                .mit(l.e, Methode::Delete, &format!("/api/geraete/{id}"), None)
+                .mit(
+                    l.e,
+                    Methode::Delete,
+                    &format!("/api/geraete/{id}"),
+                    Some(&body),
+                )
                 .await?;
             // Its leaves leave every chat by commit, so it cannot read the next epoch.
             let _ = crate::geraeteabgleich::geraete_abgleichen(&mut l, None).await;
-            if let Some(g) = geraet {
-                crate::kontogruppe::eintrag_setzen(&mut l, &format!("geraet:{g}"), Value::Null)?;
-            }
+            crate::kontogruppe::eintrag_setzen(&mut l, &format!("geraet:{geraet}"), Value::Null)?;
             Ok(())
         })
     }

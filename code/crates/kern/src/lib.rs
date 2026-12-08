@@ -3,6 +3,7 @@
 
 pub mod anbieter;
 pub mod fehler;
+pub mod geraetebestaetigung;
 pub mod gruppe;
 pub mod gruppeninfo;
 pub mod identitaet;

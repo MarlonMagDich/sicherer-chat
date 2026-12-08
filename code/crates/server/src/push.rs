@@ -12,7 +12,8 @@
 //! - `GET /api/push` → `{vapid: <public key b64url> | null, arten: [...]}`
 //! - `PUT /api/push {art, ziel}` (session): one subscription per device; `art` = `webpush`
 //!   (`ziel` = endpoint URL of a known push service) or `fcm` (`ziel` = FCM registration token,
-//!   [`crate::fcm`], BA-14); `apns` (BA-15) is a further [`Anbieter`].
+//!   [`crate::fcm`], BA-14) or `apns` (`ziel` = APNs device token, hex; [`crate::apns`],
+//!   BA-21: alert „Neue Nachricht“, the only push with visible text, still without content).
 //! - `DELETE /api/push` (session): push off for this device.
 //!
 //! Wake-ups: mailboxes are not linked to accounts, so a device with push on is remembered for
@@ -56,7 +57,7 @@ pub enum Zustellung {
 
 pub(crate) type Zukunft<'a> = Pin<Box<dyn Future<Output = Zustellung> + Send + 'a>>;
 
-/// A push provider. Web Push now; FCM (BA-14) and APNs (BA-15) plug in with their own `art`.
+/// A push provider (`art`): Web Push, FCM (BA-14), APNs (BA-21).
 pub trait Anbieter: Send + Sync {
     /// Checks a subscription target before it is stored.
     fn ziel_pruefen(&self, ziel: &str) -> bool;
@@ -82,6 +83,12 @@ impl Verteiler {
             anbieter.insert(
                 "fcm",
                 Arc::new(crate::fcm::Fcm::neu(f, k.fcm_basis.clone())),
+            );
+        }
+        if let Some(a) = k.apns.clone() {
+            anbieter.insert(
+                "apns",
+                Arc::new(crate::apns::Apns::neu(a, k.apns_basis.clone())),
             );
         }
         Self {

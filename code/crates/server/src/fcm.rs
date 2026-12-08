@@ -84,12 +84,12 @@ impl Dienstkonto {
     }
 
     /// The signed JWT assertion for the token exchange.
-    fn behauptung(&self, jetzt: u64) -> Option<String> {
+    fn behauptung(&self, jetzt: u64, scope: &str) -> Option<String> {
         let kopf = URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256","typ":"JWT"}"#);
         let inhalt = URL_SAFE_NO_PAD.encode(
             json!({
                 "iss": self.email,
-                "scope": SCOPE,
+                "scope": scope,
                 "aud": self.token_uri,
                 "iat": jetzt,
                 "exp": jetzt + 3600,
@@ -136,36 +136,7 @@ impl Fcm {
     }
 
     async fn zugang(&self, jetzt: u64) -> Option<String> {
-        if let Some((t, bis)) = self
-            .token
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            && *bis > jetzt + 60
-        {
-            return Some(t.clone());
-        }
-        let body = format!(
-            "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={}",
-            self.konto.behauptung(jetzt)?
-        );
-        let a = self
-            .client
-            .post(&self.konto.token_uri)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .body(body)
-            .send()
-            .await
-            .ok()?;
-        if !a.status().is_success() {
-            tracing::warn!(status = a.status().as_u16(), "fcm token exchange rejected");
-            return None;
-        }
-        let v: Value = serde_json::from_slice(&a.bytes().await.ok()?).ok()?;
-        let t = v["access_token"].as_str()?.to_owned();
-        let dauer = v["expires_in"].as_u64().unwrap_or(3600);
-        *self.token.lock().unwrap_or_else(|e| e.into_inner()) = Some((t.clone(), jetzt + dauer));
-        Some(t)
+        zugang(&self.client, &self.konto, SCOPE, &self.token, jetzt).await
     }
 
     /// The request body: token plus a constant marker – nothing about the message.
@@ -178,6 +149,45 @@ impl Fcm {
             }
         })
     }
+}
+
+/// OAuth access token for `scope` (cached in `cache` until shortly before expiry).
+pub(crate) async fn zugang(
+    client: &reqwest::Client,
+    konto: &Dienstkonto,
+    scope: &str,
+    cache: &Mutex<Option<(String, u64)>>,
+    jetzt: u64,
+) -> Option<String> {
+    if let Some((t, bis)) = cache.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && *bis > jetzt + 60
+    {
+        return Some(t.clone());
+    }
+    let body = format!(
+        "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={}",
+        konto.behauptung(jetzt, scope)?
+    );
+    let a = client
+        .post(&konto.token_uri)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .await
+        .ok()?;
+    if !a.status().is_success() {
+        tracing::warn!(
+            status = a.status().as_u16(),
+            scope,
+            "oauth token exchange rejected"
+        );
+        return None;
+    }
+    let v: Value = serde_json::from_slice(&a.bytes().await.ok()?).ok()?;
+    let t = v["access_token"].as_str()?.to_owned();
+    let dauer = v["expires_in"].as_u64().unwrap_or(3600);
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((t.clone(), jetzt + dauer));
+    Some(t)
 }
 
 /// FCM registration tokens: URL-safe base64 plus `:`; length well below 4 KiB.
@@ -244,7 +254,7 @@ impl Anbieter for Fcm {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use aws_lc_rs::encoding::AsDer;
     use aws_lc_rs::rsa::KeySize;
@@ -256,7 +266,7 @@ mod tests {
 
     type Log = Arc<Mutex<Vec<(String, String, String)>>>;
 
-    fn konto_json(port: u16) -> (String, Vec<u8>) {
+    pub(crate) fn konto_json(port: u16) -> (String, Vec<u8>) {
         let k = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
         let der = AsDer::<aws_lc_rs::encoding::Pkcs8V1Der>::as_der(&k).unwrap();
         let pem = format!(

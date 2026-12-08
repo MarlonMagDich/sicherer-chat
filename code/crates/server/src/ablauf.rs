@@ -60,6 +60,7 @@ pub async fn aufraeumen(z: &Zustand) -> Result<Bericht, Fehler> {
             [heute - crate::einladungen::EINLADUNGEN_FENSTER_TAGE],
         )?;
         b.sitzungen = tx.execute("DELETE FROM sitzungen WHERE ablauf_tag < ?1", [heute])?;
+        tx.execute("DELETE FROM loeschauftraege WHERE ablauf_tag < ?1", [heute])?;
         b.schluesselpakete = tx.execute(
             "DELETE FROM schluesselpakete WHERE tag <= ?1",
             params![heute - SCHLUESSELPAKET_TAGE],

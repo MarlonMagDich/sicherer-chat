@@ -35,7 +35,19 @@ impl Serversitzung {
 /// Challenge login (`POST /api/herausforderung`, `POST /api/anmeldung`): the device signs
 /// `"sicherer-chat/anmeldung/v1\0" ‖ challenge` with Ed25519 and the account ML-DSA-65 key.
 pub async fn anmelden(api: &Api, e: &mut Entsperrt) -> Ergebnis<()> {
-    let token = anmelden_mit(api, &e.kern).await?;
+    let token = match anmelden_mit(api, &e.kern).await {
+        Ok(t) => t,
+        Err(f) => {
+            // Removed from another own device with a wipe command (BA-21 T06): only a command
+            // signed by this account for this device counts.
+            if let Some(b) = api.loeschbefehl_nehmen()
+                && e.kern.loeschbefehl_pruefen(&b).is_ok()
+            {
+                e.fernloeschen = true;
+            }
+            return Err(f);
+        }
+    };
     e.server.setzen(token);
     Ok(())
 }

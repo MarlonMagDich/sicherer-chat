@@ -742,7 +742,10 @@ async fn loeschen_entfernt_postfaecher() {
     assert_eq!(u.anzahl("SELECT COUNT(*) FROM nachrichten"), 3);
     assert_eq!(u.anzahl("SELECT COUNT(*) FROM lesemarken WHERE art = 3"), 2);
 
-    let (s, _) = u.http("DELETE", "/api/geraete/4", &a, Body::empty()).await;
+    // Removed by itself (removing it from device 1 needs a signed command, BA-21 T06).
+    let (s, _) = u
+        .http("DELETE", "/api/geraete/4", &u.sitzung(4), Body::empty())
+        .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     assert_eq!(
         u.anzahl("SELECT COUNT(*) FROM nachrichten"),

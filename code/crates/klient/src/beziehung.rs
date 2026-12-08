@@ -486,6 +486,7 @@ async fn aufbauen_in_gruppe(
         geraete: infos.iter().map(KontaktGeraet::von).collect(),
         weg,
         angelegt: jetzt_ms(),
+        neues_geraet: false,
     };
     let k = kontakte::speichern(&e.tresor, k)?;
     konto::speichern(e)?;
@@ -726,6 +727,7 @@ async fn annehmen_pruefen(
         geraete: fremde.iter().map(KontaktGeraet::von).collect(),
         weg,
         angelegt: jetzt_ms(),
+        neues_geraet: false,
     };
     let k = kontakte::speichern(&e.tresor, k)?;
     konto::speichern(e)?;
@@ -790,6 +792,7 @@ pub fn annehmen(e: &mut Entsperrt, gruppe: &str) -> Ergebnis<Kontakt> {
         geraete: fremde.iter().map(KontaktGeraet::von).collect(),
         weg: Weg::Name,
         angelegt: jetzt_ms(),
+        neues_geraet: false,
     };
     let k = kontakte::speichern(&e.tresor, k)?;
     l.anfragen.retain(|x| x.gruppe != gruppe);

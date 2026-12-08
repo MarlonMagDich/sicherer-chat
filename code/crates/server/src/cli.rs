@@ -5,6 +5,8 @@
 //! - `server registrierung` prints the current registration mode.
 //! - `server registrierung offen|einladung` switches it (overrides `CHAT_REGISTRIERUNG`).
 //! - `server meldungen` lists sealed reports; `server meldungen loeschen <id>` deletes one.
+//! - `server geraeteschluessel` prints the public device-confirmation key (base64, BA-21) of
+//!   `CHAT_GERAETE_SCHLUESSEL`, the value the apps pin.
 
 use crate::{Konfig, Registrierung, Zustand, ablauf::SystemUhr, db, einladungen, konto, meldungen};
 
@@ -12,7 +14,8 @@ pub const HILFE: &str = "usage: server                                 run the s
        server einladung                       new registration invite (7 days)
        server einladung zurueckziehen <code>  revoke an unused invite (code or id)
        server registrierung [offen|einladung] show or set the registration mode
-       server meldungen [loeschen <id>]       list sealed reports or delete one";
+       server meldungen [loeschen <id>]       list sealed reports or delete one
+       server geraeteschluessel               public device-confirmation key (base64)";
 
 /// Runs a subcommand; `None` if `argumente` names none (then the server starts).
 pub fn ausfuehren(argumente: &[String], konfig: &Konfig) -> Option<Result<String, String>> {
@@ -53,6 +56,15 @@ fn befehl(z: &Zustand, befehl: &str, rest: &[String]) -> Result<String, String> 
                 true => Ok(format!("meldung {id} geloescht")),
                 false => Err(format!("meldung {id} nicht gefunden")),
             }
+        }
+        ("geraeteschluessel", []) => {
+            use base64::Engine;
+            let s = z
+                .konfig
+                .geraeteschluessel
+                .as_ref()
+                .ok_or("CHAT_GERAETE_SCHLUESSEL not set")?;
+            Ok(base64::engine::general_purpose::STANDARD.encode(s.oeffentlich()))
         }
         _ => Err(HILFE.to_string()),
     }

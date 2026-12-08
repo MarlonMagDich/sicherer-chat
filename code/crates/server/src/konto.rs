@@ -3,7 +3,10 @@
 //! - `POST /api/herausforderung` → fresh 32-byte challenge (memory only, 5 minutes).
 //! - `POST /api/konto` registers an account with its first device. Needs a one-time invite
 //!   unless the registration switch is `offen` (D-01, R-01). The device proves possession of
-//!   both identity keys by signing the challenge with Ed25519 *and* ML-DSA-65 (hybrid).
+//!   both identity keys by signing the challenge with Ed25519 *and* ML-DSA-65 (hybrid), and –
+//!   while `CHAT_ATTESTIERUNG=pflicht` – that it is the genuine app with an App Attest / Play
+//!   Integrity attestation over SHA-256 of the signed message (`attestierung`, [`attest`],
+//!   D-27); only the level is stored with the device.
 //! - `POST /api/anmeldung` device login: challenge signed with both device keys → session.
 //! - `POST /api/abmeldung` ends the session.
 //! - `POST /api/name` username availability for the registration form; in invite mode only
@@ -30,8 +33,8 @@ pub use crate::herausforderung::{MLDSA_KONTEXT, signaturen_pruefen};
 pub(crate) use crate::sitzung::sitzung_anlegen;
 pub use crate::sitzung::{SITZUNG_TAGE, Sitzung};
 use crate::{
-    Eingabe, Fehler, Registrierung, Zustand, aus_b64, aus_b64_fest, b64, db, einladungen, hash,
-    postfaecher, zufall,
+    Eingabe, Fehler, Registrierung, Zustand, attest, aus_b64, aus_b64_fest, b64, db, einladungen,
+    hash, postfaecher, zufall,
 };
 
 /// Maximum size of the opaque MLS credential.
@@ -102,6 +105,9 @@ struct Registrierungsanfrage {
     einladung: Option<String>,
     herausforderung: String,
     geraet: NeuesGeraet,
+    /// App Attest / Play Integrity over SHA-256 of the signed message (BA-21, D-27).
+    #[serde(default)]
+    attestierung: Option<attest::Nachweis>,
 }
 
 async fn registrieren(
@@ -141,6 +147,21 @@ async fn registrieren(
         return Err(Fehler::Abgelehnt("signatur_ungueltig"));
     }
     let modus = registrierung(&z)?;
+    // Invite checked (not consumed) before attestation: without one, no Play Integrity call
+    // (quota) is made on behalf of an anonymous client.
+    if modus == Registrierung::Einladung
+        && !einladungen::einladung_gueltig(
+            &z.db(),
+            a.einladung.as_deref().unwrap_or_default(),
+            jetzt,
+        )?
+    {
+        return Err(Fehler::Abgelehnt("einladung_ungueltig"));
+    }
+    // Before the invite is consumed: an unattested client learns nothing and uses up nothing.
+    let stufe = attest::geraet_pruefen(&z, a.attestierung.as_ref(), &nachricht).await?;
+    let bestaetigung =
+        crate::bestaetigung::fuer(z.konfig.geraeteschluessel.as_deref(), &credential, stufe);
     let heute = z.heute();
     let token = zufall::<32>();
     {
@@ -173,8 +194,17 @@ async fn registrieren(
             [konto],
         )?;
         tx.execute(
-            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![konto, ed25519, mldsa_schluessel, credential, heute],
+            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag, stufe, bestaetigung)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                konto,
+                ed25519,
+                mldsa_schluessel,
+                credential,
+                heute,
+                stufe.map(attest::Stufe::text),
+                bestaetigung,
+            ],
         )?;
         let geraet = tx.last_insert_rowid();
         tx.execute(
@@ -273,6 +303,28 @@ async fn anmelden(
         .optional()?;
     let frisch = herausforderung_verbrauchen(&z, &herausforderung);
     let Some((geraet, mldsa_schluessel, name)) = gefunden else {
+        // A removed device with a queued wipe command gets it – only after proving it holds
+        // the device and account keys (BA-21 T06).
+        let auftrag: Option<(Vec<u8>, Vec<u8>)> = z
+            .db()
+            .query_row(
+                "SELECT mldsa, befehl FROM loeschauftraege WHERE ed25519 = ?1",
+                [ed25519],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((mldsa_schluessel, befehl)) = auftrag
+            && frisch
+            && signaturen_pruefen(
+                &ed25519,
+                &mldsa_schluessel,
+                &anmelde_nachricht(&herausforderung),
+                &aus_b64(&a.signatur_ed25519)?,
+                &aus_b64(&a.signatur_mldsa)?,
+            )
+        {
+            return Err(Fehler::Entfernt(b64(&befehl)));
+        }
         return Err(abgelehnt());
     };
     if !frisch

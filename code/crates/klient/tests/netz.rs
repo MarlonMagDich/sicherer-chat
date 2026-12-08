@@ -47,7 +47,7 @@ async fn registrierung_anmeldung_und_relais() {
         signatur,
     };
     let f = api
-        .registrieren("anna", "falsch", &h, &g)
+        .registrieren("anna", "falsch", &h, &g, None)
         .await
         .unwrap_err();
     assert_eq!(f.code(), Some("einladung_ungueltig"));
@@ -56,7 +56,7 @@ async fn registrierung_anmeldung_und_relais() {
         .registrierung_signieren(&h, &postfach, &g.credential)
         .unwrap();
     let g = NeuesGeraet { signatur, ..g };
-    api.registrieren("anna", &s.einladung(), &h, &g)
+    api.registrieren("anna", &s.einladung(), &h, &g, None)
         .await
         .unwrap();
 

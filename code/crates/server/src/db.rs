@@ -220,6 +220,22 @@ CREATE TABLE meldungen (
     tag INTEGER NOT NULL
 ) STRICT;
 "#,
+    // BA-21 T03: attestation level of a device (`app`/`warnung`; NULL = added while
+    // attestation was off). Nothing else of the attestation is kept.
+    r#"
+ALTER TABLE geraete ADD COLUMN stufe TEXT;
+ALTER TABLE geraete ADD COLUMN bestaetigung BLOB;
+-- T06: wipe command for a removed device, handed out when it tries to log in (keyed by its
+-- device key; opaque, account-signed; kept LOESCHAUFTRAG_TAGE days, or until the account is
+-- deleted).
+CREATE TABLE loeschauftraege (
+    ed25519 BLOB PRIMARY KEY,
+    konto INTEGER NOT NULL REFERENCES konten(id) ON DELETE CASCADE,
+    mldsa BLOB NOT NULL,
+    befehl BLOB NOT NULL,
+    ablauf_tag INTEGER NOT NULL
+) STRICT;
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.

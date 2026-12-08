@@ -3,8 +3,11 @@
 //! opaque padded ciphertext (BA-04).
 
 pub mod ablauf;
+pub mod apns;
+pub mod attest;
 pub mod befehle;
 pub mod begrenzung;
+pub mod bestaetigung;
 pub mod cli;
 pub mod dateien;
 pub mod db;
@@ -94,6 +97,12 @@ pub struct Konfig {
     pub fcm: Option<Arc<fcm::Dienstkonto>>,
     /// Tests only (no env var): FCM endpoint of a local fake instead of Google.
     pub fcm_basis: Option<String>,
+    /// `CHAT_APNS_SCHLUESSEL` (access entry `apns-schluessel`, the `.p8`) with
+    /// `CHAT_APNS_SCHLUESSEL_ID`, `CHAT_APNS_TEAM`, `CHAT_APNS_THEMA`, `CHAT_APNS_UMGEBUNG`:
+    /// iOS pushes (BA-21); APNs is off without them.
+    pub apns: Option<Arc<apns::Zugang>>,
+    /// Tests only (no env var): APNs endpoint of a local fake.
+    pub apns_basis: Option<String>,
     /// Tests only (no env var): accept `http://127.0.0.1` Web Push endpoints.
     pub push_lokal: bool,
     /// `CHAT_MIN_FREI_MB`: free space the data directory keeps; below it new deposits and
@@ -110,6 +119,16 @@ pub struct Konfig {
     pub ws_anmeldefrist: std::time::Duration,
     /// WebSocket ping interval; silent for 2.5 intervals → closed (PB-07, default 30 s).
     pub ws_ping: std::time::Duration,
+    /// `CHAT_ATTESTIERUNG` (`pflicht`/`aus`): new devices need App Attest / Play Integrity
+    /// (BA-21, D-27). The server binary defaults to `pflicht`; `Konfig::default()` (tests,
+    /// library use) to off. `aus` is the rollback switch.
+    pub attestierung: bool,
+    /// Attestation verifier ([`attest::Echt`] from `CHAT_APPLE_*`, `CHAT_PLAY_INTEGRITY_*`,
+    /// `CHAT_ANDROID_*`; tests inject a fake).
+    pub pruefer: Arc<dyn attest::Pruefer>,
+    /// `CHAT_GERAETE_SCHLUESSEL` (access entry `geraete-signatur`, base64 of 64 bytes): signs
+    /// device confirmations ([`bestaetigung`]); without it none are issued.
+    pub geraeteschluessel: Option<Arc<bestaetigung::Schluessel>>,
 }
 
 impl Default for Konfig {
@@ -125,6 +144,8 @@ impl Default for Konfig {
             vapid: None,
             fcm: None,
             fcm_basis: None,
+            apns: None,
+            apns_basis: None,
             push_lokal: false,
             min_frei: 1024 * 1024 * 1024,
             tor_standard: true,
@@ -132,6 +153,9 @@ impl Default for Konfig {
             quote_dateien: 1024 * 1024 * 1024,
             ws_anmeldefrist: std::time::Duration::from_secs(10),
             ws_ping: std::time::Duration::from_secs(30),
+            attestierung: false,
+            pruefer: attest::standard(),
+            geraeteschluessel: None,
         }
     }
 }
@@ -183,17 +207,71 @@ impl Konfig {
             k.vapid = Some(Arc::new(push::Vapid::lesen(&v, kontakt)?));
         }
         if let Some(v) = var("CHAT_FCM_DIENSTKONTO") {
-            // The JSON key file, or its base64 form (single-line `.env`).
-            let json = if v.trim_start().starts_with('{') {
-                v
-            } else {
-                use base64::Engine;
-                let b = base64::engine::general_purpose::STANDARD
-                    .decode(v.trim())
-                    .map_err(|_| "CHAT_FCM_DIENSTKONTO: neither JSON nor base64")?;
-                String::from_utf8(b).map_err(|_| "CHAT_FCM_DIENSTKONTO: not UTF-8")?
-            };
+            let json = json_oder_base64(v, "CHAT_FCM_DIENSTKONTO")?;
             k.fcm = Some(Arc::new(fcm::Dienstkonto::lesen(&json, false)?));
+        }
+        if let Some(p8) = var("CHAT_APNS_SCHLUESSEL") {
+            let pflicht = |n: &str| var(n).ok_or_else(|| format!("{n} missing (APNs)"));
+            let entwicklung = match var("CHAT_APNS_UMGEBUNG").as_deref() {
+                None | Some("produktion") => false,
+                Some("entwicklung") => true,
+                _ => return Err("CHAT_APNS_UMGEBUNG must be 'produktion' or 'entwicklung'".into()),
+            };
+            k.apns = Some(Arc::new(apns::Zugang::lesen(
+                &p8,
+                &pflicht("CHAT_APNS_SCHLUESSEL_ID")?,
+                &pflicht("CHAT_APNS_TEAM")?,
+                &pflicht("CHAT_APNS_THEMA")?,
+                entwicklung,
+            )?));
+        }
+        k.attestierung = match var("CHAT_ATTESTIERUNG").as_deref() {
+            None | Some("pflicht") => true,
+            Some("aus") => false,
+            _ => return Err("CHAT_ATTESTIERUNG must be 'pflicht' or 'aus'".into()),
+        };
+        let liste = |n: &str| -> Vec<String> {
+            var(n)
+                .map(|v| {
+                    v.split(',')
+                        .map(|t| t.trim().to_owned())
+                        .filter(|t| !t.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let mut echt = attest::Echt {
+            apple_apps: liste("CHAT_APPLE_APPS"),
+            apple_entwicklung: var("CHAT_APPLE_ENTWICKLUNG").as_deref() == Some("an"),
+            google: None,
+        };
+        // Play Integrity: own service account, else the FCM one (same Google project).
+        let konto = match var("CHAT_PLAY_INTEGRITY_DIENSTKONTO") {
+            Some(v) => Some(Arc::new(fcm::Dienstkonto::lesen(
+                &json_oder_base64(v, "CHAT_PLAY_INTEGRITY_DIENSTKONTO")?,
+                false,
+            )?)),
+            None => k.fcm.clone(),
+        };
+        if let (Some(konto), Some(paket)) = (konto, var("CHAT_ANDROID_PAKET")) {
+            echt.google = Some(attest::google::PlayIntegrity::neu(
+                konto,
+                attest::google::Regeln {
+                    paket,
+                    zertifikate: liste("CHAT_ANDROID_ZERTIFIKATE"),
+                },
+                None,
+            ));
+        }
+        k.pruefer = Arc::new(echt);
+        if let Some(v) = var("CHAT_GERAETE_SCHLUESSEL") {
+            use base64::Engine;
+            let mut b = base64::engine::general_purpose::STANDARD
+                .decode(v.trim())
+                .map_err(|_| "CHAT_GERAETE_SCHLUESSEL: not base64")?;
+            let s = bestaetigung::Schluessel::aus_geheimnis(&b);
+            b.fill(0);
+            k.geraeteschluessel = Some(Arc::new(s?));
         }
         Ok(k)
     }
@@ -205,6 +283,18 @@ impl Konfig {
     pub fn dateien(&self) -> PathBuf {
         self.daten.join("dateien")
     }
+}
+
+/// A JSON key file, or its base64 form (single-line `.env`).
+fn json_oder_base64(v: String, name: &str) -> Result<String, String> {
+    if v.trim_start().starts_with('{') {
+        return Ok(v);
+    }
+    use base64::Engine;
+    let b = base64::engine::general_purpose::STANDARD
+        .decode(v.trim())
+        .map_err(|_| format!("{name}: neither JSON nor base64"))?;
+    String::from_utf8(b).map_err(|_| format!("{name}: not UTF-8"))
 }
 
 /// Stored device linking package.
@@ -269,6 +359,9 @@ impl Zustand {
     pub fn oeffnen(konfig: Konfig, uhr: Arc<dyn Uhr>) -> Result<Self, String> {
         std::fs::create_dir_all(konfig.dateien()).map_err(|e| format!("data dir: {e}"))?;
         let conn = db::oeffnen(&konfig.datenbank()).map_err(|e| format!("database: {e}"))?;
+        if let Some(s) = &konfig.geraeteschluessel {
+            bestaetigung::nachtragen(&conn, s).map_err(|e| format!("device confirmations: {e}"))?;
+        }
         Ok(Self::neu(konfig, conn, uhr))
     }
 

@@ -88,7 +88,7 @@ impl<'a> Lauf<'a> {
         Meldungen {
             chats: self.geaendert,
             kontakte: self.kontakte_geaendert,
-            loeschbefehl: self.loeschbefehl,
+            loeschbefehl: self.loeschbefehl || self.e.fernloeschen,
         }
     }
 }

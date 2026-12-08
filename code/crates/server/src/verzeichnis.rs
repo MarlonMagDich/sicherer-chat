@@ -51,19 +51,27 @@ async fn verzeichnis(
         return Err(Fehler::NichtGefunden);
     }
     let conn = z.db();
-    let ausweise: Vec<Vec<u8>> = conn
+    let geraete: Vec<(Vec<u8>, Option<Vec<u8>>)> = conn
         .prepare(
-            "SELECT g.credential FROM geraete g JOIN konten k ON k.id = g.konto
+            "SELECT g.credential, g.bestaetigung FROM geraete g JOIN konten k ON k.id = g.konto
              WHERE k.name = ?1 ORDER BY g.id",
         )?
-        .query_map([&name], |r| r.get(0))?
+        .query_map([&name], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    if ausweise.is_empty() {
+    if geraete.is_empty() {
         return Err(Fehler::NichtGefunden);
     }
-    let ausweise: Vec<String> = ausweise.iter().map(|a| b64(a)).collect();
-    Ok(Json(json!({ "ausweise": ausweise })))
+    // Same order as `ausweise`; `null` for a device without confirmation (BA-21).
+    let ausweise: Vec<String> = geraete.iter().map(|(a, _)| b64(a)).collect();
+    let bestaetigungen: Vec<Option<String>> =
+        geraete.iter().map(|(_, b)| b.as_deref().map(b64)).collect();
+    Ok(Json(
+        json!({ "ausweise": ausweise, "bestaetigungen": bestaetigungen }),
+    ))
 }
+
+/// Device id, credential, inbox address, confirmation (BA-21).
+type Verzeichnisgeraet = (i64, Vec<u8>, Vec<u8>, Option<Vec<u8>>);
 
 #[derive(Deserialize)]
 struct Hochladen {
@@ -174,19 +182,19 @@ async fn abrufen(
     )?;
     let mut conn = z.db();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let geraete: Vec<(i64, Vec<u8>, Vec<u8>)> = tx
+    let geraete: Vec<Verzeichnisgeraet> = tx
         .prepare(
-            "SELECT g.id, g.credential, p.token_hash FROM geraete g
+            "SELECT g.id, g.credential, p.token_hash, g.bestaetigung FROM geraete g
              JOIN konten k ON k.id = g.konto
              JOIN geraete_postfaecher p ON p.geraet = g.id
              WHERE k.name = ?1 AND g.id != ?2 ORDER BY g.id",
         )?
         .query_map(params![name, s.geraet], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })?
         .collect::<Result<_, _>>()?;
     let mut antwort = Vec::new();
-    for (geraet, credential, postfach) in geraete {
+    for (geraet, credential, postfach, bestaetigung) in geraete {
         // Oldest normal package first; the last-resort one only when none is left.
         let paket: Option<(i64, Vec<u8>, bool)> = tx
             .query_row(
@@ -206,6 +214,7 @@ async fn abrufen(
             "credential": b64(&credential),
             "postfach": b64(&postfach),
             "schluesselpaket": b64(&paket),
+            "bestaetigung": bestaetigung.as_deref().map(b64),
         }));
     }
     // The own account without further devices is a normal case (contact setup asks for the own

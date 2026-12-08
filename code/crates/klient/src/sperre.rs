@@ -126,6 +126,9 @@ pub struct Entsperrt {
     pub kern: kern::sitzung::Sitzung,
     pub daten: Kontodaten,
     pub server: Serversitzung,
+    /// The server answered the login with a valid wipe command of this account (the device was
+    /// removed from another own device, BA-21 T06); the next run wipes.
+    pub fernloeschen: bool,
 }
 
 impl Entsperrt {

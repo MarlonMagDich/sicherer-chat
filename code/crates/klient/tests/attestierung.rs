@@ -1,0 +1,93 @@
+//! BA-21: attestation at registration and pairing, device confirmation levels, notice when a
+//! contact adds a device.
+
+mod gemeinsam;
+
+use gemeinsam::Testserver;
+
+async fn kontakt(a: &gemeinsam::Geraet, b: &gemeinsam::Geraet) -> String {
+    let qr = a.k.eigener_kontakt_qr().await.unwrap();
+    let k = b.k.kontakt_qr_scannen(qr, false).await.unwrap();
+    a.k.eingang_abholen().await.unwrap();
+    k.gruppe
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kontakt_sieht_neues_geraet() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    let a = anna.k.clone();
+    a.synchronisieren().await.unwrap();
+    let k = a.kontakte().await.unwrap();
+    assert!(!k.iter().find(|k| k.gruppe == chat).unwrap().neues_geraet);
+
+    let _bert2 = s.koppeln(&bert.k).await;
+    a.synchronisieren().await.unwrap();
+    let k = a.kontakte().await.unwrap();
+    let k = k.iter().find(|k| k.gruppe == chat).unwrap();
+    assert!(k.neues_geraet, "{k:?}");
+    assert_eq!(k.geraete, 2);
+    assert!(!k.pausiert);
+    let k = a.neues_geraet_gesehen(chat.clone()).await.unwrap();
+    assert!(!k.neues_geraet);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nur_attestierte_app_und_geraetestufe() {
+    let geheim = server::zufall::<64>();
+    let s = Testserver::starten_mit(gemeinsam::mit_attestierung(geheim)).await;
+    // A client without attestation can neither register …
+    let ohne = s.geraet_ohne_attestierung();
+    let f = ohne
+        .k
+        .clone()
+        .registrieren(
+            "mallory".into(),
+            s.einladung(),
+            gemeinsam::PASSPHRASE.into(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(f.code(), Some("attestierung_fehlt"));
+    assert!(f.text().contains("echte App"));
+    assert!(!ohne.k.eingerichtet());
+
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    // … nor pair.
+    let ohne = s.geraet_ohne_attestierung();
+    let qr = ohne.k.kopplung_starten().unwrap();
+    let alt = tokio::spawn({
+        let a = anna.k.clone();
+        async move { a.geraet_koppeln(qr).await }
+    });
+    assert!(ohne.k.kopplung_abwarten().await.unwrap());
+    let f = ohne
+        .k
+        .clone()
+        .kopplung_abschliessen(gemeinsam::PASSPHRASE.into())
+        .await
+        .unwrap_err();
+    assert_eq!(f.code(), Some("attestierung_fehlt"));
+    alt.abort();
+    assert_eq!(anna.k.geraete().await.unwrap().len(), 1);
+
+    // Contacts see „App (geprüft)“ – checked against the server key, not the pinned one here.
+    kontakt(&anna, &bert).await;
+    bert.k.synchronisieren().await.unwrap();
+    let o = kern::release::oeffentlich(&geheim).unwrap();
+    bert.k.geraeteschluessel_fuer_tests(o);
+    assert_eq!(
+        bert.k.kontakt_geraetestufe("anna".into()).await.unwrap(),
+        klient::geraete::Geraetestufe::App
+    );
+    // Under the pinned production key the test server's confirmation does not count.
+    let cara = s.konto("cara").await;
+    kontakt(&anna, &cara).await;
+    assert_eq!(
+        cara.k.kontakt_geraetestufe("anna".into()).await.unwrap(),
+        klient::geraete::Geraetestufe::Warnung
+    );
+}
