@@ -18,6 +18,15 @@ ignore = [
   # feature, i.e. the binding generator of build/bindings.sh – never in the app library.
   { id = "RUSTSEC-2026-0374", reason = "binding generator only (feature bindgen), no fix available" },
   { id = "RUSTSEC-2026-0502", reason = "local-only, store never written by others, no WAL; pinned by openmls rc" },
+  # Arti 0.49 (BA-20, latest; re-check with every Arti update):
+  # rsa 0.9 (via ssh-key-fork-arti/tor-key-forge): Marvin timing attack on private-key
+  # decryption/signing. The Tor client holds no RSA private key; it only verifies relay RSA
+  # identities (public-key operations). No fixed rsa release exists.
+  { id = "RUSTSEC-2023-0071", reason = "Arti client: RSA public-key verification only, no private RSA key; no fix" },
+  # Unmaintained, no vulnerability: paste (proc macro, compile time, via fs-mistrust/pwd-grp),
+  # humantime (duration parsing of Arti's config).
+  { id = "RUSTSEC-2024-0436", reason = "compile-time proc macro via Arti fs-mistrust" },
+  { id = "RUSTSEC-2026-0542", reason = "unmaintained, Arti config parsing only" },
 ]
 
 [licenses]

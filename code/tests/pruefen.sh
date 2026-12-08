@@ -35,7 +35,11 @@ schritt "uniffi swift+kotlin" bash build/bindungen_pruefen.sh
 for werkzeug in cargo-audit@0.23.0 cargo-deny@0.22.3; do
   command -v "${werkzeug%@*}" >/dev/null || cargo install --locked "$werkzeug" >/dev/null 2>&1
 done
-schritt "cargo audit" cargo audit --deny warnings --ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2026-0502 --ignore RUSTSEC-2026-0374
+# Ignores: see deny.toml. cargo audit also reads lockfile-only crates (optional Arti deps, not
+# compiled): crypto-bigint 0.5.5 (0387, via elliptic-curve 0.13), bincode (0141), chrono (0543).
+schritt "cargo audit" cargo audit --deny warnings --ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2026-0502 --ignore RUSTSEC-2026-0374 \
+	--ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0542 \
+	--ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2025-0141 --ignore RUSTSEC-2026-0543
 schritt "cargo deny" cargo deny --locked check
 
 exit "$fehler"

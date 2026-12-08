@@ -162,16 +162,26 @@ async fn kein_klartext_solange_tor_an() {
     }
     assert!(k.relais_verbunden_fuer_tests().await);
     assert_eq!(k.tor_status().phase, TorPhase::Bereit);
-    assert_eq!(treffer.load(Ordering::SeqCst), 0, "direct request while Tor is on");
+    assert_eq!(
+        treffer.load(Ordering::SeqCst),
+        0,
+        "direct request while Tor is on"
+    );
     let schluessel = s.z.begrenzer.schluessel_fuer_tests();
-    assert!(schluessel.iter().all(|k| k.starts_with("onion")), "{schluessel:?}");
+    assert!(
+        schluessel.iter().all(|k| k.starts_with("onion")),
+        "{schluessel:?}"
+    );
 
     // Only after the explicit confirmation the direct path is used.
     k.ohne_tor_verbinden().await;
     assert_eq!(k.tor_status().phase, TorPhase::Aus);
     let _ = k.synchronisieren().await;
     assert!(treffer.load(Ordering::SeqCst) >= 1);
-    eprintln!("KANARIE_NACH_BESTAETIGUNG {}", treffer.load(Ordering::SeqCst));
+    eprintln!(
+        "KANARIE_NACH_BESTAETIGUNG {}",
+        treffer.load(Ordering::SeqCst)
+    );
 }
 
 #[test]

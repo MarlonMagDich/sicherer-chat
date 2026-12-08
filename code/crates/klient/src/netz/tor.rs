@@ -359,7 +359,12 @@ mod tests {
         // AE-13 point 2: the Tor setting states that push bypasses Tor, without playing it down.
         let t = tor_texte();
         assert_eq!(t.einstellung, "Über Tor verbinden");
-        for teil in ["nicht über Tor", "Apple bzw. Google", "wann", "nicht von wem"] {
+        for teil in [
+            "nicht über Tor",
+            "Apple bzw. Google",
+            "wann",
+            "nicht von wem",
+        ] {
             assert!(t.push_hinweis.contains(teil), "{teil}");
         }
     }
