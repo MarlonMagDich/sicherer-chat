@@ -83,25 +83,17 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["lena"].firstMatch.waitForExistence(timeout: 10))
             bild("eintrag-1-chatliste")
         }
-        XCTContext.runActivity(named: "Einstellungen Sicherheit") { _ in
-            tab("Einstellungen")
-            XCTAssertTrue(app.staticTexts["eigener-name"].waitForExistence(timeout: 10))
-            // Scroll slowly (no flick) until the section „Sicherheit“ sits at the top: unlock, Tor,
-            // screen protection and insecure-device cards are then in view. Anchor is the first card
-            // title (section headings are upper-cased in the accessibility label).
-            let kopf = app.staticTexts["Entsperren"].firstMatch
-            XCTAssertTrue(kopf.waitForExistence(timeout: 5))
-            let fenster = app.windows.firstMatch
-            for _ in 0..<6 where kopf.frame.minY > fenster.frame.height * 0.75 {
-                fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-                    .press(forDuration: 0.1, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
-                           withVelocity: .slow, thenHoldForDuration: 0.3)
-            }
-            kopf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .press(forDuration: 0.1, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
-                       withVelocity: .slow, thenHoldForDuration: 0.3)
-            XCTAssertTrue(app.switches["tor"].isHittable)
-            bild("eintrag-4-einstellungen")
+        XCTContext.runActivity(named: "Persönlich hinzufügen") { _ in
+            // Unscrolled screen (nothing under the bars): own contact QR code for in-person verification.
+            tab("Kontakte")
+            let qr = app.buttons["Persönlich (QR)"].firstMatch
+            // The tab may still show the code screen from adding lena: go back to the list first.
+            if !qr.waitForExistence(timeout: 3) { app.navigationBars.buttons.firstMatch.tap() }
+            XCTAssertTrue(qr.waitForExistence(timeout: 5))
+            qr.tap()
+            let gueltig = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Gültig bis'")).firstMatch
+            XCTAssertTrue(gueltig.waitForExistence(timeout: 20))
+            bild("eintrag-4-persoenlich")
         }
     }
 
