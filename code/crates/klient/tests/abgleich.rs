@@ -86,14 +86,15 @@ async fn zweites_geraet_bekommt_chats_und_nachrichten() {
     c.k.senden(chat2.clone(), "nach Entfernen".into(), false)
         .await
         .unwrap();
+    // The removed device got the queued wipe command at login and wiped itself (BA-21 T06).
     let _ = a2.synchronisieren().await;
     assert!(
-        !a2.nachrichten(chat2.clone())
+        a2.nachrichten(chat2.clone())
             .await
-            .unwrap()
-            .iter()
-            .any(|n| n.text == "nach Entfernen")
+            .map_or(true, |m| !m.iter().any(|n| n.text == "nach Entfernen"))
     );
+    a2.loeschung_abwarten().await;
+    assert!(!a2.eingerichtet());
     a.synchronisieren().await.unwrap();
     assert!(
         a.nachrichten(chat2)

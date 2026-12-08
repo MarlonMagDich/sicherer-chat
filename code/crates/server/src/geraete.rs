@@ -276,6 +276,15 @@ async fn entfernen(
     let abgelehnt = || Fehler::Abgelehnt("signatur_ungueltig");
     let mut auftrag = None;
     if id != s.geraet {
+        // Foreign or unknown ids: the same `nicht_gefunden` as before, signature or not.
+        let eigen: bool = z.db().query_row(
+            "SELECT EXISTS(SELECT 1 FROM geraete WHERE id = ?1 AND konto = ?2)",
+            params![id, s.konto],
+            |r| r.get(0),
+        )?;
+        if !eigen {
+            return Err(Fehler::NichtGefunden);
+        }
         let b = befehl.as_ref().ok_or_else(abgelehnt)?;
         let herausforderung: [u8; 32] = aus_b64_fest(&b.herausforderung)?;
         let frisch = herausforderung_verbrauchen(&z, &herausforderung);

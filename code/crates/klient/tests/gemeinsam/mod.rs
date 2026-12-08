@@ -70,6 +70,13 @@ pub struct Geraet {
 
 impl Testserver {
     pub fn geraet(&self) -> Geraet {
+        let g = self.geraet_ohne_attestierung();
+        g.k.attestierung_setzen(Arc::new(TestAttestierung));
+        g
+    }
+
+    /// A device whose app has no platform attestation (manipulated client, BA-21).
+    pub fn geraet_ohne_attestierung(&self) -> Geraet {
         let verzeichnis = tempfile::tempdir().unwrap();
         let plattform = attrappen::Plattform::neu();
         let passkeys = attrappen::Passkeys::neu();
@@ -148,5 +155,57 @@ impl Testserver {
             .unwrap();
         a.await.unwrap().unwrap();
         neu
+    }
+}
+
+/// App side of the test attestation (BA-21): `art` „test“ over the client data hash.
+pub struct TestAttestierung;
+
+impl klient::kopplung::Attestierung for TestAttestierung {
+    fn attestieren(
+        &self,
+        client_daten_hash: Vec<u8>,
+    ) -> Result<klient::kopplung::AttestNachweis, klient::entsperren::PlattformFehler> {
+        Ok(klient::kopplung::AttestNachweis {
+            art: "test".into(),
+            daten: klient::api::b64(&client_daten_hash),
+            warnung: false,
+        })
+    }
+}
+
+/// Server side: accepts only `test` attestations over exactly the signed message.
+#[derive(Debug)]
+pub struct TestPruefer;
+
+impl server::attest::Pruefer for TestPruefer {
+    fn pruefen<'a>(
+        &'a self,
+        n: &'a server::attest::Nachweis,
+        nachricht: [u8; 32],
+        _: u64,
+    ) -> server::attest::Zukunft<'a> {
+        Box::pin(async move {
+            if n.art == "test" && n.daten == server::b64(&nachricht) {
+                Ok(if n.warnung {
+                    server::attest::Stufe::Warnung
+                } else {
+                    server::attest::Stufe::Geprueft
+                })
+            } else {
+                Err("test")
+            }
+        })
+    }
+}
+
+/// Server with enforced attestation and device key `geheim` (BA-21).
+pub fn mit_attestierung(geheim: [u8; 64]) -> impl FnOnce(&mut Konfig) {
+    move |k| {
+        k.attestierung = true;
+        k.pruefer = Arc::new(TestPruefer);
+        k.geraeteschluessel = Some(Arc::new(
+            server::bestaetigung::Schluessel::aus_geheimnis(&geheim).unwrap(),
+        ));
     }
 }
