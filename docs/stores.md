@@ -69,3 +69,25 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
   `CHAT_APNS_SCHLUESSEL` etc. (see `crates/server/src/lib.rs`). Without it, iOS devices get no pushes.
 - Payload is always `{"aps":{"alert":"Neue Nachricht","sound":"default"}}` (D-22) – no sender, chat or content,
   so the lock screen never shows a chat name.
+
+## App Store Connect – app setup (T06, D-29)
+- New app: platform iOS, name „Sicherer Chat“, primary language Deutsch, bundle id `de.marlonmagdich.chat`,
+  SKU `sicherer-chat-ios`, full access. Bundle id capabilities: App Attest, Associated Domains, Push Notifications.
+- Pricing: free. Availability: all storefronts **except France** (D-29; no ANSSI declaration).
+- Age rating: no objectionable content; „Unrestricted Web Access“ No; user-generated content / messaging: Yes
+  (report and block in the app) → expected 12+ (17+ only if Apple insists for unmoderated chat; accept it).
+- Content rights: no third-party content. Copyright: „2026 Marlon Magdich“.
+- Support URL: https://chat.marlonmagdich.de/impressum.html · Marketing URL: https://chat.marlonmagdich.de ·
+  Privacy policy URL: https://chat.marlonmagdich.de/datenschutz.html
+- **DSA (EU Digital Services Act): Trader** – name, address, phone and e-mail exactly as in
+  `code/web/impressum.html` (phone and e-mail must be verified in App Store Connect once).
+
+### Export compliance (Info.plist `ITSAppUsesNonExemptEncryption` = YES)
+| Question in App Store Connect | Answer |
+|---|---|
+| Does your app use encryption? | Yes |
+| Proprietary or non-standard algorithms? | No – MLS (RFC 9420), X25519, ML-KEM-768 (FIPS 203), ML-DSA-65 (FIPS 204), Ed25519, AES-GCM, ChaCha20-Poly1305, SQLCipher, TLS, Tor |
+| Standard algorithms instead of / in addition to Apple's OS encryption? | Yes |
+| Available in France? | No (France excluded, D-29) |
+US EAR: mass-market encryption software (5D992.c, License Exception ENC §740.17(b)(1)); no CCATS needed.
+Apple may still ask for documentation on the first upload; answer it with this table.
