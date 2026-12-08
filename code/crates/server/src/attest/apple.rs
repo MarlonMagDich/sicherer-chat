@@ -217,7 +217,13 @@ mod tests {
     #[test]
     fn aufgezeichnete_probe_gueltig() {
         let apps = [PROBE_APP.to_owned()];
-        let b = pruefen(&probe(), &hash(PROBE_DATEN), PROBE_ZEIT, &regeln(&apps, true)).unwrap();
+        let b = pruefen(
+            &probe(),
+            &hash(PROBE_DATEN),
+            PROBE_ZEIT,
+            &regeln(&apps, true),
+        )
+        .unwrap();
         assert!(b.entwicklung);
         assert_eq!(b.app, PROBE_APP);
         assert_eq!(STANDARD.encode(b.schluessel_id), PROBE_SCHLUESSEL_ID);
