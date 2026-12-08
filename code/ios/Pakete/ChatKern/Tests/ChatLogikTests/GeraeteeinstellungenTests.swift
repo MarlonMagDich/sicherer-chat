@@ -37,3 +37,31 @@ final class SpeicherortTests: XCTestCase {
         try? FileManager.default.removeItem(at: d.deletingLastPathComponent())
     }
 }
+
+@MainActor
+final class GeraetewarnungTests: XCTestCase {
+    func testRegelStandardWarnen() async {
+        let s = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let sauber = Geraeteeinstellungen(speicher: s)
+        XCTAssertEqual(sauber.unsicher, .warnen)
+        XCTAssertFalse(sauber.warnungZeigen)
+        XCTAssertFalse(sauber.entsperrenGesperrt)
+
+        let e = Geraeteeinstellungen(speicher: s, verdacht: true)
+        XCTAssertTrue(e.warnungZeigen)
+        XCTAssertFalse(e.entsperrenGesperrt)
+        e.warnungBestaetigt = true
+        XCTAssertFalse(e.warnungZeigen)
+
+        e.unsicher = .sperren
+        let neu = Geraeteeinstellungen(speicher: s, verdacht: true)
+        XCTAssertEqual(neu.unsicher, .sperren)
+        XCTAssertTrue(neu.entsperrenGesperrt)
+        XCTAssertFalse(neu.warnungZeigen)
+    }
+
+    func testEhrlicherText() async {
+        XCTAssertEqual(Geraetewarnung.grundsatz,
+                       "Auf gejailbreakten oder gerooteten Geräten kann die Verschlüsselung umgangen werden.")
+    }
+}

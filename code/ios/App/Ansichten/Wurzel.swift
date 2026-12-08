@@ -4,6 +4,7 @@ import SwiftUI
 /// Switches between the screen families of AppModell.Phase.
 struct Wurzel: View {
     @Environment(AppModell.self) private var app
+    @Environment(Geraeteeinstellungen.self) private var geraet
 
     var body: some View {
         Group {
@@ -17,7 +18,11 @@ struct Wurzel: View {
             case .koppeln:
                 if let k = app.klient { KoppelnAnsicht(klient: k) }
             case .gesperrt:
-                if let k = app.klient { EntsperrenAnsicht(klient: k) }
+                if geraet.entsperrenGesperrt {
+                    UnsicherGesperrt()
+                } else if let k = app.klient {
+                    EntsperrenAnsicht(klient: k)
+                }
             case .einfuehrung:
                 Einfuehrung()
             case .offen:
@@ -31,6 +36,33 @@ struct Wurzel: View {
             }
         }
         .animation(.default, value: app.phase)
+        .alert(Geraetewarnung.titel, isPresented: Binding(get: { geraet.warnungZeigen && app.phase != .start },
+                                                          set: { if !$0 { geraet.warnungBestaetigt = true } })) {
+            Button("Verstanden") { geraet.warnungBestaetigt = true }
+        } message: {
+            Text(Geraetewarnung.befund + " " + Geraetewarnung.grundsatz)
+        }
+    }
+}
+
+/// Unlock refused on a device with signs of a jailbreak (setting „Auf unsicheren Geräten nicht
+/// entsperren“, BA-23/T04). Only the local data can be deleted here.
+struct UnsicherGesperrt: View {
+    @Environment(AppModell.self) private var app
+    @State private var fragen = false
+
+    var body: some View {
+        Blatt {
+            Text(Geraetewarnung.titel).titel().accessibilityIdentifier("unsicher-gesperrt")
+            Text(Geraetewarnung.grundsatz).warnkasten()
+            Text(Geraetewarnung.gesperrt).foregroundStyle(Color.leise)
+            Button("Daten auf diesem Gerät löschen") { fragen = true }.buttonStyle(.gefahr)
+        }
+        .confirmationDialog("Alle Daten auf diesem Gerät löschen?", isPresented: $fragen, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) { app.lokalLoeschen() }
+        } message: {
+            Text("Chats und Schlüssel auf diesem iPhone werden gelöscht. Dein Konto bleibt auf deinen anderen Geräten erhalten.")
+        }
     }
 }
 

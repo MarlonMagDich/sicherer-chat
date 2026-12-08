@@ -8,6 +8,7 @@ import Observation
 public final class Geraeteeinstellungen {
     enum Schluessel {
         static let bildschutz = "geraet.bildschutz"
+        static let unsicher = "geraet.unsicher"
     }
 
     private let speicher: UserDefaults
@@ -18,10 +19,46 @@ public final class Geraeteeinstellungen {
         didSet { speicher.set(bildschutz, forKey: Schluessel.bildschutz) }
     }
 
-    public init(speicher: UserDefaults = .standard) {
-        self.speicher = speicher
-        bildschutz = speicher.object(forKey: Schluessel.bildschutz) as? Bool ?? true
+    /// What happens on a device with signs of a jailbreak. Default: warn.
+    public var unsicher: UnsicheresGeraet {
+        didSet { speicher.set(unsicher.rawValue, forKey: Schluessel.unsicher) }
     }
+
+    /// Result of the jailbreak checks at app start (App Attest availability + own checks).
+    public let verdacht: Bool
+
+    /// The start warning was confirmed in this launch.
+    public var warnungBestaetigt = false
+
+    public init(speicher: UserDefaults = .standard, verdacht: Bool = false) {
+        self.speicher = speicher
+        self.verdacht = verdacht
+        bildschutz = speicher.object(forKey: Schluessel.bildschutz) as? Bool ?? true
+        unsicher = speicher.string(forKey: Schluessel.unsicher).flatMap(UnsicheresGeraet.init(rawValue:)) ?? .warnen
+    }
+
+    /// Unlocking is refused: suspicious device and the user chose „nicht entsperren“.
+    public var entsperrenGesperrt: Bool { verdacht && unsicher == .sperren }
+
+    /// Show the start warning (once per launch, only when unlocking is still allowed).
+    public var warnungZeigen: Bool { verdacht && unsicher == .warnen && !warnungBestaetigt }
+}
+
+/// Policy for devices with signs of a jailbreak (BA-23/T04).
+public enum UnsicheresGeraet: String, CaseIterable, Sendable {
+    case warnen
+    case sperren
+}
+
+/// Honest texts of the jailbreak warning. A clean check proves nothing.
+public enum Geraetewarnung {
+    public static let titel = "Unsicheres Gerät"
+    public static let grundsatz = "Auf gejailbreakten oder gerooteten Geräten kann die Verschlüsselung umgangen werden."
+    public static let befund = "Sicherer Chat hat Hinweise darauf gefunden, dass dieses iPhone gejailbreakt ist. Andere Apps könnten dann deine Nachrichten und Schlüssel mitlesen."
+    public static let ohneBefund = "Sicherer Chat hat keine Hinweise auf einen Jailbreak gefunden. Eine Garantie ist das nicht."
+    public static let einstellung = "Auf unsicheren Geräten nicht entsperren"
+    public static let einstellungText = "Ist die Einstellung an, lässt sich der Chat auf einem Gerät mit Hinweisen auf einen Jailbreak nicht mehr öffnen. Sonst erscheint beim Start eine Warnung."
+    public static let gesperrt = "Du hast eingestellt, dass Sicherer Chat sich auf unsicheren Geräten nicht entsperren lässt. Auf diesem iPhone gibt es Hinweise auf einen Jailbreak. Dein Konto bleibt auf deinen anderen Geräten erhalten; die Daten auf diesem Gerät kannst du löschen."
 }
 
 /// What the screen protection shows, derived from scene state, recording and the setting.

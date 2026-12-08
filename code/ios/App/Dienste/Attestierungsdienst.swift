@@ -1,5 +1,6 @@
 import DeviceCheck
 import Foundation
+import MachO
 import Klient
 
 /// App Attest client (`Attestierung`, BA-21): a fresh App Attest key per registration/pairing,
@@ -38,24 +39,48 @@ final class Attestierungsdienst: Attestierung, @unchecked Sendable {
     }
 }
 
-/// Simple jailbreak heuristics (BA-23 extends warning and setting). A clean result proves
-/// nothing; App Attest is the real check.
+/// Jailbreak checks (BA-23/T04): App Attest availability plus own heuristics (files of
+/// jailbreak tools, writable system area, injected libraries). A clean result proves nothing –
+/// the honest warning text says so; the server-side App Attest check stays the real proof.
 enum Geraetepruefung {
     static var verdacht: Bool {
         #if targetEnvironment(simulator)
         return false
         #else
+        // Every device that runs iOS 17 supports App Attest; missing support means a tampered system.
+        if !DCAppAttestService.shared.isSupported { return true }
+        return dateien || schreibbar || eingeschleust
+        #endif
+    }
+
+    private static var dateien: Bool {
         let pfade = [
-            "/Applications/Cydia.app", "/Applications/Sileo.app", "/var/jb", "/private/var/lib/apt",
-            "/usr/sbin/sshd", "/bin/bash", "/etc/apt", "/private/var/stash",
+            "/Applications/Cydia.app", "/Applications/Sileo.app", "/Applications/Zebra.app", "/var/jb",
+            "/private/var/lib/apt", "/usr/sbin/sshd", "/bin/bash", "/etc/apt", "/private/var/stash",
+            "/usr/lib/TweakInject", "/Library/MobileSubstrate/MobileSubstrate.dylib", "/var/binpack",
+            "/private/preboot/jb",
         ]
-        if pfade.contains(where: { FileManager.default.fileExists(atPath: $0) }) { return true }
+        return pfade.contains(where: { FileManager.default.fileExists(atPath: $0) })
+    }
+
+    /// Outside its sandbox an app cannot write – unless the device is jailbroken.
+    private static var schreibbar: Bool {
         let probe = "/private/jailbreak-probe-\(UUID().uuidString)"
-        if (try? "x".write(toFile: probe, atomically: true, encoding: .utf8)) != nil {
-            try? FileManager.default.removeItem(atPath: probe)
-            return true
+        guard (try? "x".write(toFile: probe, atomically: true, encoding: .utf8)) != nil else { return false }
+        try? FileManager.default.removeItem(atPath: probe)
+        return true
+    }
+
+    /// Hooking frameworks loaded into this process (tweak injection, Frida).
+    private static var eingeschleust: Bool {
+        if ProcessInfo.processInfo.environment["DYLD_INSERT_LIBRARIES"] != nil { return true }
+        let verdaechtig = ["mobilesubstrate", "substrate", "substitute", "libhooker", "ellekit", "tweakinject",
+                           "frida", "cycript", "systemhook"]
+        for i in 0..<_dyld_image_count() {
+            guard let c = _dyld_get_image_name(i) else { continue }
+            let name = String(cString: c).lowercased()
+            if verdaechtig.contains(where: { name.contains($0) }) { return true }
         }
         return false
-        #endif
     }
 }

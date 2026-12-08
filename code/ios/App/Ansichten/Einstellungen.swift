@@ -39,6 +39,7 @@ struct EinstellungenAnsicht: View {
             }
             torKarte
             bildschutzKarte
+            unsicherKarte
             karte("Notfall-Passphrase", modell.notfall
                   ? "Eingerichtet. Wer den Chat damit öffnet, sieht leere Listen – im Hintergrund wird alles gelöscht."
                   : "Eine zweite Passphrase, die alles auf diesem Gerät löscht, wenn du zum Entsperren gezwungen wirst.") {
@@ -143,6 +144,17 @@ struct EinstellungenAnsicht: View {
                 .font(.kartentitel).accessibilityIdentifier("bildschutz")
             Text("Verdeckt deine Chats in der App-Übersicht und während der Bildschirm aufgenommen oder geteilt wird. Nach einem Bildschirmfoto erscheint ein Hinweis – verhindern kann iOS Bildschirmfotos nicht.")
                 .font(.info).foregroundStyle(Color.leise)
+        }
+        .karte()
+    }
+
+    @ViewBuilder private var unsicherKarte: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            Toggle(Geraetewarnung.einstellung, isOn: Binding(get: { geraet.unsicher == .sperren },
+                                                             set: { geraet.unsicher = $0 ? .sperren : .warnen }))
+                .font(.kartentitel).accessibilityIdentifier("unsicher-sperren")
+            Text(Geraetewarnung.einstellungText).font(.info).foregroundStyle(Color.leise)
+            Text(Geraetewarnung.grundsatz).font(.info).foregroundStyle(Color.leise)
         }
         .karte()
     }
@@ -388,9 +400,21 @@ struct MeldenAnsicht: View {
 
 /// Static security page (port of Sicherheit.svelte).
 struct SicherheitAnsicht: View {
+    @Environment(Geraeteeinstellungen.self) private var geraet
+
     var body: some View {
         Blatt {
             Text("Sicherheit").titel()
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("Dieses Gerät").font(.kartentitel)
+                if geraet.verdacht {
+                    Text(Geraetewarnung.befund).warnkasten().accessibilityIdentifier("geraet-verdacht")
+                } else {
+                    Text(Geraetewarnung.ohneBefund)
+                }
+                Text(Geraetewarnung.grundsatz).foregroundStyle(Color.leise)
+            }
+            .karte()
             VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                 Text("KI-gestützte Sicherheitsprüfung, kein professionelles Audit").font(.kartentitel)
                 Text("Vor dem Start hat ein Team aus KI-Agenten das System anhand eines schriftlichen Bedrohungsmodells geprüft. Gefundene Schwachstellen wurden behoben oder mit Begründung als Restrisiko festgehalten.")

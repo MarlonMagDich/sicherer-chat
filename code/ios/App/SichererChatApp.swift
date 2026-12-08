@@ -7,7 +7,7 @@ import UserNotifications
 struct SichererChatApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var app = AppModell(konfiguration: Start.konfiguration())
-    @State private var geraet = Geraeteeinstellungen()
+    @State private var geraet = Geraeteeinstellungen(verdacht: !Start.uiTest && Geraetepruefung.verdacht)
     @Environment(\.scenePhase) private var szene
 
     var body: some Scene {
