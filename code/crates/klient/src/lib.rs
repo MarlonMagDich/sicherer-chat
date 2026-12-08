@@ -97,8 +97,8 @@ pub struct Klient {
     pub(crate) loeschung: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     /// Weak self reference for tasks that must outlive a call (remote wipe).
     pub(crate) selbst: std::sync::Weak<Klient>,
-    /// Built-in Tor client when the core was created with an onion address (BA-20).
-    pub(crate) tor: std::sync::OnceLock<Arc<netz::Tor>>,
+    /// Transport choice Tor/direct of `neu` (BA-20); unset for `mit_transport` (tests).
+    pub(crate) wahl: std::sync::OnceLock<Arc<netz::Wahl>>,
 }
 
 pub(crate) fn verbinden<T: Send + 'static>(
@@ -134,7 +134,7 @@ impl Klient {
             hintergrund: StdMutex::new(None),
             attrappe: AtomicBool::new(false),
             loeschung: StdMutex::new(None),
-            tor: std::sync::OnceLock::new(),
+            wahl: std::sync::OnceLock::new(),
         })
     }
 
@@ -183,7 +183,22 @@ impl Klient {
             if let Ok(mut e) = k.offen().await {
                 let _ = konto::schluessel_auffuellen(&k.api, &mut e).await;
             }
+            k.app_konfig_abgleichen().await;
         });
+    }
+
+    /// Reads `GET /api/app` over the current path and keeps the server's Tor default for the
+    /// next start (BA-20 rollback flag; the user's own choice always wins).
+    pub(crate) async fn app_konfig_abgleichen(&self) {
+        let Some(w) = self.wahl.get() else { return };
+        if let Ok(v) = self
+            .api
+            .roh(netz::Methode::Get, "/api/app", None, None)
+            .await
+            && let Some(an) = v["tor_standard"].as_bool()
+        {
+            let _ = w.server_standard_setzen(an);
+        }
     }
 
     async fn entsperrt_mit(
@@ -236,38 +251,78 @@ impl Klient {
             )?)),
             None => None,
         };
-        let t: Arc<dyn Transport> = match &tor {
-            Some(t) => t.clone(),
-            None => Arc::new(Direkt::neu(&server)?),
-        };
+        let wahl = Arc::new(netz::Wahl::neu(
+            Direkt::neu(&server)?,
+            tor,
+            std::path::Path::new(&verzeichnis),
+        ));
         let k = Self::mit_transport(
-            t,
+            wahl.clone(),
             verzeichnis.into(),
             plattform,
             passkeys,
             beobachter,
             kern::passwort::STANDARD,
         );
-        if let Some(t) = tor {
-            let _ = k.tor.set(t);
-        }
+        let _ = k.wahl.set(wahl);
         Ok(k)
     }
 
-    /// State of the built-in Tor client (`Aus` without Tor); changes also arrive via
-    /// `Beobachter::tor_geaendert`.
+    /// State of the built-in Tor client (`Aus` when requests go direct); changes also arrive
+    /// via `Beobachter::tor_geaendert`.
     pub fn tor_status(&self) -> netz::TorStatus {
-        self.tor
+        self.wahl
             .get()
+            .and_then(|w| w.tor_aktiv())
             .map_or_else(netz::TorStatus::aus, |t| t.status())
     }
 
-    /// Starts Tor now (app start) instead of on the first request; returns at once.
+    /// Starts Tor now (app start) instead of on the first request (bootstrap runs on).
     pub async fn tor_starten(&self) -> Ergebnis<()> {
-        if let Some(t) = self.tor.get() {
+        if let Some(t) = self.wahl.get().and_then(|w| w.tor_aktiv()) {
             t.starten().await?;
         }
         Ok(())
+    }
+
+    /// Setting „Über Tor verbinden“ (default on; `false` without an onion address).
+    pub fn tor_einstellung(&self) -> bool {
+        self.wahl
+            .get()
+            .is_some_and(|w| w.tor().is_some() && w.netzwahl().tor_an())
+    }
+
+    /// Changes „Über Tor verbinden“ (stored per device). The relay reconnects over the new
+    /// path; nothing goes direct until the user switched Tor off here.
+    pub async fn tor_einstellen(&self, an: bool) -> Ergebnis<()> {
+        let w = self
+            .wahl
+            .get()
+            .ok_or_else(|| KlientFehler::intern("wahl"))?;
+        if an && w.tor().is_none() {
+            return Err(KlientFehler::eingabe(
+                "Tor ist in dieser App nicht verfügbar.",
+            ));
+        }
+        w.tor_einstellen(an)?;
+        self.relais.trennen().await;
+        if let Some(t) = &self.beobachter {
+            t.tor_geaendert(self.tor_status());
+        }
+        Ok(())
+    }
+
+    /// After a Tor failure the user confirmed „Ohne Tor verbinden“: direct connection until the
+    /// app restarts or Tor is switched on again. Only call after an explicit confirmation
+    /// (D-26: never a silent fallback).
+    pub async fn ohne_tor_verbinden(&self) {
+        if let Some(w) = self.wahl.get() {
+            w.ohne_tor_bestaetigt();
+            self.relais.trennen().await;
+            if let Some(t) = &self.beobachter {
+                t.tor_geaendert(self.tor_status());
+            }
+        }
     }
 
     /// Whether this device holds an account.

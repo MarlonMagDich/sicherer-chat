@@ -163,6 +163,14 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn app_konfig_meldet_tor_standard() {
+        let antwort = holen("/api/app").await;
+        assert_eq!(antwort.status(), StatusCode::OK);
+        let body = antwort.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"tor_standard":true}"#);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn gesundheit_befehl_prueft_laufenden_server() {
         let z = Zustand::neu(

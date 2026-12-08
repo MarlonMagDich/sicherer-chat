@@ -92,6 +92,41 @@ impl TorStatus {
     }
 }
 
+/// German texts of the Tor setting and the failure dialog (one source for iOS and Android).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TorTexte {
+    /// Label of the switch.
+    pub einstellung: String,
+    /// Explanation under the switch.
+    pub erklaerung: String,
+    /// Title of the dialog after a Tor failure.
+    pub fehler_titel: String,
+    /// Body of that dialog.
+    pub fehler_text: String,
+    /// Button that confirms the direct connection (calls `ohne_tor_verbinden`).
+    pub ohne_tor: String,
+    /// Button that keeps waiting for Tor.
+    pub weiter_versuchen: String,
+}
+
+#[uniffi::export]
+pub fn tor_texte() -> TorTexte {
+    TorTexte {
+        einstellung: "Über Tor verbinden".into(),
+        erklaerung: "Die App verbindet sich über das Tor-Netzwerk mit dem Chat-Server. Dein \
+                     Netzbetreiber sieht dann nicht, dass du diesen Chat nutzt, und der Server \
+                     erfährt deine IP-Adresse nicht. Die Verbindung kann etwas langsamer sein."
+            .into(),
+        fehler_titel: "Keine Verbindung über Tor".into(),
+        fehler_text: "Der Chat-Server ist über das Tor-Netzwerk gerade nicht erreichbar. Du \
+                      kannst es weiter versuchen oder dich bis zum nächsten App-Start ohne Tor \
+                      verbinden. Ohne Tor sieht der Server deine IP-Adresse."
+            .into(),
+        ohne_tor: "Ohne Tor verbinden".into(),
+        weiter_versuchen: "Weiter versuchen".into(),
+    }
+}
+
 /// Receives every status change (forwarded to `Beobachter::tor_geaendert`).
 pub type Melder = Arc<dyn Fn(TorStatus) + Send + Sync>;
 
