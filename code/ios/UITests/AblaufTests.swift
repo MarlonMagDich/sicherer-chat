@@ -177,7 +177,8 @@ final class AblaufTests: XCTestCase {
         tastaturWeg()
         let fenster = app.windows.firstMatch
         var runden = 0
-        while !e.isHittable && runden < 8 {
+        // "Hittable" is already true with one visible point; keep it clear of the bottom edge.
+        while (!e.isHittable || e.frame.maxY > fenster.frame.maxY - 100) && runden < 8 {
             fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
                 .press(forDuration: 0.05, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
             runden += 1
