@@ -409,6 +409,12 @@ struct SicherheitAnsicht: View {
             }
             .karte()
             VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("Nur auf diesem Gerät").font(.kartentitel)
+                Text(Speicherort.backupText)
+                Text("Mitteilungen zeigen nur „Neue Nachricht“ – ohne Absender, Chatnamen oder Inhalt, auch nicht auf dem Sperrbildschirm.")
+            }
+            .karte()
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                 Text("Was der Server sieht").font(.kartentitel)
                 Text("Der Server kann Nachrichten und Dateien nicht lesen. Er sieht aber Benutzernamen, wann und wie viel übertragen wird und welches Gerät welche Postfächer abruft.")
             }

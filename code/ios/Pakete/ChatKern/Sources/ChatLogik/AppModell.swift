@@ -70,11 +70,7 @@ public final class AppModell {
     public func starten() {
         guard klient == nil else { return }
         do {
-            try FileManager.default.createDirectory(at: konfiguration.verzeichnis, withIntermediateDirectories: true)
-            var url = konfiguration.verzeichnis
-            var werte = URLResourceValues()
-            werte.isExcludedFromBackup = true
-            try? url.setResourceValues(werte)
+            try Speicherort.vorbereiten(konfiguration.verzeichnis)
             let k = try Klient.neu(
                 server: konfiguration.server, onion: konfiguration.onion,
                 verzeichnis: konfiguration.verzeichnis.path,
@@ -169,6 +165,26 @@ final class Bruecke: Beobachter, @unchecked Sendable {
     func kontakteGeaendert() { Task { @MainActor [weak modell] in modell?.meldenKontakte() } }
     func chatGeaendert(gruppe: String) { Task { @MainActor [weak modell] in modell?.meldenChat(gruppe) } }
     func torGeaendert(status: TorStatus) { Task { @MainActor [weak modell] in modell?.meldenTor(status) } }
+}
+
+/// The app's data directory (store, Tor state, wrappers). Excluded from iCloud and computer
+/// backups (BA-23/T03): a restored or new iPhone starts without chats; moving to a new phone
+/// works only by pairing it with an existing device.
+public enum Speicherort {
+    public static func vorbereiten(_ verzeichnis: URL) throws {
+        try FileManager.default.createDirectory(at: verzeichnis, withIntermediateDirectories: true)
+        var url = verzeichnis
+        var werte = URLResourceValues()
+        werte.isExcludedFromBackup = true
+        #if os(iOS)
+        // Without the flag the store would land in backups: refuse to start rather than leak.
+        try url.setResourceValues(werte)
+        #else
+        try? url.setResourceValues(werte)
+        #endif
+    }
+
+    public static let backupText = "Chats und Schlüssel sind von iCloud- und Computer-Backups ausgenommen. Ein aus einem Backup wiederhergestelltes iPhone startet ohne Chats. Auf ein neues Gerät kommst du nur, indem du es unter „Einstellungen → Meine Geräte“ mit einem deiner Geräte koppelst."
 }
 
 public enum Adressen {

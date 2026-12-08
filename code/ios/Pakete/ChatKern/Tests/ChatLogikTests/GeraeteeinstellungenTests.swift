@@ -24,3 +24,16 @@ final class GeraeteeinstellungenTests: XCTestCase {
         XCTAssertEqual(Bildschutz.zustand(an: false, aktiv: false, aufnahme: true), .frei)
     }
 }
+
+final class SpeicherortTests: XCTestCase {
+    func testVerzeichnisWirdAngelegt() throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("speicherort-\(UUID().uuidString)/chat")
+        try Speicherort.vorbereiten(d)
+        var istOrdner: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: d.path, isDirectory: &istOrdner))
+        XCTAssertTrue(istOrdner.boolValue)
+        try Speicherort.vorbereiten(d) // idempotent
+        XCTAssertTrue(Speicherort.backupText.contains("koppelst"))
+        try? FileManager.default.removeItem(at: d.deletingLastPathComponent())
+    }
+}
