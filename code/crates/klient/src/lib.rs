@@ -9,6 +9,7 @@ pub mod entsperren;
 pub mod fehler;
 pub mod konto;
 pub mod sitzung;
+pub mod sperre;
 pub mod tresor;
 
 pub use fehler::{Ergebnis, KlientFehler};

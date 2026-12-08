@@ -44,6 +44,10 @@ impl Speicherschluessel {
         &self.0
     }
 
+    pub(crate) fn bytes_mut(&mut self) -> &mut [u8; 32] {
+        &mut self.0
+    }
+
     /// SQLCipher raw key literal `x'<hex>'` (no PBKDF2: the key is already random).
     fn pragma(&self) -> Zeroizing<String> {
         let mut s = Zeroizing::new(String::with_capacity(67));
