@@ -28,6 +28,7 @@ schritt "cargo test" cargo test --workspace --locked -q
 schritt "wasm-pack nodejs" wasm-pack build crates/kern --release --target nodejs \
   --out-dir "$knotenpaket" --no-pack
 schritt "kern wasm (node)" node crates/kern/tests/kern_node.mjs "$knotenpaket"
+schritt "uniffi swift+kotlin" bash build/bindungen_pruefen.sh
 # BA-17: the web client is off – no npm/Vite build, web tests or CSP dist check any more;
 # web/ stays read-only as port reference until BA-19 ends (README).
 # Supply chain (BA-13): RUSTSEC advisories, licenses/sources (deny.toml).
