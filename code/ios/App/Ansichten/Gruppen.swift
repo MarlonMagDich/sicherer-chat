@@ -101,7 +101,7 @@ struct GruppeAnsicht: View {
                 if m.admin { Marke(text: "Admin") }
                 if !m.eigen && !m.marke.isEmpty { Marke(text: m.marke) }
                 if let w = m.warnung { Marke(text: w, ton: .gefahr) }
-                if !m.eigen { MitgliedStufe(name: m.name) }
+                if !m.eigen { MitgliedStufe(name: m.name, identitaet: m.identitaet) }
             }
             if offenesMitglied == m.identitaet {
                 HStack {
@@ -125,11 +125,12 @@ struct GruppeAnsicht: View {
 struct MitgliedStufe: View {
     @Environment(AppModell.self) private var app
     let name: String
+    let identitaet: String
     @State private var stufe: Geraetestufe?
 
     var body: some View {
         Group { if let stufe { GeraetestufeMarke(stufe: stufe) } }
-            .task { stufe = try? await app.klient?.kontaktGeraetestufe(name: name) }
+            .task { stufe = try? await app.klient?.mitgliedGeraetestufe(name: name, identitaet: identitaet) }
     }
 }
 

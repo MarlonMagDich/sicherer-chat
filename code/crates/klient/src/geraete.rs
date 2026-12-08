@@ -97,20 +97,44 @@ impl Klient {
     /// Device level of contact `name` (fetched from the directory, checked against the pinned
     /// server key).
     pub async fn kontakt_geraetestufe(&self, name: String) -> Ergebnis<Geraetestufe> {
-        let mut e = self.offen().await?;
+        let e = self.offen().await?;
         let k = kontakte::zu_name(&e.tresor, &name)?.ok_or_else(kontakte::nicht_gefunden)?;
         let identitaet = aus_b64(&k.identitaet)?;
+        self.stufe_von(e, &name, &identitaet).await
+    }
+
+    /// Device level of group member `name` with identity `identitaet` (base64, as in
+    /// `MitgliedAnsicht`) – also for members who are no contacts. Devices whose credential does
+    /// not belong to that identity are ignored like for contacts.
+    pub async fn mitglied_geraetestufe(
+        &self,
+        name: String,
+        identitaet: String,
+    ) -> Ergebnis<Geraetestufe> {
+        let e = self.offen().await?;
+        let identitaet = aus_b64(&identitaet)?;
+        self.stufe_von(e, &name, &identitaet).await
+    }
+}
+
+impl Klient {
+    async fn stufe_von(
+        &self,
+        mut e: tokio::sync::MappedMutexGuard<'_, crate::Entsperrt>,
+        name: &str,
+        identitaet: &[u8],
+    ) -> Ergebnis<Geraetestufe> {
         let v = self
             .api
             .mit(
                 &mut e,
                 Methode::Get,
-                &format!("/api/verzeichnis/{}", url_teil(&name)),
+                &format!("/api/verzeichnis/{}", url_teil(name)),
                 None,
             )
             .await?;
         let schluessel = self.geraeteschluessel();
-        let stufen = aus_verzeichnis(&v, &schluessel, |a| e.kern.ausweis_von(a, &identitaet));
+        let stufen = aus_verzeichnis(&v, &schluessel, |a| e.kern.ausweis_von(a, identitaet));
         Ok(konto_stufe(stufen))
     }
 }

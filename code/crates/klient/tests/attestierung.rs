@@ -90,4 +90,29 @@ async fn nur_attestierte_app_und_geraetestufe() {
         cara.k.kontakt_geraetestufe("anna".into()).await.unwrap(),
         klient::geraete::Geraetestufe::Warnung
     );
+
+    // BA-22: group members who are no contacts get their level via their identity.
+    let von_anna = anna.k.kontakte().await.unwrap();
+    let ids: Vec<String> = von_anna.iter().map(|k| k.gruppe.clone()).collect();
+    let g = anna.k.gruppe_anlegen("Runde".into(), ids).await.unwrap();
+    bert.k.synchronisieren().await.unwrap();
+    let g = bert.k.gruppe(g.gruppe).await.unwrap();
+    let c = g.mitglieder.iter().find(|m| m.name == "cara").unwrap();
+    assert!(bert.k.kontakt_geraetestufe("cara".into()).await.is_err());
+    assert_eq!(
+        bert.k
+            .mitglied_geraetestufe("cara".into(), c.identitaet.clone())
+            .await
+            .unwrap(),
+        klient::geraete::Geraetestufe::App
+    );
+    // A wrong name/identity pair counts no device as „App“.
+    let a = g.mitglieder.iter().find(|m| m.name == "anna").unwrap();
+    assert_eq!(
+        bert.k
+            .mitglied_geraetestufe("cara".into(), a.identitaet.clone())
+            .await
+            .unwrap(),
+        klient::geraete::Geraetestufe::Warnung
+    );
 }
