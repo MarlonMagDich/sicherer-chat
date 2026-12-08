@@ -26,7 +26,7 @@ struct Einfuehrung: View {
                 Punkt("Per Einladungscode", "– du schickst einen Code oder Link, zum Beispiel per Nachricht.")
             default:
                 Text("Schreiben").titel()
-                Text("Tippe in Chats auf einen Kontakt, schreib unten deine Nachricht und tippe auf Senden. Bilder und Dateien schickst du über Anhang.")
+                Text("Tippe in Chats auf einen Kontakt, schreib unten deine Nachricht und tippe auf den Pfeil. Bilder und Dateien schickst du über die Büroklammer.")
                 Text("Mit Neue Gruppe schreibst du mit bis zu 50 Leuten.")
                 Text("Nachrichten löschen sich von selbst: standardmäßig einen Tag nach dem Ansehen. Das kannst du in den Einstellungen und für jeden Chat ändern.")
                 Text("Einmal-Nachrichten kann dein Kontakt nur ein einziges Mal öffnen – danach sind sie weg.")

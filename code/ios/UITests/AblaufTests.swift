@@ -86,7 +86,16 @@ final class AblaufTests: XCTestCase {
 
             XCTAssertTrue(app.staticTexts["einfuehrung-schritt"].waitForExistence(timeout: 60), "Konto erstellt")
             bild("06-einfuehrung")
-            for _ in 0..<3 { app.buttons["einfuehrung-weiter"].tap() }
+            // One tap per step; wait for the step label to change, a tap during the
+            // transition is otherwise lost.
+            let schritt = app.staticTexts["einfuehrung-schritt"]
+            for n in 1...3 {
+                guard schritt.waitForExistence(timeout: 5) else { break }
+                XCTAssertTrue(app.descendants(matching: .staticText)
+                    .matching(NSPredicate(format: "label BEGINSWITH %@", "Schritt \(n) von"))
+                    .firstMatch.waitForExistence(timeout: 5), "Schritt \(n)")
+                tippen(app.buttons["einfuehrung-weiter"])
+            }
             XCTAssertTrue(app.tabBars.buttons["Chats"].waitForExistence(timeout: 10))
             bild("07-chats-leer")
         }
