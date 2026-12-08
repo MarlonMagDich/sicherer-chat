@@ -51,8 +51,10 @@ jobs:
 
       - name: Xcode project matches project.yml
         run: |
-          brew install xcodegen
-          cd ios && xcodegen --quiet && git diff --exit-code -- SichererChat.xcodeproj
+          # Same XcodeGen as on the Werkstatt host (2.44.1; newer ones need Swift 6.1 there).
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg"
+          cd ios && "$RUNNER_TEMP/xg/xcodegen/bin/xcodegen" --quiet && git diff --exit-code -- SichererChat.xcodeproj
 
       - name: Build app and UI tests
         run: |
