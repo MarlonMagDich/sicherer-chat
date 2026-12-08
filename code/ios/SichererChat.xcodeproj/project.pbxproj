@@ -24,6 +24,7 @@
 		7C136C0188683FDC0109754D /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823C443BE8A633D0FB97AE3A /* Chat.swift */; };
 		B42EF10078ED64A24C5E3CC6 /* QrScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B3179362E90B8692FCEDE9 /* QrScanner.swift */; };
 		BB6231D93C552999A282A6EC /* Hauptansicht.swift in Sources */ = {isa = PBXBuildFile; fileRef = 680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */; };
+		C26C3AB30E9A4FEC36A7F818 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 108E93F7BA3F63B0FA158163 /* AppDelegate.swift */; };
 		CECB1690608B513DADC01641 /* Einmal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FAF5FE3B106FF29888D43E /* Einmal.swift */; };
 		D6E4C8DD1D268294E0AF0BED /* Registrieren.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D805476A48DA2AE0C268C9C /* Registrieren.swift */; };
 		D772B688D2A8567136919E9E /* Geraetestufe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017A382AE4C23442429171E6 /* Geraetestufe.swift */; };
@@ -47,6 +48,7 @@
 		02233F56C685883E1451A4B1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		056E355948193ECE189EF4DD /* Passkeydienst.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Passkeydienst.swift; sourceTree = "<group>"; };
 		0DD41757235CC56ED280EB7B /* ChatKern */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ChatKern; path = Pakete/ChatKern; sourceTree = SOURCE_ROOT; };
+		108E93F7BA3F63B0FA158163 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		156B87000F8FF5A985402BD8 /* Bildschutz.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bildschutz.swift; sourceTree = "<group>"; };
 		2D93150B36C5C0EAF867870A /* SichererChat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SichererChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		301AE724D3DD4F8A2D263806 /* Wurzel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wurzel.swift; sourceTree = "<group>"; };
@@ -128,6 +130,7 @@
 		BE7162B67854001F66E48042 /* Dienste */ = {
 			isa = PBXGroup;
 			children = (
+				108E93F7BA3F63B0FA158163 /* AppDelegate.swift */,
 				78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */,
 				E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */,
 				056E355948193ECE189EF4DD /* Passkeydienst.swift */,
@@ -270,6 +273,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C26C3AB30E9A4FEC36A7F818 /* AppDelegate.swift in Sources */,
 				11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */,
 				EFA74F106DE81E1B1F0AC842 /* Bildschutz.swift in Sources */,
 				7C136C0188683FDC0109754D /* Chat.swift in Sources */,

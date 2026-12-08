@@ -25,7 +25,7 @@ struct EntsperrenAnsicht: View {
                     .buttonStyle(modell.mitGeraet ? .zweit : .haupt).disabled(modell.laeuft)
             }
             Feld(titel: "Passphrase") {
-                SecureField("", text: $modell.passphrase)
+                SecureField("", text: $modell.passphrase).passphraseEingabe()
                     .textContentType(.password).focused($feld)
                     .submitLabel(.go).onSubmit { versuchen(.passphrase) }
                     .accessibilityIdentifier("passphrase-eingabe")

@@ -99,7 +99,7 @@ struct RegistrierenAnsicht: View {
                     TextField("", text: Binding(
                         get: { modell.antworten[f.id] ?? "" },
                         set: { modell.antworten[f.id] = $0 }))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .passphraseEingabe()
                         .keyboardType(f.id < 0 ? .numberPad : .default)
                         .accessibilityIdentifier(f.id < 0 ? "antwort-zahl" : "antwort-\(f.id)")
                 }

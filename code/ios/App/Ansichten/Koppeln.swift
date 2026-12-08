@@ -45,12 +45,12 @@ struct KoppelnAnsicht: View {
             Text("Dein anderes Gerät hat den Code gescannt. Lege jetzt eine Passphrase für dieses Gerät fest.")
             Feld(titel: "Passphrase", info: modell.staerkeText,
                  infoFarbe: (modell.staerke?.stufe ?? 0) >= 2 ? .gut : .leise) {
-                SecureField("", text: $modell.passphrase).textContentType(.newPassword)
+                SecureField("", text: $modell.passphrase).passphraseEingabe().textContentType(.newPassword)
             }
             Feld(titel: "Passphrase wiederholen",
                  info: modell.stimmtNichtUeberein ? "Die Passphrasen stimmen nicht überein." : nil,
                  infoFarbe: .gefahr, ungueltig: modell.stimmtNichtUeberein) {
-                SecureField("", text: $modell.wiederholung).textContentType(.newPassword)
+                SecureField("", text: $modell.wiederholung).passphraseEingabe().textContentType(.newPassword)
             }
             VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                 Text("Die Passphrase schützt nur dieses Gerät und verlässt es nie. Sie darf sich von der auf deinen anderen Geräten unterscheiden.")

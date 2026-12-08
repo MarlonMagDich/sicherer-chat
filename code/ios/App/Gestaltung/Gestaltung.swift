@@ -131,6 +131,16 @@ extension ButtonStyle where Self == Knopfstil {
     static var gefahr: Knopfstil { Knopfstil(art: .gefahr) }
 }
 
+extension View {
+    /// Passphrase input (BA-23/T02): no autocorrection, suggestions or capitalisation, and the
+    /// content is redacted in snapshots. Third-party keyboards are refused app-wide (AppDelegate).
+    func passphraseEingabe() -> some View {
+        textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .privacySensitive()
+    }
+}
+
 /// `.feld`: label, input, info line.
 struct Feld<Eingabe: View>: View {
     let titel: String

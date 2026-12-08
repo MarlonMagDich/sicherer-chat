@@ -5,6 +5,7 @@ import UserNotifications
 
 @main
 struct SichererChatApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var app = AppModell(konfiguration: Start.konfiguration())
     @State private var geraet = Geraeteeinstellungen()
     @Environment(\.scenePhase) private var szene

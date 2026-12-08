@@ -178,13 +178,13 @@ struct EinstellungenAnsicht: View {
     @ViewBuilder private var passphrase: some View {
         let staerke = neu.isEmpty ? nil : passphraseStaerke(passphrase: neu)
         karte("Passphrase ändern", "Die Passphrase schützt nur dieses Gerät.") {
-            Feld(titel: "Bisherige Passphrase") { SecureField("", text: $alt).textContentType(.password) }
+            Feld(titel: "Bisherige Passphrase") { SecureField("", text: $alt).passphraseEingabe().textContentType(.password) }
             Feld(titel: "Neue Passphrase", info: staerke?.text ?? "Mindestens 12 Zeichen.") {
-                SecureField("", text: $neu).textContentType(.newPassword)
+                SecureField("", text: $neu).passphraseEingabe().textContentType(.newPassword)
             }
             Feld(titel: "Neue Passphrase wiederholen",
                  info: !neu2.isEmpty && neu2 != neu ? "Die Passphrasen stimmen nicht überein." : nil, infoFarbe: .gefahr) {
-                SecureField("", text: $neu2).textContentType(.newPassword)
+                SecureField("", text: $neu2).passphraseEingabe().textContentType(.newPassword)
             }
             Button(modell.laeuft ? "Wird geändert …" : "Passphrase ändern") {
                 Task {
@@ -307,12 +307,12 @@ struct NotfallAnsicht: View {
                     .buttonStyle(.zweit).disabled(modell.laeuft)
             }
             Feld(titel: "Deine Passphrase", info: "Zur Bestätigung.") {
-                SecureField("", text: $passphrase).textContentType(.password)
+                SecureField("", text: $passphrase).passphraseEingabe().textContentType(.password)
             }
             let staerke = notfall.isEmpty ? nil : passphraseStaerke(passphrase: notfall)
             Feld(titel: modell.notfall ? "Neue Notfall-Passphrase" : "Notfall-Passphrase",
                  info: staerke?.text ?? "Muss sich von deiner Passphrase unterscheiden. Mindestens 12 Zeichen.") {
-                SecureField("", text: $notfall).textContentType(.newPassword)
+                SecureField("", text: $notfall).passphraseEingabe().textContentType(.newPassword)
             }
             Button(modell.laeuft ? "Wird gespeichert …" : "Notfall-Passphrase speichern") {
                 Task {
