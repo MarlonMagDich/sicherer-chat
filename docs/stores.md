@@ -108,9 +108,9 @@ on the LXC `docker compose exec -T server /app/server einladung`, then update th
 > invite-only; please use this invite code: <code>.
 > Steps: „Konto erstellen“ → allow or skip notifications → enter the invite code → choose any username → the app
 > shows a 12-word passphrase; save it (e.g. screenshot is fine for review) and answer the recall question.
-> To try messaging, add the test contact: Kontakte → „Code eingeben“ → <contact code of the test contact>.
+> To try messaging, add the test contact: Kontakte → „Per Benutzername“ → <username of the test contact>.
 > It answers every text with „Antwort: <your text>“.
-> Report/block: open a chat → menu → „Melden“ / „Kontakt blockieren“. Delete account: Einstellungen → „Konto löschen“.
+> Report/block: Kontakte → tap the contact → „Melden“ / „Kontakt blockieren“ (groups: group info → „Melden“). Delete account: Einstellungen → „Konto löschen“.
 > The app requires App Attest (real device); it does not run in the simulator against our server.
 > Connections go through Tor by default (Einstellungen → Tor); the first connection can take up to a minute.
 
