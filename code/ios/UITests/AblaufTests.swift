@@ -45,10 +45,10 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["willkommen"].waitForExistence(timeout: 30))
             bild("01-willkommen")
             app.buttons["Konto erstellen"].tap()
-            XCTAssertTrue(app.staticTexts["Möchtest du Benachrichtigungen?"].waitForExistence(timeout: 5))
+            XCTAssertTrue(text("Möchtest du Benachrichtigungen?").waitForExistence(timeout: 5))
             bild("02-benachrichtigungen")
             app.buttons["Nein, danke"].tap()
-            XCTAssertTrue(app.staticTexts["Gut zu wissen"].waitForExistence(timeout: 5))
+            XCTAssertTrue(text("Gut zu wissen").waitForExistence(timeout: 5))
             bild("03-hinweise")
             app.buttons["Verstanden, weiter"].tap()
 
@@ -59,7 +59,7 @@ final class AblaufTests: XCTestCase {
             let name = app.textFields["benutzername"]
             name.tap()
             name.typeText("ui\(Int.random(in: 10000...99999))")
-            XCTAssertTrue(app.staticTexts["Verfügbar."].waitForExistence(timeout: 15))
+            XCTAssertTrue(text("Verfügbar.").waitForExistence(timeout: 15))
             let pass = app.descendants(matching: .any)["passphrase"]
             let text = (pass.value as? String) ?? ""
             let teile = text.split(separator: " ").map(String.init)
@@ -68,7 +68,7 @@ final class AblaufTests: XCTestCase {
             schalterAn(app.switches["verstanden"])
             app.buttons["weiter"].tap()
 
-            XCTAssertTrue(app.staticTexts["Hast du sie gespeichert?"].waitForExistence(timeout: 5))
+            XCTAssertTrue(text("Hast du sie gespeichert?").waitForExistence(timeout: 5))
             let zahl = teile.first { Int($0) != nil } ?? ""
             let woerter = teile.filter { $0 != zahl }
             let zahlFeld = app.textFields["antwort-zahl"]
@@ -101,7 +101,7 @@ final class AblaufTests: XCTestCase {
             feld.tap()
             feld.typeText(umgebung["CHAT_KONTAKTCODE"] ?? "")
             app.buttons["einloesen"].tap()
-            XCTAssertTrue(app.staticTexts["gegenstelle ist jetzt dein Kontakt."].waitForExistence(timeout: 30))
+            XCTAssertTrue(text("gegenstelle ist jetzt dein Kontakt.").waitForExistence(timeout: 30))
             bild("08-kontakt")
         }
     }
@@ -118,7 +118,7 @@ final class AblaufTests: XCTestCase {
             eingabe.tap()
             eingabe.typeText("Hallo aus dem Simulator")
             app.buttons["senden"].tap()
-            XCTAssertTrue(app.staticTexts["Antwort: Hallo aus dem Simulator"].waitForExistence(timeout: 60))
+            XCTAssertTrue(text("Antwort: Hallo aus dem Simulator").waitForExistence(timeout: 60))
             bild("10-chat")
         }
     }
@@ -129,14 +129,14 @@ final class AblaufTests: XCTestCase {
             let oeffnen = app.buttons["einmal-oeffnen"].firstMatch
             XCTAssertTrue(oeffnen.waitForExistence(timeout: 60))
             XCTAssertTrue(oeffnen.label.contains("Einmal-Nachricht – antippen zum Öffnen"))
-            XCTAssertFalse(app.staticTexts["Geheim von der Gegenstelle"].exists)
+            XCTAssertFalse(text("Geheim von der Gegenstelle").exists)
             oeffnen.tap()
             XCTAssertTrue(app.staticTexts["einmal-text"].waitForExistence(timeout: 20))
             XCTAssertEqual(app.staticTexts["einmal-text"].label, "Geheim von der Gegenstelle")
             bild("11-einmal-offen")
             app.buttons["einmal-schliessen"].tap()
-            XCTAssertTrue(app.staticTexts["Einmal-Nachricht – geöffnet"].waitForExistence(timeout: 10))
-            XCTAssertFalse(app.staticTexts["Geheim von der Gegenstelle"].exists)
+            XCTAssertTrue(text("Einmal-Nachricht – geöffnet").waitForExistence(timeout: 10))
+            XCTAssertFalse(text("Geheim von der Gegenstelle").exists)
 
             // Sending one: the honest note, then the partner opens it.
             app.buttons["einmal"].tap()
@@ -146,13 +146,19 @@ final class AblaufTests: XCTestCase {
             eingabe.tap()
             eingabe.typeText("Nur einmal lesbar")
             app.buttons["senden"].tap()
-            XCTAssertTrue(app.staticTexts["Einmal gelesen"].waitForExistence(timeout: 60))
-            XCTAssertFalse(app.staticTexts["Nur einmal lesbar"].exists, "der Absender behält keine Kopie")
+            XCTAssertTrue(text("Einmal gelesen").waitForExistence(timeout: 60))
+            XCTAssertFalse(text("Nur einmal lesbar").exists, "der Absender behält keine Kopie")
             bild("13-einmal-gelesen")
         }
     }
 
     // MARK: Helpers
+
+    /// Visible text, case-insensitive: section headings (`.abschnitt()`) are shown in capitals,
+    /// and the accessibility label carries the capitalised form.
+    private func text(_ t: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", t)).firstMatch
+    }
 
     private func schalterAn(_ s: XCUIElement) {
         XCTAssertTrue(s.waitForExistence(timeout: 5))
