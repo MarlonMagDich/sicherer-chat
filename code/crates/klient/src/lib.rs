@@ -8,6 +8,7 @@ pub mod api;
 pub mod fehler;
 pub mod konto;
 pub mod sitzung;
+pub mod tresor;
 
 pub use fehler::{Ergebnis, KlientFehler};
 
