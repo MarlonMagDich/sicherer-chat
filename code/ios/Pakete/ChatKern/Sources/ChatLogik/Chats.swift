@@ -172,7 +172,7 @@ public final class ChatModell {
     // One-time view (T07).
 
     /// Placeholder text of a one-time message bubble.
-    public static func einmalText(_ n: NachrichtAnsicht) -> String {
+    public nonisolated static func einmalText(_ n: NachrichtAnsicht) -> String {
         if n.eigen {
             if n.geoeffnetVon.isEmpty { return n.geoeffnet ? "Einmal-Nachricht – geöffnet" : "Einmal-Nachricht – noch nicht geöffnet" }
             return "Einmal-Nachricht – geöffnet von \(n.geoeffnetVon.joined(separator: ", "))"
@@ -180,7 +180,7 @@ public final class ChatModell {
         return n.geoeffnet ? "Einmal-Nachricht – geöffnet" : "Einmal-Nachricht – antippen zum Öffnen"
     }
 
-    public static func einmalOeffenbar(_ n: NachrichtAnsicht) -> Bool { n.einmal && !n.eigen && !n.geoeffnet }
+    public nonisolated static func einmalOeffenbar(_ n: NachrichtAnsicht) -> Bool { n.einmal && !n.eigen && !n.geoeffnet }
 
     public func einmalOeffnen(_ n: NachrichtAnsicht) async {
         guard Self.einmalOeffenbar(n) else { return }

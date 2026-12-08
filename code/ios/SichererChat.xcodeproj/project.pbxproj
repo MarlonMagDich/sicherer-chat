@@ -24,6 +24,7 @@
 		8F3395A027B9205F056F77F2 /* StartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D38AB120AE9FC1E00D0282 /* StartTests.swift */; };
 		B42EF10078ED64A24C5E3CC6 /* QrScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B3179362E90B8692FCEDE9 /* QrScanner.swift */; };
 		BB6231D93C552999A282A6EC /* Hauptansicht.swift in Sources */ = {isa = PBXBuildFile; fileRef = 680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */; };
+		CECB1690608B513DADC01641 /* Einmal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FAF5FE3B106FF29888D43E /* Einmal.swift */; };
 		D6E4C8DD1D268294E0AF0BED /* Registrieren.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D805476A48DA2AE0C268C9C /* Registrieren.swift */; };
 		F8F561674BE6B96B94BCE48A /* SichererChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD7995510526453052DBF80 /* SichererChatApp.swift */; };
 /* End PBXBuildFile section */
@@ -49,6 +50,7 @@
 		6548AFBE0CB7F69CE45DA35D /* Kontakte.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kontakte.swift; sourceTree = "<group>"; };
 		680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hauptansicht.swift; sourceTree = "<group>"; };
 		78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Attestierungsdienst.swift; sourceTree = "<group>"; };
+		79FAF5FE3B106FF29888D43E /* Einmal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einmal.swift; sourceTree = "<group>"; };
 		823C443BE8A633D0FB97AE3A /* Chat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chat.swift; sourceTree = "<group>"; };
 		93C9FF9915AC537CF6570637 /* Gestaltung.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gestaltung.swift; sourceTree = "<group>"; };
 		9685848BC7F9C8EEFA54E359 /* Gruppen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gruppen.swift; sourceTree = "<group>"; };
@@ -149,6 +151,7 @@
 			children = (
 				823C443BE8A633D0FB97AE3A /* Chat.swift */,
 				FB11A84C36548834E652F834 /* Einfuehrung.swift */,
+				79FAF5FE3B106FF29888D43E /* Einmal.swift */,
 				CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */,
 				9685848BC7F9C8EEFA54E359 /* Gruppen.swift */,
 				680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */,
@@ -261,6 +264,7 @@
 				11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */,
 				7C136C0188683FDC0109754D /* Chat.swift in Sources */,
 				1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */,
+				CECB1690608B513DADC01641 /* Einmal.swift in Sources */,
 				3B4193536484A0BA53C163DE /* Entsperren.swift in Sources */,
 				45C839B56D209B1127D9ADCF /* Geraeteschluessel.swift in Sources */,
 				7A6278FFF879121FAB35C738 /* Gestaltung.swift in Sources */,
