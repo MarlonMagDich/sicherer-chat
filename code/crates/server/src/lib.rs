@@ -3,6 +3,7 @@
 //! opaque padded ciphertext (BA-04).
 
 pub mod ablauf;
+pub mod attest;
 pub mod befehle;
 pub mod begrenzung;
 pub mod cli;
