@@ -22,13 +22,17 @@ async fn ueber_tor_zum_onion_dienst() {
     let s = Testserver::starten().await;
     s.onion_lauschen(&ziel).await;
 
+    // SC_TEST_TOR_DIR: reuse Arti's state/cache (warm start measurement, T07).
     let verzeichnis = tempfile::tempdir().unwrap();
+    let verzeichnis = std::env::var("SC_TEST_TOR_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| verzeichnis.path().to_owned());
     let verlauf: Arc<Mutex<Vec<TorStatus>>> = Arc::default();
     let v = verlauf.clone();
     let tor = Arc::new(
         Tor::neu(
             &onion,
-            verzeichnis.path(),
+            &verzeichnis,
             Some(Arc::new(move |st| v.lock().unwrap().push(st))),
         )
         .unwrap(),
@@ -106,6 +110,68 @@ async fn ueber_tor_zum_onion_dienst() {
         schluessel.iter().all(|k| k.starts_with("onion")),
         "{schluessel:?}"
     );
+}
+
+/// Review „no clearnet request while Tor is on“: the full core (`Klient::neu`) with Tor on.
+/// Its direct server is a canary listener; register, sync and relay must not touch it. Only
+/// after the confirmed „Ohne Tor verbinden“ does a request go there. Run under
+/// `strace -f -e trace=connect` to see every connection of the process (no port 53 = no DNS).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn kein_klartext_solange_tor_an() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let onion = std::env::var("SC_TEST_ONION").expect("SC_TEST_ONION");
+    let ziel = std::env::var("SC_TEST_ONION_ZIEL").unwrap_or("127.0.0.1:18081".into());
+    let s = Testserver::starten().await;
+    s.onion_lauschen(&ziel).await;
+
+    let kanarie = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let kanarie_port = kanarie.local_addr().unwrap().port();
+    let treffer = Arc::new(AtomicU32::new(0));
+    let t = treffer.clone();
+    tokio::spawn(async move {
+        while let Ok((verbindung, _)) = kanarie.accept().await {
+            t.fetch_add(1, Ordering::SeqCst);
+            drop(verbindung);
+        }
+    });
+    eprintln!("canary port {kanarie_port}");
+
+    let d = tempfile::tempdir().unwrap();
+    let k = klient::Klient::neu(
+        format!("http://127.0.0.1:{kanarie_port}"),
+        Some(onion),
+        d.path().to_string_lossy().into_owned(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(k.tor_einstellung());
+    k.clone()
+        .registrieren("klara".into(), s.einladung(), gemeinsam::PASSPHRASE.into())
+        .await
+        .unwrap();
+    k.synchronisieren().await.unwrap();
+    assert!(!k.vordergrund().await);
+    for _ in 0..200 {
+        if k.relais_verbunden_fuer_tests().await {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(k.relais_verbunden_fuer_tests().await);
+    assert_eq!(k.tor_status().phase, TorPhase::Bereit);
+    assert_eq!(treffer.load(Ordering::SeqCst), 0, "direct request while Tor is on");
+    let schluessel = s.z.begrenzer.schluessel_fuer_tests();
+    assert!(schluessel.iter().all(|k| k.starts_with("onion")), "{schluessel:?}");
+
+    // Only after the explicit confirmation the direct path is used.
+    k.ohne_tor_verbinden().await;
+    assert_eq!(k.tor_status().phase, TorPhase::Aus);
+    let _ = k.synchronisieren().await;
+    assert!(treffer.load(Ordering::SeqCst) >= 1);
+    eprintln!("KANARIE_NACH_BESTAETIGUNG {}", treffer.load(Ordering::SeqCst));
 }
 
 #[test]

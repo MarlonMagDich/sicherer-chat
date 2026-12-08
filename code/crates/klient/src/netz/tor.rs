@@ -99,6 +99,8 @@ pub struct TorTexte {
     pub einstellung: String,
     /// Explanation under the switch.
     pub erklaerung: String,
+    /// Push note (AE-13): always shown with the switch, push bypasses Tor.
+    pub push_hinweis: String,
     /// Title of the dialog after a Tor failure.
     pub fehler_titel: String,
     /// Body of that dialog.
@@ -116,6 +118,12 @@ pub fn tor_texte() -> TorTexte {
         erklaerung: "Die App verbindet sich über das Tor-Netzwerk mit dem Chat-Server. Dein \
                      Netzbetreiber sieht dann nicht, dass du diesen Chat nutzt, und der Server \
                      erfährt deine IP-Adresse nicht. Die Verbindung kann etwas langsamer sein."
+            .into(),
+        push_hinweis: "Wichtig: Benachrichtigungen laufen auch mit Tor über Apple bzw. Google, \
+                       nicht über Tor. Apple bzw. Google sehen dadurch, wann eine Nachricht für \
+                       dich ankommt, aber nicht von wem und nicht den Inhalt. Wenn du das nicht \
+                       möchtest, schalte die Benachrichtigungen aus; die App holt Nachrichten \
+                       dann nur ab, während sie geöffnet ist."
             .into(),
         fehler_titel: "Keine Verbindung über Tor".into(),
         fehler_text: "Der Chat-Server ist über das Tor-Netzwerk gerade nicht erreichbar. Du \
@@ -345,6 +353,16 @@ impl Transport for Tor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn push_hinweis_bei_tor_einstellung() {
+        // AE-13 point 2: the Tor setting states that push bypasses Tor, without playing it down.
+        let t = tor_texte();
+        assert_eq!(t.einstellung, "Über Tor verbinden");
+        for teil in ["nicht über Tor", "Apple bzw. Google", "wann", "nicht von wem"] {
+            assert!(t.push_hinweis.contains(teil), "{teil}");
+        }
+    }
 
     #[test]
     fn onion_adressen() {
