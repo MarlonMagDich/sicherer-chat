@@ -26,3 +26,7 @@ debug = false
 # must not panic in tests either (release builds return `DecodingError`).
 [profile.dev.package.tls_codec]
 debug-assertions = false
+
+# BA-22: sysinfo 0.38.4 (via arti-client -> tor-memquota) does not build for iOS; see vendor/sysinfo/PATCH.md.
+[patch.crates-io]
+sysinfo = { path = "vendor/sysinfo" }
