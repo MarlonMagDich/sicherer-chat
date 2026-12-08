@@ -30,13 +30,12 @@ impl Umgebung {
         let verzeichnis = tempfile::tempdir().unwrap();
         let mut konfig = Konfig {
             daten: verzeichnis.path().join("daten"),
-            web: verzeichnis.path().join("web"),
             ..Konfig::default()
         };
         anpassen(&mut konfig);
         let uhr = Arc::new(TestUhr::neu(START));
         let z = Zustand::oeffnen(konfig.clone(), uhr.clone()).unwrap();
-        let app = server::app(z.clone(), &konfig.web);
+        let app = server::app(z.clone());
         Self {
             z,
             uhr,

@@ -28,7 +28,6 @@ fn umgebung() -> Umgebung {
     let verzeichnis = tempfile::tempdir().unwrap();
     let konfig = Konfig {
         daten: verzeichnis.path().join("daten"),
-        web: verzeichnis.path().join("web"),
         ..Konfig::default()
     };
     let z = Zustand::oeffnen(konfig.clone(), Arc::new(TestUhr::neu(START))).unwrap();
@@ -61,7 +60,7 @@ fn umgebung() -> Umgebung {
             sitzungen.push(b64(&token));
         }
     }
-    let app = server::app(z.clone(), &konfig.web);
+    let app = server::app(z.clone());
     Umgebung {
         z,
         app,

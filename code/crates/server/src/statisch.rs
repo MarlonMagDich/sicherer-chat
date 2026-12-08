@@ -1,20 +1,29 @@
-//! Static delivery of the web build (`web/dist`) and security headers on every response.
+//! The few static pages the server still serves itself (BA-17: the web client is off, D-25–D-28):
+//! a German notice at `/`, imprint and privacy policy, one stylesheet. Everything else outside
+//! `/api/*` is 404. The pages are compiled into the binary (`seiten/`), so no web build is needed.
+//! Also the security headers on every response.
 //! Deliberately no request/access logging (no IP logs, konzept.md).
-
-use std::path::Path;
 
 use axum::{
     Router,
     extract::Request,
     http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
+    routing::get,
 };
-use tower_http::services::{ServeDir, ServeFile};
 
-pub const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
-connect-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; \
-frame-ancestors 'none'";
+/// No scripts at all; only the own stylesheet.
+pub const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; \
+form-action 'none'; frame-ancestors 'none'";
+
+/// Path of the stylesheet; versioned file name (cache busting), served as immutable.
+pub const STIL_PFAD: &str = "/seiten_1.css";
+
+const START: &str = include_str!("../seiten/start.html");
+const IMPRESSUM: &str = include_str!("../seiten/impressum.html");
+const DATENSCHUTZ: &str = include_str!("../seiten/datenschutz.html");
+const STIL: &str = include_str!("../seiten/seiten_1.css");
 
 /// Cache-Control for content-hashed assets, API answers and everything else.
 pub const CACHE_UNVERAENDERLICH: &str = "public, max-age=31536000, immutable, no-transform";
@@ -30,7 +39,7 @@ const KOPFZEILEN: [(HeaderName, &str); 6] = [
     (header::REFERRER_POLICY, "no-referrer"),
     (
         HeaderName::from_static("permissions-policy"),
-        "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
     ),
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     (
@@ -87,19 +96,37 @@ fn cors(h: &mut HeaderMap, herkunft: HeaderValue) {
     );
 }
 
-/// Router for the web build: files from `dist`, unknown paths fall back to `index.html`.
-pub fn router(dist: &Path) -> Router {
-    let dateien = ServeDir::new(dist).fallback(ServeFile::new(dist.join("index.html")));
-    Router::new().fallback_service(dateien)
+fn html(seite: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], seite).into_response()
 }
 
-/// Middleware: security headers for every response; content-hashed assets are immutable,
-/// everything else (index.html, manifest, service worker) must be revalidated, API answers are
-/// never stored. `no-transform` everywhere: the CDN in front (Cloudflare, D-11) must not rewrite
-/// the signed files (Rocket Loader, e-mail obfuscation, script injection; BA-11).
+/// Router for the static pages; the old `.html` addresses (links from BA-14/BA-16) redirect.
+/// No fallback: unknown paths (old `/assets/`, `/sw.js`, manifest, SPA routes) are 404.
+pub fn router() -> Router {
+    Router::new()
+        .route("/", get(|| async { html(START) }))
+        .route("/impressum", get(|| async { html(IMPRESSUM) }))
+        .route("/datenschutz", get(|| async { html(DATENSCHUTZ) }))
+        .route(
+            "/impressum.html",
+            get(|| async { Redirect::permanent("/impressum") }),
+        )
+        .route(
+            "/datenschutz.html",
+            get(|| async { Redirect::permanent("/datenschutz") }),
+        )
+        .route(
+            STIL_PFAD,
+            get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STIL) }),
+        )
+}
+
+/// Middleware: security headers for every response; the versioned stylesheet is immutable,
+/// pages must be revalidated, API answers are never stored. `no-transform` everywhere: the CDN in
+/// front (Cloudflare, D-11) must not rewrite answers (e-mail obfuscation, script injection; BA-11).
 pub async fn kopfzeilen(anfrage: Request, weiter: Next) -> Response {
     let pfad = anfrage.uri().path();
-    let unveraenderlich = pfad.starts_with("/assets/");
+    let unveraenderlich = pfad == STIL_PFAD;
     let api = pfad == "/api" || pfad.starts_with("/api/");
     let app = if api {
         app_herkunft(anfrage.headers())

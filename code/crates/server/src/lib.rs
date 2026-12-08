@@ -28,7 +28,7 @@ pub mod webpush;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use axum::extract::{FromRequest, FromRequestParts, Path as PfadTeil, Query, Request};
@@ -75,8 +75,6 @@ pub struct Konfig {
     pub adresse: String,
     /// `CHAT_DATEN`, data directory with `chat.db` and `dateien/` (default `./daten`).
     pub daten: PathBuf,
-    /// `CHAT_WEB`, web build to serve (default `web/dist`).
-    pub web: PathBuf,
     /// `CHAT_REGISTRIERUNG`, default registration mode; the CLI setting in the DB overrides it.
     pub registrierung: Registrierung,
     /// `CHAT_AUFBEWAHRUNG_TAGE`, max days an undelivered item or blob is kept (D-06, default 4).
@@ -113,7 +111,6 @@ impl Default for Konfig {
         Self {
             adresse: "127.0.0.1:8080".into(),
             daten: "./daten".into(),
-            web: "web/dist".into(),
             registrierung: Registrierung::Einladung,
             aufbewahrung_tage: 4,
             vertrauter_proxy: None,
@@ -140,9 +137,6 @@ impl Konfig {
         }
         if let Some(v) = var("CHAT_DATEN") {
             k.daten = v.into();
-        }
-        if let Some(v) = var("CHAT_WEB") {
-            k.web = v.into();
         }
         if let Some(v) = var("CHAT_REGISTRIERUNG") {
             k.registrierung = Registrierung::lesen(&v)
@@ -354,8 +348,8 @@ async fn gesundheit() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
 
-/// Full router: API plus static web build, wrapped in the security headers.
-pub fn app(zustand: Zustand, web: &Path) -> Router {
+/// Full router: API plus the static notice and legal pages, wrapped in the security headers.
+pub fn app(zustand: Zustand) -> Router {
     let api = Router::new()
         .route("/api/gesundheit", get(gesundheit))
         .merge(konto::routen())
@@ -368,5 +362,5 @@ pub fn app(zustand: Zustand, web: &Path) -> Router {
         .merge(relais::routen())
         .merge(dateien::routen())
         .with_state(zustand);
-    statisch::mit_kopfzeilen(api.merge(statisch::router(web)))
+    statisch::mit_kopfzeilen(api.merge(statisch::router()))
 }

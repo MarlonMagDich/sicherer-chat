@@ -36,7 +36,6 @@ fn umgebung_mit(anpassen: impl FnOnce(&mut Konfig)) -> Umgebung {
     let verzeichnis = tempfile::tempdir().unwrap();
     let mut konfig = Konfig {
         daten: verzeichnis.path().join("daten"),
-        web: verzeichnis.path().join("web"),
         ..Konfig::default()
     };
     anpassen(&mut konfig);
@@ -68,7 +67,7 @@ fn umgebung_mit(anpassen: impl FnOnce(&mut Konfig)) -> Umgebung {
             .unwrap();
         }
     }
-    let app = server::app(z.clone(), &konfig.web);
+    let app = server::app(z.clone());
     Umgebung {
         z,
         app,

@@ -89,8 +89,7 @@ async fn starten(zustand: Zustand) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(&zustand.konfig.adresse).await?;
     tracing::info!("sicherer-chat server on {}", zustand.konfig.adresse);
     server::ablauf::starten(zustand.clone());
-    let web = zustand.konfig.web.clone();
-    let app = server::app(zustand, &web).into_make_service_with_connect_info::<SocketAddr>();
+    let app = server::app(zustand).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
@@ -100,8 +99,6 @@ async fn starten(zustand: Zustand) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use http_body_util::BodyExt;
@@ -109,25 +106,13 @@ mod tests {
 
     use super::*;
 
-    fn web() -> tempfile::TempDir {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::write(
-            d.path().join("index.html"),
-            "<!doctype html><title>t</title>",
-        )
-        .unwrap();
-        std::fs::create_dir(d.path().join("assets")).unwrap();
-        std::fs::write(d.path().join("assets/app.abc123.js"), "export {};").unwrap();
-        d
-    }
-
-    async fn holen(web: &Path, pfad: &str) -> axum::response::Response {
+    async fn holen(pfad: &str) -> axum::response::Response {
         let z = Zustand::neu(
             Konfig::default(),
             server::db::im_speicher().unwrap(),
             Arc::new(SystemUhr),
         );
-        server::app(z, web)
+        server::app(z)
             .oneshot(Request::get(pfad).body(Body::empty()).unwrap())
             .await
             .unwrap()
@@ -135,8 +120,7 @@ mod tests {
 
     #[tokio::test]
     async fn gesundheit_meldet_ok() {
-        let d = web();
-        let antwort = holen(d.path(), "/api/gesundheit").await;
+        let antwort = holen("/api/gesundheit").await;
         assert_eq!(antwort.status(), StatusCode::OK);
         assert_eq!(
             antwort.headers()["content-security-policy"],
@@ -149,7 +133,7 @@ mod tests {
         let body = antwort.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], br#"{"ok":true}"#);
         // Unknown API paths are not stored either.
-        let fehlt = holen(d.path(), "/api/gibtsnicht").await;
+        let fehlt = holen("/api/gibtsnicht").await;
         assert_eq!(
             fehlt.headers()["cache-control"],
             server::statisch::CACHE_API
@@ -158,7 +142,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn gesundheit_befehl_prueft_laufenden_server() {
-        let d = web();
         let z = Zustand::neu(
             Konfig::default(),
             server::db::im_speicher().unwrap(),
@@ -166,7 +149,7 @@ mod tests {
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let app = server::app(z, d.path()).into_make_service_with_connect_info::<SocketAddr>();
+        let app = server::app(z).into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await });
         let laeuft = format!("0.0.0.0:{port}");
         let ok = tokio::task::spawn_blocking(move || gesundheit_pruefen(&laeuft));
@@ -180,18 +163,13 @@ mod tests {
         assert!(gesundheit_pruefen("kein-ziel").is_err());
     }
 
-    async fn mit_herkunft(
-        web: &Path,
-        methode: &str,
-        pfad: &str,
-        herkunft: &str,
-    ) -> axum::response::Response {
+    async fn mit_herkunft(methode: &str, pfad: &str, herkunft: &str) -> axum::response::Response {
         let z = Zustand::neu(
             Konfig::default(),
             server::db::im_speicher().unwrap(),
             Arc::new(SystemUhr),
         );
-        server::app(z, web)
+        server::app(z)
             .oneshot(
                 Request::builder()
                     .method(methode)
@@ -206,9 +184,8 @@ mod tests {
 
     #[tokio::test]
     async fn app_herkunft_darf_api_nutzen() {
-        let d = web();
         for o in server::statisch::APP_HERKUENFTE {
-            let a = mit_herkunft(d.path(), "OPTIONS", "/api/konto", o).await;
+            let a = mit_herkunft("OPTIONS", "/api/konto", o).await;
             assert_eq!(a.status(), StatusCode::NO_CONTENT, "{o}");
             let h = a.headers();
             assert_eq!(h["access-control-allow-origin"], o);
@@ -219,7 +196,7 @@ mod tests {
                     .contains("authorization")
             );
             assert!(h.get("access-control-allow-credentials").is_none());
-            let a = mit_herkunft(d.path(), "GET", "/api/gesundheit", o).await;
+            let a = mit_herkunft("GET", "/api/gesundheit", o).await;
             assert_eq!(a.status(), StatusCode::OK);
             assert_eq!(a.headers()["access-control-allow-origin"], o);
             assert_eq!(a.headers()["vary"], "origin");
@@ -230,20 +207,20 @@ mod tests {
             "http://localhost",
             "https://localhost.boese.example",
         ] {
-            let a = mit_herkunft(d.path(), "OPTIONS", "/api/konto", o).await;
+            let a = mit_herkunft("OPTIONS", "/api/konto", o).await;
             assert_ne!(a.status(), StatusCode::NO_CONTENT, "{o}");
             assert!(
                 a.headers().get("access-control-allow-origin").is_none(),
                 "{o}"
             );
-            let a = mit_herkunft(d.path(), "GET", "/api/gesundheit", o).await;
+            let a = mit_herkunft("GET", "/api/gesundheit", o).await;
             assert!(
                 a.headers().get("access-control-allow-origin").is_none(),
                 "{o}"
             );
         }
         // Static files never get CORS headers.
-        let a = mit_herkunft(d.path(), "GET", "/", "https://localhost").await;
+        let a = mit_herkunft("GET", "/", "https://localhost").await;
         assert!(a.headers().get("access-control-allow-origin").is_none());
     }
 
@@ -289,12 +266,16 @@ mod tests {
 
     #[tokio::test]
     async fn statisch_mit_kopfzeilen() {
-        let d = web();
-        for pfad in ["/", "/chat/irgendwo"] {
-            let a = holen(d.path(), pfad).await;
+        for (pfad, text) in [
+            ("/", "gibt es bald als App für iPhone und Android"),
+            ("/impressum", "Angaben gemäß § 5 DDG"),
+            ("/datenschutz", "Datenschutz"),
+        ] {
+            let a = holen(pfad).await;
             assert_eq!(a.status(), StatusCode::OK, "{pfad}");
             let h = a.headers();
             assert_eq!(h["content-security-policy"], server::statisch::CSP);
+            assert!(h["content-type"].to_str().unwrap().starts_with("text/html"));
             assert!(
                 h["strict-transport-security"]
                     .to_str()
@@ -306,13 +287,17 @@ mod tests {
                 h["permissions-policy"]
                     .to_str()
                     .unwrap()
-                    .starts_with("camera=(self)")
+                    .starts_with("camera=()")
             );
             assert_eq!(h["cache-control"], server::statisch::CACHE_SONST);
             let body = a.into_body().collect().await.unwrap().to_bytes();
-            assert!(body.starts_with(b"<!doctype html>"));
+            let body = std::str::from_utf8(&body).unwrap();
+            assert!(body.starts_with("<!doctype html>"), "{pfad}");
+            assert!(body.contains(text), "{pfad}");
+            assert!(body.contains(server::statisch::STIL_PFAD), "{pfad}");
+            assert!(!body.contains("<script"), "{pfad}");
         }
-        let a = holen(d.path(), "/assets/app.abc123.js").await;
+        let a = holen(server::statisch::STIL_PFAD).await;
         assert_eq!(a.status(), StatusCode::OK);
         assert_eq!(
             a.headers()["cache-control"],
@@ -322,7 +307,32 @@ mod tests {
             a.headers()["content-type"]
                 .to_str()
                 .unwrap()
-                .contains("javascript")
+                .starts_with("text/css")
         );
+        // Old addresses redirect permanently.
+        for (alt, neu) in [
+            ("/impressum.html", "/impressum"),
+            ("/datenschutz.html", "/datenschutz"),
+        ] {
+            let a = holen(alt).await;
+            assert_eq!(a.status(), StatusCode::PERMANENT_REDIRECT, "{alt}");
+            assert_eq!(a.headers()["location"], neu);
+        }
+        // The web client is gone: no assets, service worker, manifest or SPA fallback.
+        for pfad in [
+            "/assets/app.abc123.js",
+            "/sw.js",
+            "/manifest.webmanifest",
+            "/index.html",
+            "/versionen.json",
+            "/chat/irgendwo",
+        ] {
+            let a = holen(pfad).await;
+            assert_eq!(a.status(), StatusCode::NOT_FOUND, "{pfad}");
+            assert_eq!(
+                a.headers()["content-security-policy"],
+                server::statisch::CSP
+            );
+        }
     }
 }
