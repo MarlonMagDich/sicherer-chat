@@ -40,7 +40,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             code/target
-          key: ios-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
+          key: ios-server-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
+          restore-keys: |
+            ios-server-${{ runner.os }}-
+            ios-${{ runner.os }}-
 
       - name: Xcode
         run: |
@@ -49,6 +52,11 @@ jobs:
 
       - name: Rust core for iOS (XCFramework + bindings)
         run: bash build/ios.sh
+
+      - name: Test server and partner (release build)
+        run: |
+          cargo build -p server --release --locked
+          cargo build -p klient --example gegenstelle --release --locked
 
       # Saved right after the Rust build, also when a later step fails.
       - name: Cache cargo (save)
@@ -59,7 +67,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             code/target
-          key: ios-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
+          key: ios-server-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
 
       - name: Xcode project matches project.yml
         run: |
@@ -75,6 +83,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO -quiet
 
       - name: UI tests (iPhone SE, 6.9″)
+        timeout-minutes: 40
         run: bash build/ios_uitests.sh
 
       - name: Screenshots and results

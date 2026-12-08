@@ -39,7 +39,7 @@ for wunsch in "iPhone SE (3rd generation)|iPhone SE (2nd generation)" \
   sim="$(xcrun simctl create "UI $name" "${treffer#*|}" "$laufzeit")"
   xcrun simctl boot "$sim"
   umg="$(mktemp -d)"
-  bash build/testumgebung.sh "$umg" "$port" >/dev/null
+  bash build/testumgebung.sh "$umg" "$port"
   # shellcheck disable=SC1091
   . "$umg/umgebung"
   kurz="$(echo "$name" | tr -cd 'A-Za-z0-9')"
@@ -49,7 +49,17 @@ for wunsch in "iPhone SE (3rd generation)|iPhone SE (2nd generation)" \
        xcodebuild test-without-building -xctestrun "$xctestrun" -destination "id=$sim" \
        -resultBundlePath "$ergebnisse/$kurz.xcresult" -quiet; then
     fehler=1
-    tail -n 40 "$umg/gegenstelle.log" || true
+    echo "-- Fehlschläge ($name)"
+    xcrun xcresulttool get test-results tests --path "$ergebnisse/$kurz.xcresult" --compact \
+      | python3 -c 'import json,sys
+def gehen(k):
+    for n in k:
+        if n.get("nodeType")=="Failure Message": print("  " + n.get("name",""))
+        gehen(n.get("children",[]))
+gehen(json.load(sys.stdin).get("testNodes",[]))' || true
+    for t in "$bilder"/*fehler.txt; do [ -f "$t" ] && head -n 120 "$t"; done
+    echo "-- Server"; tail -n 30 "$umg/server.log" 2>/dev/null || true
+    echo "-- Gegenstelle"; tail -n 30 "$umg/gegenstelle.log" 2>/dev/null || true
   fi
   # shellcheck disable=SC2086
   kill $PIDS 2>/dev/null || true

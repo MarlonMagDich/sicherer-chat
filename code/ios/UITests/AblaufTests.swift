@@ -16,6 +16,20 @@ final class AblaufTests: XCTestCase {
         app.launchEnvironment["CHAT_ZURUECKSETZEN"] = "1"
     }
 
+    /// On every failure: screenshot plus element tree next to the step screenshots, so CI shows
+    /// what the app displayed (the .xcresult needs xcresulttool, which only exists on macOS).
+    override func record(_ issue: XCTIssue) {
+        if let app, let ordner = umgebung["CHAT_BILDER"] {
+            let geraet = umgebung["SIMULATOR_DEVICE_NAME"] ?? "geraet"
+            let basis = URL(fileURLWithPath: ordner).appendingPathComponent("\(geraet)-fehler")
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: basis.appendingPathExtension("png"))
+            let text = "\(issue.compactDescription)\n\n\(app.debugDescription)"
+            try? text.write(to: basis.appendingPathExtension("txt"), atomically: true, encoding: .utf8)
+        }
+        super.record(issue)
+    }
+
     func testRegistrierungNachrichtUndEinmal() throws {
         app.launch()
         registrieren()
