@@ -309,6 +309,17 @@ pub fn einladung_anlegen(
     Ok(c.text)
 }
 
+/// Operator revoke (BA-17 T02, CLI): deletes an unused invite by code or id regardless of creator,
+/// e.g. the operator bootstrap invite. `true` if one was deleted.
+pub fn einladung_loeschen(conn: &Connection, code: &str, jetzt: u64) -> Result<bool, Fehler> {
+    let h = match einladung_hash(code, jetzt) {
+        Ok(h) => h,
+        Err(Fehler::NichtGefunden) => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    Ok(conn.execute("DELETE FROM einladungen WHERE hash = ?1", params![h])? == 1)
+}
+
 /// Account id behind a username (exact match).
 pub fn konto_zu_name(conn: &Connection, name: &str) -> Result<Option<i64>, Fehler> {
     Ok(conn

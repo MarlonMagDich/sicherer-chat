@@ -1,6 +1,7 @@
 //! Operator commands (work directly on the database in `CHAT_DATEN`, also while the server runs):
 //!
 //! - `server einladung` prints a new one-time registration invite (valid 7 days).
+//! - `server einladung zurueckziehen <code|id>` revokes an unused invite of any creator (BA-17).
 //! - `server registrierung` prints the current registration mode.
 //! - `server registrierung offen|einladung` switches it (overrides `CHAT_REGISTRIERUNG`).
 //! - `server meldungen` lists sealed reports; `server meldungen loeschen <id>` deletes one.
@@ -9,6 +10,7 @@ use crate::{Konfig, Registrierung, Zustand, ablauf::SystemUhr, db, einladungen, 
 
 pub const HILFE: &str = "usage: server                                 run the server
        server einladung                       new registration invite (7 days)
+       server einladung zurueckziehen <code>  revoke an unused invite (code or id)
        server registrierung [offen|einladung] show or set the registration mode
        server meldungen [loeschen <id>]       list sealed reports or delete one";
 
@@ -26,6 +28,14 @@ fn befehl(z: &Zustand, befehl: &str, rest: &[String]) -> Result<String, String> 
     match (befehl, rest) {
         ("einladung", []) => {
             einladungen::einladung_anlegen(&z.db(), None, z.jetzt()).map_err(|e| format!("{e:?}"))
+        }
+        ("einladung", [z2, code]) if z2 == "zurueckziehen" => {
+            match einladungen::einladung_loeschen(&z.db(), code, z.jetzt())
+                .map_err(|e| format!("{e:?}"))?
+            {
+                true => Ok("einladung zurueckgezogen".into()),
+                false => Err("einladung nicht gefunden".into()),
+            }
         }
         ("registrierung", []) => konto::registrierung(z)
             .map(|r| r.als_text().to_string())
@@ -66,6 +76,10 @@ mod tests {
         assert!(ausfuehren(&[], &k).is_none());
         let code = ausfuehren(&args(&["einladung"]), &k).unwrap().unwrap();
         assert_eq!(code.len(), 39);
+        let zurueck = |c: &str| ausfuehren(&args(&["einladung", "zurueckziehen", c]), &k).unwrap();
+        assert_eq!(zurueck(&code).unwrap(), "einladung zurueckgezogen");
+        assert!(zurueck(&code).is_err());
+        assert!(zurueck("kein-code").is_err());
         assert_eq!(
             ausfuehren(&args(&["registrierung"]), &k).unwrap().unwrap(),
             "einladung"
