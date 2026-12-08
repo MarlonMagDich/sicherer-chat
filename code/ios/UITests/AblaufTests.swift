@@ -276,7 +276,7 @@ final class AblaufTests: XCTestCase {
 
     private func tab(_ name: String) {
         tastaturWeg()
-        app.tabBars.buttons[name].tap()
+        app.tabBars.buttons[name].firstMatch.tap()
     }
 
     private func tippen(_ e: XCUIElement) {
