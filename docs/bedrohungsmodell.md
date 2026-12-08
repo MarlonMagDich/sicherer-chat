@@ -1,6 +1,6 @@
 # Threat model – Sicherer Chat (BA-13 T02)
 
-Basis for the AI agent security review (D-18). Scope: protocol v1 (`docs/protokoll.md`), `code/crates/kern`, `code/crates/server`, `code/web`, build/release path (BA-10) and the planned deployment (BA-11: LXC behind a Cloudflare tunnel, D-11). Requirements R-xx from `docs/konzept.md`.
+Basis for the AI agent security review (D-18). Scope: protocol v1 (`docs/protokoll.md`), `code/crates/kern`, `code/crates/server`, `code/web`, build/release path (BA-10) and the planned deployment (BA-11: LXC behind a Cloudflare tunnel, D-11). BA-17 update: the web client is off (D-25); clients are native apps with a Rust core (`crates/klient`, UniFFI), Tor via Arti to an onion service (D-26) and attestation at pairing (D-27). Web-only rows (A6, B-10, B-11, `/sw.js` risk) are historic; B-26–B-30 and §6 cover the native architecture. Requirements R-xx from `docs/konzept.md`.
 
 ## 1. Assets
 
@@ -21,7 +21,7 @@ Basis for the AI agent security review (D-18). Scope: protocol v1 (`docs/protoko
 | ID | Attacker | Capabilities | Out of reach (assumption) |
 |---|---|---|---|
 | T-OP | Operator / compromised server | full DB, logs, blob dir, can drop, delay, reorder, replay, inject any deposit; serves arbitrary web code and `/sw.js`; answers key directory requests with own keys | device secrets; MLS/HPKE keys; release signing key if the server alone is compromised |
-| T-CF | Cloudflare (TLS terminates at the tunnel) | everything the server sees on the wire: IPs, timing, sizes, cleartext HTTP incl. API paths, tokens in requests, first-load web code (can modify it like T-OP) | content inside MLS/HPKE |
+| T-CF | Cloudflare (TLS terminates at the tunnel); with Tor on (D-26) only for connections that fell back after confirmation | everything the server sees on the wire: IPs, timing, sizes, cleartext HTTP incl. API paths, tokens in requests, first-load web code (can modify it like T-OP) | content inside MLS/HPKE |
 | T-NET | Network attacker between client and Cloudflare | passive traffic analysis, active TLS stripping attempts, DNS | content (TLS + E2E); HSTS assumed |
 | T-MC | Malicious contact | holds a valid account and is a member of shared groups; sends arbitrary MLS messages, malformed frames, huge files, forged JSON content | other groups; secrets of others |
 | T-MG | Malicious group member / admin | as T-MC plus valid commits: Add/Remove, GCE name changes, ReInit, Update; may try to add foreign leaves, keep a removed device, fork the group | reading epochs after its removal |
@@ -77,12 +77,27 @@ Severity scale for findings: kritisch (breaks E2E or authenticity without user a
 | B-25 | Over-claiming security in the UI or docs | – (user trust) | – | R-19 | no audit claim; text „KI-gestützte Sicherheitsprüfung, kein professionelles Audit“ (D-08, D-18) | c |
 | B-26 | Own device jailbroken/rooted or with malware (AE-05 1a) | T-DEV-K | A1, A2, A3 | R-02, R-20 | **Stays protected:** past messages already deleted by self-destruct; keys in Secure Enclave/StrongBox cannot be copied off the device (use only while compromised); other own devices and contacts can remove the device (remote wipe, BA-21) – afterwards a new epoch locks it out (B-05); attestation (D-27) marks the device „Gerät mit Warnung“ for contacts when the platform reports it. **Not protected:** everything the unlocked app shows or holds (messages, contacts, passphrase as typed), sending in the user's name while compromised; a hidden jailbreak/root (Magisk hide, patched attestation) is not detected. Jailbreak/root check is a warning, not a lock (D-27) | c |
 | B-27 | Recipient with a manipulated device bypasses one-time view, self-destruct and screenshot protection (AE-05 1b) | T-EMP | A1, A9 | R-08, R-09 | **Stays protected:** content against everyone who is not a recipient (E2E unchanged); server copies still expire/are deleted (B-17); the sender sees „Gerät mit Warnung“ for the contact when attestation reports a jailbreak/root (D-27). **Not protected:** what a recipient reads they can keep (screenshot, second camera, patched app ignoring deletion); one-time view, self-destruct and screenshot protection are courtesy against honest devices, not a guarantee – UI and docs must say so (B-25) | c |
+| B-28 | Store key unwrapped via a weak or stolen unlock factor (AE-03 5) | T-DEV-L, T-DEV-U, account takeover at Apple/Google | A2, A1 | R-02 | Store key (SQLCipher) is wrapped separately per factor: passphrase (12 generated words + number, ≈ 113 bits, Argon2id; never stored, only the wrap), device-bound biometric key (Secure Enclave/StrongBox, not exportable, invalidated on biometric change), optional passkey/security key via WebAuthn PRF (HMAC-secret – symmetric, quantum-resistant; the passkey's ECDSA signature plays no role in encryption). A synced passkey lives in iCloud Keychain / Google Password Manager (E2E by the platform): taking over that account alone is not enough, the wrapped store exists only on the device. No PRF → option not offered. Removing a factor deletes its wrap. **Residual:** the passphrase written on paper is as strong as where it is kept; a device thief who also controls the Apple/Google account and the device PIN can unlock | a, c |
+| B-29 | Device type and attestation as metadata (AE-06 4) | T-OP | A3, A5 | R-10 | Server learns at pairing the platform (iOS/Android) and the attestation verdict (App Attest / Play Integrity: ok or warning, D-27) – it must check it to accept the device. Stored: only platform and verdict per device, no attestation blob, hardware ids, model or OS version beyond what the check needs; contacts get the verdict through the device list (signed by the server, so a lying server can mark a device „geprüft“ – attestation protects against modified apps, not against the operator) | c |
+| B-30 | Network observer links users via connection metadata; push bypasses Tor (AE-15 5, AE-13) | T-OP, T-CF, T-NET | A3 | R-10, R-12 | Tor (Arti, default on) to the onion service on LXC 114: server and network see no client IP, Cloudflare is not on the path; fallback to the normal connection (via Cloudflare, IP visible) only after the user confirms, never silently; rate limits on the Tor path per account/device. **Residual:** push goes through Apple (APNs) / Google (FCM) outside Tor – they and the server's push call reveal that and when a device gets a message (not from whom or what); timing correlation by a global observer stays possible; the server still sees username, device and mailbox ids per connection | b, c |
 
 ## 5. Accepted residual risks (known before the review)
 - `/sw.js` can be replaced by a malicious server (browser limit, BA-10); detection only via the „Versionen“ view.
 - First load is trust-on-first-use (B-11).
 - Per-message signatures are Ed25519 only until a hybrid MLS suite exists (D-19); a live quantum computer could forge messages from a member but not read them.
-- The server and Cloudflare see IPs, timing, size buckets and group ids (stable per group) – no anonymity network.
+- The server sees timing, size buckets and group ids (stable per group); with Tor on it sees no client IP, Cloudflare only on a confirmed fallback (B-30). Push via Apple/Google reveals delivery times outside Tor.
 - `openmls =0.10.0-rc.1` pre-release until the stable switch before BA-11 (D-23).
 - A compromised own device (B-26) exposes everything the unlocked app can see; protection is detection (attestation warning, best effort), removal by another device and forward secrecy after the next epoch.
 - A recipient can always keep what they were allowed to read (B-27); one-time view, self-destruct and screenshot protection only bind honest devices.
+
+## 6. „Was der Server sieht“ (native apps, BA-17)
+
+Source for the app's security screen and the privacy policy; keep in sync with them.
+
+**Sees and stores:** usernames; per account the public identity keys (Ed25519 + ML-DSA-65); per device its credential, MLS key packages, inbox key, platform (iOS/Android) and attestation verdict (B-29), push token (APNs/FCM) if push is on; invite and contact codes only as SHA-256; ciphertext deposits and file blobs (padded size buckets) until fetched or expired; random group/mailbox ids; dates rounded to the day; sealed reports (BA-14).
+
+**Sees while connected, not stored:** which device fetches which mailboxes and when; connection times and sizes; with Tor (default) no IP address, on a confirmed fallback the IP via Cloudflare (used for rate limits, never logged or stored).
+
+**Never sees:** message and file content, file names, previews, contact lists, group names and members' accounts in a group, who sent a deposit, passphrase, passkey/PRF output, biometric data, the device's store key.
+
+**Third parties:** Apple/Google see that and when a device gets a push (not from whom or what); app stores see installs; Cloudflare only on fallback connections.
