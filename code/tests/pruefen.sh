@@ -34,7 +34,7 @@ schritt "kern wasm (node)" node crates/kern/tests/kern_node.mjs "$knotenpaket"
 for werkzeug in cargo-audit@0.23.0 cargo-deny@0.22.3; do
   command -v "${werkzeug%@*}" >/dev/null || cargo install --locked "$werkzeug" >/dev/null 2>&1
 done
-schritt "cargo audit" cargo audit --deny warnings --ignore RUSTSEC-2026-0173
+schritt "cargo audit" cargo audit --deny warnings --ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2026-0502 --ignore RUSTSEC-2026-0374
 schritt "cargo deny" cargo deny --locked check
 
 exit "$fehler"

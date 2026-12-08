@@ -1,0 +1,47 @@
+[package]
+name = "klient"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# lib: Rust integration tests; staticlib: iOS (xcframework); cdylib: Android (.so) and bindgen.
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# Only for build/bindings.sh: the UniFFI generator CLI (not part of the app library).
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+# Pinned (BA-18 T01): the FFI surface and crypto/store stack change only by explicit update.
+kern = { path = "../kern" }
+uniffi = { version = "=0.33.0", features = ["tokio"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+zeroize = { version = "=1.9.2", features = ["derive"] }
+# SQLCipher with vendored OpenSSL as crypto provider: same build on Linux, iOS and Android.
+# Stays on 0.41 while openmls rc pins rusqlite 0.41 (one `links = "sqlite3"` per graph).
+rusqlite = { version = "=0.41.1", features = ["bundled-sqlcipher-vendored-openssl"] }
+aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
+hkdf = "=0.13.0"
+sha2 = "=0.11.3"
+hmac = "=0.13.0"
+getrandom = "=0.4.3"
+base64 = "=0.22.1"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.157"
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+futures-util = "=0.3.34"
+# WebSocket TLS uses the OS trust store like reqwest (webpki-roots only satisfies the feature).
+rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls-platform-verifier = "=0.7.1"
+
+[dev-dependencies]
+server = { path = "../server" }
+tempfile = "=3.27.0"

@@ -10,6 +10,14 @@ ignore = [
   # proc-macro-error2: unmaintained, compile-time only (proc macro, no runtime code); no maintained
   # replacement in the dependency that pulls it in. Re-check with every dependency update.
   { id = "RUSTSEC-2026-0173", reason = "build-time proc macro only, no fix available" },
+  # sqlcipher-src 419.0.6 (SQLite 3.53.4): stale page-cache bytes when opening an attacker-written
+  # database together with a -wal file. Only crates/klient uses SQLCipher, on its own sandboxed
+  # store, opened with journal_mode=DELETE (no WAL). libsqlite3-sys 0.39 pins =419.0.6 and the
+  # openmls rc pins rusqlite 0.41 (BA-18); re-check when openmls moves to stable 0.10.x.
+  # basic-toml: unmaintained, only in uniffi_bindgen (askama templates) behind klient's `bindgen`
+  # feature, i.e. the binding generator of build/bindings.sh – never in the app library.
+  { id = "RUSTSEC-2026-0374", reason = "binding generator only (feature bindgen), no fix available" },
+  { id = "RUSTSEC-2026-0502", reason = "local-only, store never written by others, no WAL; pinned by openmls rc" },
 ]
 
 [licenses]
@@ -32,6 +40,12 @@ allow = [
   "MPL-2.0",
 ]
 confidence-threshold = 0.9
+
+# SQLCipher amalgamation (BA-18): SQLite is public domain („blessing“), libtomcrypt WTFPL – both
+# permissive and compatible with Apache-2.0; allowed for this crate only.
+[[licenses.exceptions]]
+crate = "sqlcipher-src"
+allow = ["blessing", "WTFPL"]
 
 [bans]
 multiple-versions = "allow"
