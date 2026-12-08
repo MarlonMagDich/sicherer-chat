@@ -57,6 +57,10 @@ struct EinstellungenAnsicht: View {
                     Link("Impressum", destination: URL(string: Adressen.impressum)!).buttonStyle(.zweit)
                 }
             }
+            karte("Hilfe und Kontakt", "Fragen, Fehler oder Missbrauch melden: Schreib uns eine E-Mail. Nachrichten aus Chats meldest du direkt im Chat über „Melden“.") {
+                Link("E-Mail an den Support", destination: URL(string: Adressen.support)!).buttonStyle(.zweit)
+                    .accessibilityIdentifier("support")
+            }
             if !modell.blockierte.isEmpty {
                 karte("Blockiert", "Kontaktanfragen dieser Konten werden verworfen. Nach dem Freigeben könnt ihr euch wieder hinzufügen.") {
                     ForEach(modell.blockierte, id: \.identitaet) { b in

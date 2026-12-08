@@ -91,3 +91,27 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
 | Available in France? | No (France excluded, D-29) |
 US EAR: mass-market encryption software (5D992.c, License Exception ENC §740.17(b)(1)); no CCATS needed.
 Apple may still ask for documentation on the first upload; answer it with this table.
+
+## App Review (T07)
+Guideline checks: account deletion in the app (Einstellungen → Konto → „Konto löschen“, 5.1.1(v)); user-generated
+content (1.2): „Melden“ in every chat (up to 20 messages, reason, comment), „Kontakt blockieren“, support e-mail
+in Einstellungen → „Hilfe und Kontakt“; privacy policy linked in the app and on the welcome screen.
+
+**Sign-in information** (App Store Connect → App Review → „Anmeldung erforderlich“): no username/password exists –
+accounts are created in the app with an invite code. Enter the code from access entry `app-review-zugang`
+(field `code`, valid 7 days, single use) in the notes. **Before every submission** create a fresh one if expired:
+on the LXC `docker compose exec -T server /app/server einladung`, then update the entry
+(`werkstatt-zugang anlegen app-review-zugang … --feld-geheim code=<neu>`), revoke unused old ones.
+
+**Review notes** (paste, German UI, English notes):
+> Sicherer Chat is an end-to-end encrypted messenger (MLS, post-quantum hybrid key exchange). Registration is
+> invite-only; please use this invite code: <code>.
+> Steps: „Konto erstellen“ → allow or skip notifications → enter the invite code → choose any username → the app
+> shows a 12-word passphrase; save it (e.g. screenshot is fine for review) and answer the recall question.
+> To try messaging, add the test contact: Kontakte → „Code eingeben“ → <contact code of the test contact>.
+> It answers every text with „Antwort: <your text>“.
+> Report/block: open a chat → menu → „Melden“ / „Kontakt blockieren“. Delete account: Einstellungen → „Konto löschen“.
+> The app requires App Attest (real device); it does not run in the simulator against our server.
+> Connections go through Tor by default (Einstellungen → Tor); the first connection can take up to a minute.
+
+Contact information for App Review: name, phone and e-mail as in the imprint.
