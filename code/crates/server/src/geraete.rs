@@ -148,6 +148,8 @@ async fn hinzufuegen(
         return Err(abgelehnt());
     }
     let stufe = attest::geraet_pruefen(&z, a.attestierung.as_ref(), &nachricht).await?;
+    let bestaetigung =
+        crate::bestaetigung::fuer(z.konfig.geraeteschluessel.as_deref(), &credential, stufe);
     let heute = z.heute();
     let token = zufall::<32>();
     let name: String = {
@@ -178,15 +180,16 @@ async fn hinzufuegen(
             return Err(Fehler::Ungueltig("geraet_vorhanden"));
         }
         tx.execute(
-            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag, stufe)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag, stufe, bestaetigung)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 konto,
                 ed25519,
                 mldsa_schluessel,
                 credential,
                 heute,
-                stufe.map(attest::Stufe::text)
+                stufe.map(attest::Stufe::text),
+                bestaetigung,
             ],
         )?;
         let geraet = tx.last_insert_rowid();
@@ -207,16 +210,23 @@ async fn hinzufuegen(
 async fn liste(State(z): State<Zustand>, s: Sitzung) -> Result<Json<Value>, Fehler> {
     let conn = z.db();
     let geraete: Vec<Value> = conn
-        .prepare("SELECT id, credential, tag FROM geraete WHERE konto = ?1 ORDER BY id")?
+        .prepare(
+            "SELECT id, credential, tag, stufe, bestaetigung FROM geraete
+             WHERE konto = ?1 ORDER BY id",
+        )?
         .query_map([s.konto], |r| {
             let id: i64 = r.get(0)?;
             let ausweis: Vec<u8> = r.get(1)?;
             let tag: i64 = r.get(2)?;
+            let stufe: Option<String> = r.get(3)?;
+            let bestaetigung: Option<Vec<u8>> = r.get(4)?;
             Ok(json!({
                 "id": id,
                 "ausweis": b64(&ausweis),
                 "tag": tag,
                 "dieses": id == s.geraet,
+                "stufe": stufe,
+                "bestaetigung": bestaetigung.as_deref().map(b64),
             }))
         })?
         .collect::<Result<_, _>>()?;

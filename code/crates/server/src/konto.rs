@@ -148,6 +148,8 @@ async fn registrieren(
     }
     // Before the invite is consumed: an unattested client learns nothing and uses up nothing.
     let stufe = attest::geraet_pruefen(&z, a.attestierung.as_ref(), &nachricht).await?;
+    let bestaetigung =
+        crate::bestaetigung::fuer(z.konfig.geraeteschluessel.as_deref(), &credential, stufe);
     let modus = registrierung(&z)?;
     let heute = z.heute();
     let token = zufall::<32>();
@@ -181,15 +183,16 @@ async fn registrieren(
             [konto],
         )?;
         tx.execute(
-            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag, stufe)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO geraete (konto, ed25519, mldsa, credential, tag, stufe, bestaetigung)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 konto,
                 ed25519,
                 mldsa_schluessel,
                 credential,
                 heute,
-                stufe.map(attest::Stufe::text)
+                stufe.map(attest::Stufe::text),
+                bestaetigung,
             ],
         )?;
         let geraet = tx.last_insert_rowid();

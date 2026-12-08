@@ -224,6 +224,7 @@ CREATE TABLE meldungen (
     // attestation was off). Nothing else of the attestation is kept.
     r#"
 ALTER TABLE geraete ADD COLUMN stufe TEXT;
+ALTER TABLE geraete ADD COLUMN bestaetigung BLOB;
 "#,
 ];
 

@@ -6,6 +6,7 @@ pub mod ablauf;
 pub mod attest;
 pub mod befehle;
 pub mod begrenzung;
+pub mod bestaetigung;
 pub mod cli;
 pub mod dateien;
 pub mod db;
@@ -118,6 +119,9 @@ pub struct Konfig {
     /// Attestation verifier ([`attest::Echt`] from `CHAT_APPLE_*`, `CHAT_PLAY_INTEGRITY_*`,
     /// `CHAT_ANDROID_*`; tests inject a fake).
     pub pruefer: Arc<dyn attest::Pruefer>,
+    /// `CHAT_GERAETE_SCHLUESSEL` (access entry `geraete-signatur`, base64 of 64 bytes): signs
+    /// device confirmations ([`bestaetigung`]); without it none are issued.
+    pub geraeteschluessel: Option<Arc<bestaetigung::Schluessel>>,
 }
 
 impl Default for Konfig {
@@ -142,6 +146,7 @@ impl Default for Konfig {
             ws_ping: std::time::Duration::from_secs(30),
             attestierung: false,
             pruefer: attest::standard(),
+            geraeteschluessel: None,
         }
     }
 }
@@ -235,6 +240,15 @@ impl Konfig {
             ));
         }
         k.pruefer = Arc::new(echt);
+        if let Some(v) = var("CHAT_GERAETE_SCHLUESSEL") {
+            use base64::Engine;
+            let mut b = base64::engine::general_purpose::STANDARD
+                .decode(v.trim())
+                .map_err(|_| "CHAT_GERAETE_SCHLUESSEL: not base64")?;
+            let s = bestaetigung::Schluessel::aus_geheimnis(&b);
+            b.fill(0);
+            k.geraeteschluessel = Some(Arc::new(s?));
+        }
         Ok(k)
     }
 
@@ -321,6 +335,9 @@ impl Zustand {
     pub fn oeffnen(konfig: Konfig, uhr: Arc<dyn Uhr>) -> Result<Self, String> {
         std::fs::create_dir_all(konfig.dateien()).map_err(|e| format!("data dir: {e}"))?;
         let conn = db::oeffnen(&konfig.datenbank()).map_err(|e| format!("database: {e}"))?;
+        if let Some(s) = &konfig.geraeteschluessel {
+            bestaetigung::nachtragen(&conn, s).map_err(|e| format!("device confirmations: {e}"))?;
+        }
         Ok(Self::neu(konfig, conn, uhr))
     }
 

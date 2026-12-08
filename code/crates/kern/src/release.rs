@@ -59,16 +59,23 @@ pub fn oeffentlich(geheim: &[u8]) -> Ergebnis<Vec<u8>> {
 
 /// Hybrid signature over a manifest.
 pub fn signieren(geheim: &[u8], manifest: &[u8]) -> Ergebnis<Vec<u8>> {
+    signieren_mit(KONTEXT_RELEASE, geheim, manifest)
+}
+
+/// Hybrid signature with the key format of release keys under another domain `kontext`
+/// (server device confirmation, BA-21): both parts over `kontext ‖ nachricht`, ML-DSA also with
+/// `kontext` as context string.
+pub fn signieren_mit(kontext: &[u8], geheim: &[u8], manifest: &[u8]) -> Ergebnis<Vec<u8>> {
     let (ed, ml) = teilen(geheim)?;
     let k = CryptoProvider::new().map_err(krypto("crypto provider"))?;
-    let daten = [KONTEXT_RELEASE, manifest].concat();
+    let daten = [kontext, manifest].concat();
     let sig_ed =
         libcrux_ed25519::sign(&daten, &ed).map_err(|_| Fehler::Krypto("ed25519 sign".into()))?;
     let mut paar = mldsa::generate_key_pair(*ml);
     let sig_ml = mldsa::sign(
         &paar.signing_key,
         &daten,
-        KONTEXT_RELEASE,
+        kontext,
         k.random_array().map_err(krypto("rand"))?,
     );
     zeroize::Zeroize::zeroize(paar.signing_key.as_ref_mut());
@@ -78,6 +85,16 @@ pub fn signieren(geheim: &[u8], manifest: &[u8]) -> Ergebnis<Vec<u8>> {
 
 /// Verifies a hybrid release signature: both parts must be valid.
 pub fn pruefen(oeffentlich: &[u8], manifest: &[u8], signatur: &[u8]) -> Ergebnis<()> {
+    pruefen_mit(KONTEXT_RELEASE, oeffentlich, manifest, signatur)
+}
+
+/// [`pruefen`] under another domain `kontext` (see [`signieren_mit`]).
+pub fn pruefen_mit(
+    kontext: &[u8],
+    oeffentlich: &[u8],
+    manifest: &[u8],
+    signatur: &[u8],
+) -> Ergebnis<()> {
     if oeffentlich.len() != OEFFENTLICH_LAENGE {
         return Err(Fehler::Format("release public key length"));
     }
@@ -88,13 +105,13 @@ pub fn pruefen(oeffentlich: &[u8], manifest: &[u8], signatur: &[u8]) -> Ergebnis
     let ml_pk: [u8; MLDSA_SCHLUESSEL] = oeffentlich[32..].try_into().expect("length checked");
     let sig_ed: [u8; 64] = signatur[..64].try_into().expect("length checked");
     let sig_ml: [u8; MLDSA_SIGNATUR] = signatur[64..].try_into().expect("length checked");
-    let daten = [KONTEXT_RELEASE, manifest].concat();
+    let daten = [kontext, manifest].concat();
     libcrux_ed25519::verify(&daten, &ed_pk, &sig_ed)
         .map_err(|_| Fehler::Signatur("release ed25519"))?;
     mldsa::verify(
         &mldsa::MLDSA65VerificationKey::new(ml_pk),
         &daten,
-        KONTEXT_RELEASE,
+        kontext,
         &mldsa::MLDSA65Signature::new(sig_ml),
     )
     .map_err(|_| Fehler::Signatur("release ml-dsa-65"))
