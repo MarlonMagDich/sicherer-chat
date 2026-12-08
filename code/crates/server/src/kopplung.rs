@@ -86,8 +86,13 @@ async fn abholen(
     Pfad(kanal): Pfad<String>,
 ) -> Result<Response, Fehler> {
     let jetzt = z.jetzt();
-    z.begrenzer
-        .zaehlen(ip.schluessel("kopplung"), grenze::KOPPLUNG_ABHOLEN, jetzt)?;
+    ip.zaehlen(
+        &z.begrenzer,
+        "kopplung",
+        Some(kanal.as_bytes()),
+        grenze::KOPPLUNG_ABHOLEN,
+        jetzt,
+    )?;
     let kanal: [u8; 16] = aus_b64_fest(&kanal)?;
     let mut offen = z.kopplungen.lock().unwrap_or_else(|e| e.into_inner());
     match offen.remove(&kanal) {

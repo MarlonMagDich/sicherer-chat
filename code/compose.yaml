@@ -12,6 +12,8 @@ services:
       CHAT_DATEN: /daten
       # only cloudflared may set CF-Connecting-IP (rate limits, never logged or stored)
       CHAT_VERTRAUTER_PROXY: "10.89.11.3"
+      # onion path (BA-20): only reachable from the tor container; limits per account/device
+      CHAT_ONION_ADRESSE: "0.0.0.0:8081"
     volumes:
       - ./daten:/daten         # owned by 10001:10001, mode 700 (scripts/setup-env.sh)
     ports:
@@ -60,6 +62,41 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  tor:
+    # onion service (BA-20, D-26): <address>.onion:80 -> server:8081. Key and state in
+    # tor-daten/ (owner 10002, mode 700), rendered by scripts/setup-env.sh; outbound only.
+    build: tor
+    image: sicherer-chat-tor
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    volumes:
+      - ./tor-daten:/daten
+    networks:
+      chat:
+        ipv4_address: 10.89.11.4
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # hostname is written once the key is loaded; the address must match the vault key
+      test: ["CMD", "test", "-s", "/daten/onion/hostname"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     logging:
       driver: json-file
       options:

@@ -31,7 +31,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use axum::extract::{FromRequest, FromRequestParts, Path as PfadTeil, Query, Request};
+use axum::extract::{FromRequest, FromRequestParts, Path as PfadTeil, Query, Request, State};
 use axum::http::request::Parts;
 use axum::{Json, Router, routing::get};
 use base64::Engine;
@@ -73,6 +73,9 @@ impl Registrierung {
 pub struct Konfig {
     /// `CHAT_ADRESSE`, listen address (default `127.0.0.1:8080`).
     pub adresse: String,
+    /// `CHAT_ONION_ADRESSE`, second listen address only for the Tor onion service (BA-20); requests
+    /// on it carry [`begrenzung::Onion`] and are rate-limited by account/device, not by IP.
+    pub onion_adresse: Option<String>,
     /// `CHAT_DATEN`, data directory with `chat.db` and `dateien/` (default `./daten`).
     pub daten: PathBuf,
     /// `CHAT_REGISTRIERUNG`, default registration mode; the CLI setting in the DB overrides it.
@@ -96,6 +99,9 @@ pub struct Konfig {
     /// `CHAT_MIN_FREI_MB`: free space the data directory keeps; below it new deposits and
     /// uploads are refused (PB-06, default 1024 MiB, 0 = off). Stored in bytes.
     pub min_frei: u64,
+    /// `CHAT_TOR_STANDARD` (`an`/`aus`, default `an`): app default of „Über Tor verbinden“,
+    /// served at `GET /api/app` (BA-20 rollback flag).
+    pub tor_standard: bool,
     /// Bytes an account may deposit per day (PB-06, default 256 MiB).
     pub quote_einwurf: u64,
     /// Bytes of blobs an account may upload per day (PB-06, default 1 GiB).
@@ -110,6 +116,7 @@ impl Default for Konfig {
     fn default() -> Self {
         Self {
             adresse: "127.0.0.1:8080".into(),
+            onion_adresse: None,
             daten: "./daten".into(),
             registrierung: Registrierung::Einladung,
             aufbewahrung_tage: 4,
@@ -120,6 +127,7 @@ impl Default for Konfig {
             fcm_basis: None,
             push_lokal: false,
             min_frei: 1024 * 1024 * 1024,
+            tor_standard: true,
             quote_einwurf: 256 * 1024 * 1024,
             quote_dateien: 1024 * 1024 * 1024,
             ws_anmeldefrist: std::time::Duration::from_secs(10),
@@ -134,6 +142,9 @@ impl Konfig {
         let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
         if let Some(v) = var("CHAT_ADRESSE") {
             k.adresse = v;
+        }
+        if let Some(v) = var("CHAT_ONION_ADRESSE") {
+            k.onion_adresse = Some(v);
         }
         if let Some(v) = var("CHAT_DATEN") {
             k.daten = v.into();
@@ -154,6 +165,13 @@ impl Konfig {
         }
         if let Some(v) = var("CHAT_EINLADUNGEN_PRO_KONTO") {
             k.einladungen_pro_konto = v.parse().map_err(|_| "CHAT_EINLADUNGEN_PRO_KONTO")?;
+        }
+        if let Some(v) = var("CHAT_TOR_STANDARD") {
+            k.tor_standard = match v.as_str() {
+                "an" => true,
+                "aus" => false,
+                _ => return Err("CHAT_TOR_STANDARD must be 'an' or 'aus'".into()),
+            };
         }
         if let Some(v) = var("CHAT_MIN_FREI_MB") {
             let mb: u64 = v.parse().map_err(|_| "CHAT_MIN_FREI_MB")?;
@@ -348,10 +366,17 @@ async fn gesundheit() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
 
+/// App configuration (BA-20): `tor_standard` = default of „Über Tor verbinden“ for devices
+/// whose user never chose (rollback: `CHAT_TOR_STANDARD=aus`).
+async fn app_konfig(State(z): State<Zustand>) -> Json<Value> {
+    Json(json!({ "tor_standard": z.konfig.tor_standard }))
+}
+
 /// Full router: API plus the static notice and legal pages, wrapped in the security headers.
 pub fn app(zustand: Zustand) -> Router {
     let api = Router::new()
         .route("/api/gesundheit", get(gesundheit))
+        .route("/api/app", get(app_konfig))
         .merge(konto::routen())
         .merge(kopplung::routen())
         .merge(push::routen())

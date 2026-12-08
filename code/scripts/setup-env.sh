@@ -10,6 +10,8 @@
 #   .env           root, 600 – CHAT_VAPID_PRIVAT from vault entry vapid/privat (Web Push),
 #                  CHAT_FCM_DIENSTKONTO (base64 of the JSON) from fcm-dienstkonto/json if present
 #   tunnel.token   owner 65532 (cloudflared user), mode 400 – vault entry cloudflare-tunnel/passwort
+#   tor-daten/     owner 10002 (tor container user), mode 700; onion/hs_ed25519_secret_key (400)
+#                  derived from vault entry tor-onion/passwort by scripts/tor-onion.sh (BA-20)
 # The release public key needs no file: it is compiled into the web build
 # (web/src/release-schluessel.ts) and the Dockerfile checks the dist against release/manifest.sig.json.
 set -euo pipefail
@@ -56,6 +58,19 @@ echo ".env written (mode 600, CHAT_VAPID_PRIVAT$(werkstatt-zugang liste 2>/dev/n
 werkstatt-zugang wert cloudflare-tunnel passwort | tr -d '\n' |
 	"${SSH[@]}" "set -e; umask 077; cat > '$ZIEL/tunnel.token.neu'; test -s '$ZIEL/tunnel.token.neu'; chown 65532:65532 '$ZIEL/tunnel.token.neu'; chmod 400 '$ZIEL/tunnel.token.neu'; mv -f '$ZIEL/tunnel.token.neu' '$ZIEL/tunnel.token'"
 echo "tunnel.token written (owner 65532, mode 400)."
+
+# Onion service key (BA-20): stable address from the vault; tor derives public key and hostname.
+# A changed key replaces hostname/public key so tor never serves a stale address.
+bash "$(dirname "$0")/tor-onion.sh" schluessel |
+	"${SSH[@]}" "set -e; umask 077; d='$ZIEL/tor-daten'; mkdir -p \"\$d/onion\"
+		cat > \"\$d/onion/schluessel.neu\"; test \"\$(wc -c < \"\$d/onion/schluessel.neu\")\" = 96
+		if ! cmp -s \"\$d/onion/schluessel.neu\" \"\$d/onion/hs_ed25519_secret_key\"; then
+			rm -f \"\$d/onion/hs_ed25519_public_key\" \"\$d/onion/hostname\"
+		fi
+		mv -f \"\$d/onion/schluessel.neu\" \"\$d/onion/hs_ed25519_secret_key\"
+		chmod 400 \"\$d/onion/hs_ed25519_secret_key\"; chmod 700 \"\$d\" \"\$d/onion\"
+		chown -R 10002:10002 \"\$d\""
+echo "tor-daten/onion key written (owner 10002, mode 400): $(bash "$(dirname "$0")/tor-onion.sh" adresse)"
 
 if [[ "$NEUSTART" == 1 ]]; then
 	if "${SSH[@]}" "test -f '$ZIEL/compose.yaml'"; then

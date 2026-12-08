@@ -89,12 +89,35 @@ async fn starten(zustand: Zustand) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(&zustand.konfig.adresse).await?;
     tracing::info!("sicherer-chat server on {}", zustand.konfig.adresse);
     server::ablauf::starten(zustand.clone());
+    // Onion path (BA-20): only the tor container reaches this port; no peer address is attached,
+    // so no client IP exists there (the TCP peer would only be the tor container anyway).
+    let onion = match &zustand.konfig.onion_adresse {
+        Some(a) => {
+            let l = tokio::net::TcpListener::bind(a).await?;
+            tracing::info!("onion path on {a}");
+            let app = server::app(zustand.clone())
+                .layer(axum::Extension(server::begrenzung::Onion))
+                .into_make_service();
+            Some(tokio::spawn(async move {
+                axum::serve(l, app)
+                    .with_graceful_shutdown(async {
+                        let _ = tokio::signal::ctrl_c().await;
+                    })
+                    .await
+            }))
+        }
+        None => None,
+    };
     let app = server::app(zustand).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, app)
+    let ergebnis = axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })
-        .await
+        .await;
+    if let Some(o) = onion {
+        o.abort();
+    }
+    ergebnis
 }
 
 #[cfg(test)]
@@ -138,6 +161,14 @@ mod tests {
             fehlt.headers()["cache-control"],
             server::statisch::CACHE_API
         );
+    }
+
+    #[tokio::test]
+    async fn app_konfig_meldet_tor_standard() {
+        let antwort = holen("/api/app").await;
+        assert_eq!(antwort.status(), StatusCode::OK);
+        let body = antwort.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"tor_standard":true}"#);
     }
 
     #[tokio::test(flavor = "multi_thread")]

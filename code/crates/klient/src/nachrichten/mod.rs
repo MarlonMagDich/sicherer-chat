@@ -429,6 +429,17 @@ impl Klient {
     }
 
     async fn hintergrund_schritt(&self, ereignis: Option<Value>) -> Ergebnis<()> {
+        // BA-20: in the foreground the relay socket is kept open (pushes need it); after
+        // `getrennt` at once, otherwise on every tick (the reconnect delay of `Relais` applies).
+        let getrennt = ereignis
+            .as_ref()
+            .is_some_and(|v| v.get("typ").and_then(Value::as_str) == Some("getrennt"));
+        if (ereignis.is_none() || getrennt) && self.im_vordergrund() {
+            self.relais_halten().await;
+        }
+        if getrennt {
+            return Ok(());
+        }
         match ereignis {
             None => mit_lauf!(self, l, {
                 fegen(&mut l)?;

@@ -35,7 +35,7 @@ pub mod woerter;
 pub use fehler::{Ergebnis, KlientFehler};
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI64};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use zeroize::Zeroizing;
@@ -69,6 +69,8 @@ pub trait Beobachter: Send + Sync {
     fn kontakte_geaendert(&self);
     /// A chat changed (new message, delivery state, rule, ended); `gruppe` = chat id.
     fn chat_geaendert(&self, gruppe: String);
+    /// The built-in Tor client changed phase or progress (BA-20).
+    fn tor_geaendert(&self, status: netz::TorStatus);
 }
 
 /// The client core: the only object the apps hold. All methods are safe to call from any
@@ -91,10 +93,14 @@ pub struct Klient {
     pub(crate) hintergrund: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     /// Decoy view after the emergency passphrase (`notfall.rs`).
     pub(crate) attrappe: AtomicBool,
+    /// App in the foreground (BA-20: relay kept open, Tor active); false after `hintergrund`.
+    pub(crate) vorne: AtomicBool,
     /// Running device wipe (`notfall.rs`).
     pub(crate) loeschung: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     /// Weak self reference for tasks that must outlive a call (remote wipe).
     pub(crate) selbst: std::sync::Weak<Klient>,
+    /// Transport choice Tor/direct of `neu` (BA-20); unset for `mit_transport` (tests).
+    pub(crate) wahl: std::sync::OnceLock<Arc<netz::Wahl>>,
 }
 
 pub(crate) fn verbinden<T: Send + 'static>(
@@ -129,7 +135,9 @@ impl Klient {
             versatz: AtomicI64::new(0),
             hintergrund: StdMutex::new(None),
             attrappe: AtomicBool::new(false),
+            vorne: AtomicBool::new(true),
             loeschung: StdMutex::new(None),
+            wahl: std::sync::OnceLock::new(),
         })
     }
 
@@ -178,7 +186,47 @@ impl Klient {
             if let Ok(mut e) = k.offen().await {
                 let _ = konto::schluessel_auffuellen(&k.api, &mut e).await;
             }
+            k.app_konfig_abgleichen().await;
         });
+    }
+
+    #[doc(hidden)]
+    pub async fn relais_verbunden_fuer_tests(&self) -> bool {
+        self.relais.ist_verbunden().await
+    }
+
+    pub(crate) fn im_vordergrund(&self) -> bool {
+        self.vorne.load(Ordering::SeqCst)
+    }
+
+    /// Opens the relay socket if it is closed (pushes need it in the foreground).
+    pub(crate) async fn relais_halten(&self) {
+        if self.relais.ist_verbunden().await {
+            return;
+        }
+        if let Ok(mut e) = self.offen().await {
+            let _ = self.relais.sicherstellen(&self.api, &mut e).await;
+        }
+    }
+
+    fn tor_ruhen(&self, ruhig: bool) {
+        if let Some(t) = self.wahl.get().and_then(|w| w.tor()) {
+            t.ruhen(ruhig);
+        }
+    }
+
+    /// Reads `GET /api/app` over the current path and keeps the server's Tor default for the
+    /// next start (BA-20 rollback flag; the user's own choice always wins).
+    pub(crate) async fn app_konfig_abgleichen(&self) {
+        let Some(w) = self.wahl.get() else { return };
+        if let Ok(v) = self
+            .api
+            .roh(netz::Methode::Get, "/api/app", None, None)
+            .await
+            && let Some(an) = v["tor_standard"].as_bool()
+        {
+            let _ = w.server_standard_setzen(an);
+        }
     }
 
     async fn entsperrt_mit(
@@ -207,25 +255,102 @@ impl Klient {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Klient {
-    /// Core talking directly to `server` (e.g. `https://chat.marlonmagdich.de`), store in
-    /// `verzeichnis` (app sandbox, excluded from backups).
+    /// Core talking to `server` (e.g. `https://chat.marlonmagdich.de`), or through the built-in
+    /// Tor client to `onion` (`<56>.onion`, BA-20) when given; store in `verzeichnis` (app
+    /// sandbox, excluded from backups).
     #[uniffi::constructor]
     pub fn neu(
         server: String,
+        onion: Option<String>,
         verzeichnis: String,
         plattform: Option<Arc<dyn Plattformschluessel>>,
         passkeys: Option<Arc<dyn Passkeys>>,
         beobachter: Option<Arc<dyn Beobachter>>,
     ) -> Ergebnis<Arc<Self>> {
-        let t: Arc<dyn Transport> = Arc::new(Direkt::neu(&server)?);
-        Ok(Self::mit_transport(
-            t,
+        let melder: Option<netz::tor::Melder> = beobachter.clone().map(|b| {
+            let m: netz::tor::Melder = Arc::new(move |s| b.tor_geaendert(s));
+            m
+        });
+        let tor = match onion {
+            Some(o) => Some(Arc::new(netz::Tor::neu(
+                &o,
+                std::path::Path::new(&verzeichnis),
+                melder,
+            )?)),
+            None => None,
+        };
+        let wahl = Arc::new(netz::Wahl::neu(
+            Direkt::neu(&server)?,
+            tor,
+            std::path::Path::new(&verzeichnis),
+        ));
+        let k = Self::mit_transport(
+            wahl.clone(),
             verzeichnis.into(),
             plattform,
             passkeys,
             beobachter,
             kern::passwort::STANDARD,
-        ))
+        );
+        let _ = k.wahl.set(wahl);
+        Ok(k)
+    }
+
+    /// State of the built-in Tor client (`Aus` when requests go direct); changes also arrive
+    /// via `Beobachter::tor_geaendert`.
+    pub fn tor_status(&self) -> netz::TorStatus {
+        self.wahl
+            .get()
+            .and_then(|w| w.tor_aktiv())
+            .map_or_else(netz::TorStatus::aus, |t| t.status())
+    }
+
+    /// Starts Tor now (app start) instead of on the first request (bootstrap runs on).
+    pub async fn tor_starten(&self) -> Ergebnis<()> {
+        if let Some(t) = self.wahl.get().and_then(|w| w.tor_aktiv()) {
+            t.starten().await?;
+        }
+        Ok(())
+    }
+
+    /// Setting „Über Tor verbinden“ (default on; `false` without an onion address).
+    pub fn tor_einstellung(&self) -> bool {
+        self.wahl
+            .get()
+            .is_some_and(|w| w.tor().is_some() && w.netzwahl().tor_an())
+    }
+
+    /// Changes „Über Tor verbinden“ (stored per device). The relay reconnects over the new
+    /// path; nothing goes direct until the user switched Tor off here.
+    pub async fn tor_einstellen(&self, an: bool) -> Ergebnis<()> {
+        let w = self
+            .wahl
+            .get()
+            .ok_or_else(|| KlientFehler::intern("wahl"))?;
+        if an && w.tor().is_none() {
+            return Err(KlientFehler::eingabe(
+                "Tor ist in dieser App nicht verfügbar.",
+            ));
+        }
+        w.tor_einstellen(an)?;
+        self.relais.trennen().await;
+        if let Some(t) = &self.beobachter {
+            t.tor_geaendert(self.tor_status());
+        }
+        Ok(())
+    }
+
+    /// After a Tor failure the user confirmed „Ohne Tor verbinden“: direct connection until the
+    /// app restarts or Tor is switched on again. Only call after an explicit confirmation
+    /// (D-26: never a silent fallback).
+    pub async fn ohne_tor_verbinden(&self) {
+        if let Some(w) = self.wahl.get() {
+            w.ohne_tor_bestaetigt();
+            self.relais.trennen().await;
+            if let Some(t) = &self.beobachter {
+                t.tor_geaendert(self.tor_status());
+            }
+        }
     }
 
     /// Whether this device holds an account.
@@ -349,9 +474,16 @@ impl Klient {
         if d.is_zero() {
             self.sperren().await;
         }
+        // BA-20: the OS suspends the app soon; close the relay (it would die silently, a dead
+        // Tor circuit even without a close) and let Arti go dormant. Pushes wake the app
+        // (`geweckt`), the foreground reconnects (`vordergrund`).
+        self.vorne.store(false, Ordering::SeqCst);
+        self.relais.trennen().await;
+        self.tor_ruhen(true);
     }
 
     /// The app is in the foreground again; true if it is locked now (show the lock screen).
+    /// Unlocked: Tor wakes up and the relay reconnects at once.
     pub async fn vordergrund(&self) -> bool {
         let faellig = self
             .sperre
@@ -361,7 +493,30 @@ impl Klient {
         if faellig {
             self.sperren().await;
         }
-        !self.ist_offen().await
+        self.vorne.store(true, Ordering::SeqCst);
+        self.tor_ruhen(false);
+        let gesperrt = !self.ist_offen().await;
+        if !gesperrt && let Some(k) = self.selbst.upgrade() {
+            tokio::spawn(async move { k.relais_halten().await });
+        }
+        gesperrt
+    }
+
+    /// A push woke the app in the background (BA-20): Tor wakes up, the device fetches over
+    /// the current path (Tor when on – never direct without the user's choice), then Tor goes
+    /// dormant again unless the app came to the foreground meanwhile. Locked: nothing to do
+    /// (the store is closed); the app shows a generic notification.
+    pub async fn geweckt(&self) -> Ergebnis<()> {
+        if !self.ist_offen().await {
+            return Ok(());
+        }
+        self.tor_ruhen(false);
+        let r = self.synchronisieren().await;
+        if !self.im_vordergrund() {
+            self.relais.trennen().await;
+            self.tor_ruhen(true);
+        }
+        r
     }
 
     pub async fn einstellungen(&self) -> Ergebnis<Einstellungen> {

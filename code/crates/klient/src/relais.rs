@@ -1,8 +1,8 @@
 //! Relay WebSocket client (port of `web/src/lib/verbindung.ts`): `anmelden` first, then
 //! requests with ids; replies resolve their request, everything else (`neu` pushes) goes to the
 //! event channel. The connection is opened on demand by the next request; after a failure the
-//! next attempt waits [`wartezeit`] (1 s doubling to 60 s, ±20 %). A keep-alive loop for pushes
-//! comes with messaging (BA-19).
+//! next attempt waits [`wartezeit`] (1 s doubling to 60 s, ±20 %). The socket pings every
+//! [`LEBENSZEICHEN`] and counts as dead after [`TOT_NACH`] without a frame (BA-20, Tor).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -17,6 +17,11 @@ use crate::sperre::Entsperrt;
 
 /// Timeout of one relay request.
 const ZEITLIMIT: Duration = Duration::from_secs(30);
+/// Keep-alive ping interval of the relay socket (BA-20): keeps Tor circuits, NAT mappings and
+/// proxies from idling out; the pong proves the path still works.
+pub const LEBENSZEICHEN: Duration = Duration::from_secs(30);
+/// No frame (not even a pong) for this long → the socket counts as dead.
+pub const TOT_NACH: Duration = Duration::from_secs(75);
 
 /// Reconnect delay after `versuch` failures: 1 s doubling up to 60 s, ±20 % (`zufall` in 0..1).
 pub fn wartezeit(versuch: u32, zufall: f64) -> Duration {
@@ -94,6 +99,22 @@ impl Relais {
                 Err(KlientFehler::netzwerk())
             }
         }
+    }
+
+    /// Opens the socket if it is closed (respecting the reconnect delay), so server pushes
+    /// arrive again (BA-20: foreground, after `getrennt`, push wake-up).
+    pub async fn sicherstellen(&self, api: &Api, e: &mut Entsperrt) -> Ergebnis<()> {
+        self.verbunden(api, e).await.map(|_| ())
+    }
+
+    /// Whether a socket is open now.
+    pub async fn ist_verbunden(&self) -> bool {
+        self.zustand
+            .lock()
+            .await
+            .verbindung
+            .as_ref()
+            .is_some_and(|v| !v.tx.is_closed())
     }
 
     /// Closes the connection (lock, logout).
@@ -183,8 +204,17 @@ async fn schleife(
 ) {
     let mut offen: HashMap<u64, oneshot::Sender<Ergebnis<Value>>> = HashMap::new();
     let mut naechste: u64 = 1;
+    let mut takt = tokio::time::interval(LEBENSZEICHEN);
+    takt.tick().await;
     loop {
         tokio::select! {
+            _ = takt.tick() => {
+                // BA-20: a dead Tor circuit (or NAT mapping) may never close the stream; no
+                // frame for TOT_NACH means the socket is gone, so reconnect instead of waiting.
+                if kanal.still_seit() >= TOT_NACH || kanal.pingen().await.is_err() {
+                    break;
+                }
+            }
             eingang = kanal.empfangen() => {
                 let Some(text) = eingang else { break };
                 let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
@@ -224,6 +254,46 @@ async fn schleife(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::netz::Zukunft;
+
+    /// A socket whose peer went silent (dead Tor circuit): never a frame, never closed.
+    struct Stumm {
+        start: tokio::time::Instant,
+        pings: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    }
+
+    impl Kanal for Stumm {
+        fn senden(&mut self, _: String) -> Zukunft<'_, Ergebnis<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn empfangen(&mut self) -> Zukunft<'_, Option<String>> {
+            Box::pin(std::future::pending())
+        }
+        fn pingen(&mut self) -> Zukunft<'_, Ergebnis<()>> {
+            self.pings.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        }
+        fn still_seit(&self) -> Duration {
+            self.start.elapsed()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stummer_kanal_gilt_als_getrennt() {
+        let pings = std::sync::Arc::default();
+        let kanal = Box::new(Stumm {
+            start: tokio::time::Instant::now(),
+            pings: std::sync::Arc::clone(&pings),
+        });
+        let (_tx, rx) = mpsc::unbounded_channel();
+        let (ereignisse, mut empfang) = broadcast::channel(4);
+        let start = tokio::time::Instant::now();
+        schleife(kanal, rx, ereignisse).await;
+        assert_eq!(empfang.recv().await.unwrap()["typ"], "getrennt");
+        // pinged at 30 s and 60 s, gave up at the first tick after TOT_NACH (90 s)
+        assert_eq!(pings.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(start.elapsed(), LEBENSZEICHEN * 3);
+    }
 
     #[test]
     fn wartezeiten() {
