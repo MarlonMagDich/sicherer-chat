@@ -87,8 +87,9 @@ final class AblaufTests: XCTestCase {
             tab("Einstellungen")
             XCTAssertTrue(app.staticTexts["eigener-name"].waitForExistence(timeout: 10))
             // Scroll slowly (no flick) until the section „Sicherheit“ sits at the top: unlock, Tor,
-            // screen protection and insecure-device cards are then in view.
-            let kopf = app.staticTexts["Sicherheit"].firstMatch
+            // screen protection and insecure-device cards are then in view. Anchor is the first card
+            // title (section headings are upper-cased in the accessibility label).
+            let kopf = app.staticTexts["Entsperren"].firstMatch
             XCTAssertTrue(kopf.waitForExistence(timeout: 5))
             let fenster = app.windows.firstMatch
             for _ in 0..<6 where kopf.frame.minY > fenster.frame.height * 0.75 {
@@ -97,7 +98,7 @@ final class AblaufTests: XCTestCase {
                            withVelocity: .slow, thenHoldForDuration: 0.3)
             }
             kopf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .press(forDuration: 0.1, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.13)),
+                .press(forDuration: 0.1, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
                        withVelocity: .slow, thenHoldForDuration: 0.3)
             XCTAssertTrue(app.switches["tor"].isHittable)
             bild("eintrag-4-einstellungen")
