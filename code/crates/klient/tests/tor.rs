@@ -86,6 +86,19 @@ async fn ueber_tor_zum_onion_dienst() {
     assert_eq!(v["id"], 1, "{v}");
     eprintln!("relay round trip over Tor: {:?}", t.elapsed());
 
+    // T06: dormant in the background, woken by a push: the next request works over Tor again.
+    drop(k);
+    tor.ruhen(true);
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    tor.ruhen(false);
+    let t = std::time::Instant::now();
+    let g = api
+        .roh(Methode::Get, "/api/gesundheit", None, None)
+        .await
+        .unwrap();
+    assert_eq!(g["ok"], true);
+    eprintln!("request after dormant/wake: {:?}", t.elapsed());
+
     // Review: the server saw no client IP on the onion path – every counter is an onion key.
     let schluessel = s.z.begrenzer.schluessel_fuer_tests();
     assert!(!schluessel.is_empty());

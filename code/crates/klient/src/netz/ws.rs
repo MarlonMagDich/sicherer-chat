@@ -17,7 +17,20 @@ use crate::fehler::{Ergebnis, KlientFehler};
 /// Largest frame accepted from the server (relay `MAX_WS` plus headroom).
 const MAX_RAHMEN: usize = 4 * 1024 * 1024;
 
-struct Tungstenite<S>(WebSocketStream<S>);
+struct Tungstenite<S> {
+    ws: WebSocketStream<S>,
+    /// Last frame of any kind (text, ping, pong) from the server.
+    letzte: std::time::Instant,
+}
+
+impl<S> Tungstenite<S> {
+    fn neu(ws: WebSocketStream<S>) -> Self {
+        Self {
+            ws,
+            letzte: std::time::Instant::now(),
+        }
+    }
+}
 
 fn konfig() -> WebSocketConfig {
     let mut konfig = WebSocketConfig::default();
@@ -41,7 +54,7 @@ pub(crate) async fn verbinden(
         .map_err(|_| KlientFehler::netzwerk())?
         .map_err(|_| KlientFehler::netzwerk())?;
     let ws: WebSocketStream<MaybeTlsStream<TcpStream>> = ws;
-    Ok(Box::new(Tungstenite(ws)))
+    Ok(Box::new(Tungstenite::neu(ws)))
 }
 
 /// WebSocket handshake over an already open stream (Tor, BA-20); `url` is `ws://host/path`.
@@ -58,13 +71,13 @@ where
         .await
         .map_err(|_| fehler())?
         .map_err(|_| fehler())?;
-    Ok(Box::new(Tungstenite(ws)))
+    Ok(Box::new(Tungstenite::neu(ws)))
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send> Kanal for Tungstenite<S> {
     fn senden(&mut self, text: String) -> Zukunft<'_, Ergebnis<()>> {
         Box::pin(async move {
-            self.0
+            self.ws
                 .send(Message::text(text))
                 .await
                 .map_err(|_| KlientFehler::netzwerk())
@@ -74,17 +87,32 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Kanal for Tungstenite<S> {
     fn empfangen(&mut self) -> Zukunft<'_, Option<String>> {
         Box::pin(async move {
             loop {
-                match self.0.next().await? {
+                let f = self.ws.next().await?;
+                self.letzte = std::time::Instant::now();
+                match f {
                     Ok(Message::Text(t)) => return Some(t.as_str().to_owned()),
                     Ok(Message::Close(_)) | Err(_) => return None,
                     Ok(_) => {
                         // Ping/pong/binary: tungstenite queued the pong; flush it.
-                        if self.0.flush().await.is_err() {
+                        if self.ws.flush().await.is_err() {
                             return None;
                         }
                     }
                 }
             }
         })
+    }
+
+    fn pingen(&mut self) -> Zukunft<'_, Ergebnis<()>> {
+        Box::pin(async move {
+            self.ws
+                .send(Message::Ping(Default::default()))
+                .await
+                .map_err(|_| KlientFehler::netzwerk())
+        })
+    }
+
+    fn still_seit(&self) -> Duration {
+        self.letzte.elapsed()
     }
 }

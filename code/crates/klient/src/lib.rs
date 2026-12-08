@@ -35,7 +35,7 @@ pub mod woerter;
 pub use fehler::{Ergebnis, KlientFehler};
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI64};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use zeroize::Zeroizing;
@@ -93,6 +93,8 @@ pub struct Klient {
     pub(crate) hintergrund: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     /// Decoy view after the emergency passphrase (`notfall.rs`).
     pub(crate) attrappe: AtomicBool,
+    /// App in the foreground (BA-20: relay kept open, Tor active); false after `hintergrund`.
+    pub(crate) vorne: AtomicBool,
     /// Running device wipe (`notfall.rs`).
     pub(crate) loeschung: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     /// Weak self reference for tasks that must outlive a call (remote wipe).
@@ -133,6 +135,7 @@ impl Klient {
             versatz: AtomicI64::new(0),
             hintergrund: StdMutex::new(None),
             attrappe: AtomicBool::new(false),
+            vorne: AtomicBool::new(true),
             loeschung: StdMutex::new(None),
             wahl: std::sync::OnceLock::new(),
         })
@@ -185,6 +188,31 @@ impl Klient {
             }
             k.app_konfig_abgleichen().await;
         });
+    }
+
+    #[doc(hidden)]
+    pub async fn relais_verbunden_fuer_tests(&self) -> bool {
+        self.relais.ist_verbunden().await
+    }
+
+    pub(crate) fn im_vordergrund(&self) -> bool {
+        self.vorne.load(Ordering::SeqCst)
+    }
+
+    /// Opens the relay socket if it is closed (pushes need it in the foreground).
+    pub(crate) async fn relais_halten(&self) {
+        if self.relais.ist_verbunden().await {
+            return;
+        }
+        if let Ok(mut e) = self.offen().await {
+            let _ = self.relais.sicherstellen(&self.api, &mut e).await;
+        }
+    }
+
+    fn tor_ruhen(&self, ruhig: bool) {
+        if let Some(t) = self.wahl.get().and_then(|w| w.tor()) {
+            t.ruhen(ruhig);
+        }
     }
 
     /// Reads `GET /api/app` over the current path and keeps the server's Tor default for the
@@ -446,9 +474,16 @@ impl Klient {
         if d.is_zero() {
             self.sperren().await;
         }
+        // BA-20: the OS suspends the app soon; close the relay (it would die silently, a dead
+        // Tor circuit even without a close) and let Arti go dormant. Pushes wake the app
+        // (`geweckt`), the foreground reconnects (`vordergrund`).
+        self.vorne.store(false, Ordering::SeqCst);
+        self.relais.trennen().await;
+        self.tor_ruhen(true);
     }
 
     /// The app is in the foreground again; true if it is locked now (show the lock screen).
+    /// Unlocked: Tor wakes up and the relay reconnects at once.
     pub async fn vordergrund(&self) -> bool {
         let faellig = self
             .sperre
@@ -458,7 +493,30 @@ impl Klient {
         if faellig {
             self.sperren().await;
         }
-        !self.ist_offen().await
+        self.vorne.store(true, Ordering::SeqCst);
+        self.tor_ruhen(false);
+        let gesperrt = !self.ist_offen().await;
+        if !gesperrt && let Some(k) = self.selbst.upgrade() {
+            tokio::spawn(async move { k.relais_halten().await });
+        }
+        gesperrt
+    }
+
+    /// A push woke the app in the background (BA-20): Tor wakes up, the device fetches over
+    /// the current path (Tor when on – never direct without the user's choice), then Tor goes
+    /// dormant again unless the app came to the foreground meanwhile. Locked: nothing to do
+    /// (the store is closed); the app shows a generic notification.
+    pub async fn geweckt(&self) -> Ergebnis<()> {
+        if !self.ist_offen().await {
+            return Ok(());
+        }
+        self.tor_ruhen(false);
+        let r = self.synchronisieren().await;
+        if !self.im_vordergrund() {
+            self.relais.trennen().await;
+            self.tor_ruhen(true);
+        }
+        r
     }
 
     pub async fn einstellungen(&self) -> Ergebnis<Einstellungen> {

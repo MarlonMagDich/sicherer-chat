@@ -52,6 +52,15 @@ pub trait Kanal: Send {
     fn senden(&mut self, text: String) -> Zukunft<'_, Ergebnis<()>>;
     /// Next text frame; `None` when the socket closed.
     fn empfangen(&mut self) -> Zukunft<'_, Option<String>>;
+    /// Keep-alive (BA-20): sends a WebSocket ping; the pong counts as a received frame.
+    fn pingen(&mut self) -> Zukunft<'_, Ergebnis<()>> {
+        Box::pin(async { Ok(()) })
+    }
+    /// Time since the last frame of any kind arrived (a dead Tor circuit sends nothing and may
+    /// never close the stream).
+    fn still_seit(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
 }
 
 /// How the core reaches the server.
