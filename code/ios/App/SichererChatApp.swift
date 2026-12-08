@@ -1,10 +1,65 @@
+import ChatLogik
+import Klient
 import SwiftUI
+import UserNotifications
 
 @main
 struct SichererChatApp: App {
+    @State private var app = AppModell(konfiguration: Start.konfiguration())
+    @Environment(\.scenePhase) private var szene
+
     var body: some Scene {
         WindowGroup {
-            Text("Sicherer Chat")
+            Wurzel()
+                .environment(app)
+                .onAppear { app.starten() }
         }
+        .onChange(of: szene) { _, neu in
+            Task {
+                switch neu {
+                case .background: await app.hintergrund()
+                case .active: await app.vordergrund()
+                default: break
+                }
+            }
+        }
+    }
+}
+
+/// Start configuration. UI tests (DEBUG only) pass `CHAT_SERVER` (local test server, no Tor,
+/// no App Attest) and `CHAT_ZURUECKSETZEN=1` (fresh data directory).
+enum Start {
+    static func konfiguration() -> AppModell.Konfiguration {
+        let basis = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let ordner = basis.appendingPathComponent("chat", isDirectory: true)
+        #if DEBUG
+        let umgebung = ProcessInfo.processInfo.environment
+        if umgebung["CHAT_ZURUECKSETZEN"] == "1" { try? FileManager.default.removeItem(at: ordner) }
+        if let server = umgebung["CHAT_SERVER"] {
+            return .init(server: server, onion: nil, verzeichnis: ordner, plattform: Geraeteschluessel(),
+                         passkeys: Passkeydienst(), attestierung: nil)
+        }
+        #endif
+        return .produktion(verzeichnis: ordner, plattform: Geraeteschluessel(), passkeys: Passkeydienst(),
+                           attestierung: Attestierungsdienst())
+    }
+
+    static var uiTest: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["CHAT_SERVER"] != nil
+        #else
+        return false
+        #endif
+    }
+}
+
+/// Notification permission (APNs token registration follows in BA-23).
+enum Mitteilungen {
+    static func anfragen() async -> Bool {
+        if Start.uiTest { return false }
+        let erlaubt = (try? await UNUserNotificationCenter.current()
+            .requestAuthorization(options: [.alert, .sound])) ?? false
+        if erlaubt { await MainActor.run { UIApplication.shared.registerForRemoteNotifications() } }
+        return erlaubt
     }
 }

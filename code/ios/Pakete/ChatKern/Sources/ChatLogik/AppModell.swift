@@ -1,0 +1,189 @@
+import Foundation
+import Klient
+import Observation
+
+/// Top-level app state: which screen family is shown and the live core. Views observe
+/// `phase` and the change counters (bumped by the core's `Beobachter` callbacks) to reload.
+@MainActor
+@Observable
+public final class AppModell {
+    public enum Phase: Equatable {
+        /// Core is being opened.
+        case start
+        /// No account on this device: register or link to an existing account.
+        case willkommen
+        case registrieren
+        case koppeln
+        /// Store closed: unlock screen.
+        case gesperrt
+        /// First start after registration: tutorial.
+        case einfuehrung
+        case offen
+        /// The core could not be created (e.g. storage error).
+        case defekt(String)
+    }
+
+    public private(set) var phase: Phase = .start
+    public private(set) var klient: Klient?
+    /// Bumped when contacts / any chat / Tor state changed.
+    public private(set) var kontakteStand = 0
+    public private(set) var chatStand = 0
+    public private(set) var zuletztGeaenderterChat: String?
+    public private(set) var tor: TorStatus?
+    /// Shown once after a remote wipe or account deletion on the welcome screen.
+    public var hinweis: String?
+
+    public let konfiguration: Konfiguration
+
+    public struct Konfiguration: Sendable {
+        public var server: String
+        public var onion: String?
+        public var verzeichnis: URL
+        /// Platform services (nil in tests / simulator where unavailable).
+        public var plattform: Plattformschluessel?
+        public var passkeys: Passkeys?
+        public var attestierung: Attestierung?
+
+        public init(server: String, onion: String?, verzeichnis: URL, plattform: Plattformschluessel? = nil,
+                    passkeys: Passkeys? = nil, attestierung: Attestierung? = nil) {
+            self.server = server
+            self.onion = onion
+            self.verzeichnis = verzeichnis
+            self.plattform = plattform
+            self.passkeys = passkeys
+            self.attestierung = attestierung
+        }
+
+        /// Production: chat.marlonmagdich.de, over Tor to the onion service (setting decides).
+        public static func produktion(verzeichnis: URL, plattform: Plattformschluessel?, passkeys: Passkeys?,
+                                      attestierung: Attestierung?) -> Konfiguration {
+            Konfiguration(server: Adressen.webseite, onion: Adressen.onion, verzeichnis: verzeichnis,
+                          plattform: plattform, passkeys: passkeys, attestierung: attestierung)
+        }
+    }
+
+    public init(konfiguration: Konfiguration) {
+        self.konfiguration = konfiguration
+    }
+
+    /// Opens the core and picks the first screen.
+    public func starten() {
+        guard klient == nil else { return }
+        do {
+            try FileManager.default.createDirectory(at: konfiguration.verzeichnis, withIntermediateDirectories: true)
+            var url = konfiguration.verzeichnis
+            var werte = URLResourceValues()
+            werte.isExcludedFromBackup = true
+            try? url.setResourceValues(werte)
+            let k = try Klient.neu(
+                server: konfiguration.server, onion: konfiguration.onion,
+                verzeichnis: konfiguration.verzeichnis.path,
+                plattform: konfiguration.plattform, passkeys: konfiguration.passkeys,
+                beobachter: Bruecke(self))
+            if let a = konfiguration.attestierung { k.attestierungSetzen(a: a) }
+            klient = k
+            tor = k.torStatus()
+            phase = k.eingerichtet() ? .gesperrt : .willkommen
+            if k.torEinstellung() { Task { try? await k.torStarten() } }
+        } catch {
+            phase = .defekt(Fehlertext.von(error))
+        }
+    }
+
+    public func zu(_ p: Phase) { phase = p }
+
+    /// After a successful unlock or registration.
+    public func entsperrt() async {
+        guard let k = klient else { return }
+        let e = try? await k.einstellungen()
+        phase = (e?.einfuehrungOffen ?? false) ? .einfuehrung : .offen
+        Task { try? await k.synchronisieren() }
+    }
+
+    public func einfuehrungFertig() async {
+        if let k = klient, var e = try? await k.einstellungen() {
+            e.einfuehrungOffen = false
+            try? await k.einstellungenSetzen(e: e)
+        }
+        phase = .offen
+    }
+
+    public func sperren() async {
+        await klient?.sperren()
+        phase = .gesperrt
+    }
+
+    /// Scene went to the background (auto-lock timer runs in the core).
+    public func hintergrund() async { await klient?.hintergrund() }
+
+    /// Scene active again: lock screen if the auto-lock time passed.
+    public func vordergrund() async {
+        guard let k = klient, phase == .offen || phase == .einfuehrung else { return }
+        if await k.vordergrund() { phase = .gesperrt }
+    }
+
+    /// Account gone on this device (deleted, emergency/remote wipe): back to the welcome screen.
+    public func zurueckgesetzt(hinweis: String?) {
+        klient = nil
+        self.hinweis = hinweis
+        phase = .start
+        starten()
+    }
+
+    // Beobachter events (main actor).
+    func meldenGesperrt() {
+        guard let k = klient else { return }
+        if !k.eingerichtet() {
+            zurueckgesetzt(hinweis: "Die Daten dieses Geräts wurden gelöscht.")
+        } else if phase != .willkommen && phase != .registrieren && phase != .koppeln {
+            phase = .gesperrt
+        }
+    }
+
+    func meldenKontakte() { kontakteStand &+= 1 }
+
+    func meldenChat(_ gruppe: String) {
+        zuletztGeaenderterChat = gruppe
+        chatStand &+= 1
+    }
+
+    func meldenTor(_ s: TorStatus) { tor = s }
+}
+
+/// Core callbacks arrive on Rust threads; hop to the main actor.
+final class Bruecke: Beobachter, @unchecked Sendable {
+    private weak var modell: AppModell?
+
+    @MainActor init(_ m: AppModell) { modell = m }
+
+    func gesperrt() { Task { @MainActor [weak modell] in modell?.meldenGesperrt() } }
+    func kontakteGeaendert() { Task { @MainActor [weak modell] in modell?.meldenKontakte() } }
+    func chatGeaendert(gruppe: String) { Task { @MainActor [weak modell] in modell?.meldenChat(gruppe) } }
+    func torGeaendert(status: TorStatus) { Task { @MainActor [weak modell] in modell?.meldenTor(status) } }
+}
+
+public enum Adressen {
+    /// Onion service of the server (BA-20, docs/konzept.md).
+    public static let onion = "zq3t42sqseby7yya6yag4jkbx3w2dbkuvlwfxwslgs6tebhsemizvvad.onion"
+    public static let webseite = "https://chat.marlonmagdich.de"
+    public static let datenschutz = webseite + "/datenschutz.html"
+    public static let impressum = webseite + "/impressum.html"
+}
+
+/// German user-facing text of any error (core errors carry their own German text).
+public enum Fehlertext {
+    public static func von(_ e: Error, sonst: String = "Das hat nicht geklappt. Bitte versuche es noch einmal.") -> String {
+        guard let k = e as? KlientFehler else { return sonst }
+        switch k {
+        case let .Server(_, text), let .Netzwerk(text), let .Gesperrt(text), let .Entsperren(text),
+             let .Eingabe(text), let .Kopplung(text), let .Intern(text):
+            return text.isEmpty ? sonst : text
+        }
+    }
+
+    /// Server error code (`nicht_gefunden`, `vergeben`, …) if any.
+    public static func code(_ e: Error) -> String? {
+        if case let .Server(code, _)? = e as? KlientFehler { return code }
+        return nil
+    }
+}

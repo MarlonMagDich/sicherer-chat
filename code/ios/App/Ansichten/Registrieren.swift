@@ -1,0 +1,191 @@
+import ChatLogik
+import Klient
+import SwiftUI
+
+/// Account creation in guided steps (port of Registrieren.svelte, BA-16 content).
+struct RegistrierenAnsicht: View {
+    @Environment(AppModell.self) private var app
+    @State var modell: Registrierung
+    @State private var fragt = false
+
+    var body: some View {
+        Blatt {
+            Text("Konto erstellen").titel()
+            switch modell.schritt {
+            case .frage: frage
+            case .hinweise: hinweise
+            case .formular: formular
+            case .abfrage: abfrage
+            }
+        }
+        .animation(.default, value: modell.schritt)
+    }
+
+    private var frage: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.m) {
+            Text("Möchtest du Benachrichtigungen?").abschnitt()
+            Text("Bei einer neuen Nachricht zeigt dein Gerät nur „Neue Nachricht“ – ohne Absender und ohne Inhalt. Du kannst das später in den Einstellungen ändern.")
+            Text("Benachrichtigungen laufen über Apple. Apple sieht, dass und wann dein Gerät eine Benachrichtigung bekommt – nicht von wem und nicht den Inhalt.")
+                .font(.info).foregroundStyle(Color.leise)
+            Text(torTexte().pushHinweis).font(.info).foregroundStyle(Color.leise)
+            Text("Ohne Benachrichtigungen holt der Chat neue Nachrichten nur ab, solange er geöffnet ist – du erfährst dann erst beim nächsten Öffnen davon.")
+            Button("Ja, benachrichtigen") {
+                fragt = true
+                Task {
+                    _ = await Mitteilungen.anfragen()
+                    fragt = false
+                    modell.schritt = .hinweise
+                }
+            }
+            .buttonStyle(.haupt).disabled(fragt)
+            Button("Nein, danke") { modell.schritt = .hinweise }.buttonStyle(.zweit).disabled(fragt)
+            Button("Zurück") { app.zu(.willkommen) }.buttonStyle(.zweit)
+        }
+    }
+
+    private var hinweise: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.m) {
+            Text("Gut zu wissen").abschnitt()
+            Punkt("Nur auf diesem Gerät.", "Konto, Kontakte und Nachrichten liegen verschlüsselt auf diesem iPhone – nicht in der iCloud und nicht im Backup. Löschst du die App, sind sie hier weg.")
+            Punkt("Neues Handy?", "Verbinde es mit deinem Konto: auf dem alten Gerät unter Einstellungen → Geräte → „Gerät hinzufügen“, auf dem neuen „Mit bestehendem Konto verbinden“.")
+            Punkt("Mehrere Geräte.", "Auf dieselbe Weise nutzt du den Chat gleichzeitig auf Handy und Tablet.")
+            Punkt("Verschlüsselt auf dem Gerät.", "Was auf deinem Gerät gespeichert ist, ist mit AES-256 verschlüsselt; den Schlüssel leitet Argon2id aus deiner Passphrase ab. Symmetrische Verschlüsselung mit 256 Bit gilt nach heutigem Stand auch gegen Quantencomputer als sicher – so gut wie deine Passphrase und wie sicher du sie aufbewahrst.")
+            Button("Verstanden, weiter") { modell.schritt = .formular }.buttonStyle(.haupt)
+            Button("Zurück") { modell.schritt = .frage }.buttonStyle(.zweit)
+        }
+    }
+
+    private var formular: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.m) {
+            Text("Kein Telefon, keine E-Mail: nur ein Benutzername und eine Passphrase, die dieses Gerät schützt.")
+                .foregroundStyle(Color.leise)
+            Feld(titel: "Einladungscode", info: "Den Code bekommst du von jemandem, der den Chat schon nutzt.") {
+                TextField("xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx", text: $modell.einladung)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityIdentifier("einladung")
+                    .onChange(of: modell.einladung) { _, _ in modell.einladungGeaendert() }
+            }
+            let info = modell.nameInfo
+            Feld(titel: "Benutzername", info: info.text, infoFarbe: info.ton.farbe,
+                 ungueltig: modell.namePruefung == .ungueltig || modell.namePruefung == .vergeben) {
+                TextField("", text: $modell.name)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textContentType(.username)
+                    .accessibilityIdentifier("benutzername")
+            }
+            PassphraseKarte(vorschlag: modell.vorschlag) { modell.neuerVorschlag() }
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                (Text("Passphrase vergessen = Konto und Verlauf weg. ").bold().foregroundColor(.gefahr)
+                    + Text("Die Passphrase verlässt nie dieses Gerät. Niemand kann sie zurücksetzen – auch wir nicht."))
+                Toggle("Verstanden, ich bewahre die Passphrase sicher auf.", isOn: $modell.verstanden)
+                    .accessibilityIdentifier("verstanden")
+            }
+            .warnkasten()
+            AufbewahrungsHinweis()
+            Fehlerzeile(text: modell.fehler)
+            Button("Weiter") { modell.zurAbfrage() }
+                .buttonStyle(.haupt).disabled(!modell.weiterMoeglich)
+                .accessibilityIdentifier("weiter")
+            Button("Zurück") { modell.schritt = .hinweise }.buttonStyle(.zweit)
+        }
+    }
+
+    private var abfrage: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.m) {
+            Text("Hast du sie gespeichert?").abschnitt()
+            Text("Beantworte die Fragen mit deiner gespeicherten Passphrase.")
+            ForEach(modell.abfrage?.fragen ?? []) { f in
+                Feld(titel: f.text) {
+                    TextField("", text: Binding(
+                        get: { modell.antworten[f.id] ?? "" },
+                        set: { modell.antworten[f.id] = $0 }))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(f.id < 0 ? .numberPad : .default)
+                        .accessibilityIdentifier(f.id < 0 ? "antwort-zahl" : "antwort-\(f.id)")
+                }
+            }
+            Fehlerzeile(text: modell.fehler)
+            Button(modell.laeuft ? "Konto wird erstellt …" : "Prüfen und Konto erstellen") {
+                Task {
+                    if await modell.pruefenUndErstellen() { await app.entsperrt() }
+                }
+            }
+            .buttonStyle(.haupt).disabled(modell.laeuft || !modell.abfrageVollstaendig)
+            .accessibilityIdentifier("erstellen")
+            Button("Passphrase noch einmal zeigen") { modell.zurueckZumFormular() }.buttonStyle(.zweit)
+        }
+    }
+}
+
+/// Bold lead-in + text (list item of „Gut zu wissen“).
+struct Punkt: View {
+    let titel: String
+    let text: String
+    init(_ titel: String, _ text: String) {
+        self.titel = titel
+        self.text = text
+    }
+
+    var body: some View {
+        (Text(titel + " ").bold() + Text(text)).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The generated passphrase: 12 numbered words + the highlighted number.
+struct PassphraseKarte: View {
+    let vorschlag: Vorschlag
+    var neu: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            Text("Deine Passphrase").font(.body.weight(.semibold))
+            Text("Zufällig erzeugt: 12 Wörter und eine Zahl. Schreib sie genau so auf – mit Leerzeichen und in dieser Reihenfolge – auf Papier oder in einen Passwortmanager.")
+                .font(.info).foregroundStyle(Color.leise)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading,
+                      spacing: Tokens.Abstand.xs) {
+                ForEach(Array(vorschlag.woerter.enumerated()), id: \.offset) { i, w in
+                    HStack(spacing: 6) {
+                        Text("\(i + 1).").font(.info.monospacedDigit()).foregroundStyle(Color.leise)
+                        Text(w).font(.body.monospaced())
+                    }
+                }
+                Text(vorschlag.zahl).font(.body.monospaced().bold())
+                    .padding(.horizontal, 6).background(Color.akzent.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+            }
+            .textSelection(.enabled)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("passphrase")
+            .accessibilityValue(vorschlag.text)
+            if let neu {
+                Button("Neuer Vorschlag", action: neu).buttonStyle(.zweit)
+            }
+        }
+        .karte()
+    }
+}
+
+/// How to keep the passphrase (T05 notes, admin: „einfach irgendwo zb auf whatsapp aber ohne
+/// kommentar speichern“) incl. the backup warning.
+struct AufbewahrungsHinweis: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            Text("So bewahrst du sie auf").font(.kartentitel)
+            Text("Am besten auf Papier an einem sicheren Ort oder in einem Passwortmanager.")
+            Text("Es reicht auch, sie einfach irgendwo zu speichern, z. B. als Nachricht an dich selbst bei WhatsApp – aber ohne Kommentar, damit niemand erkennt, wofür sie gut ist.")
+            Text("Achtung: Solche Chats und Notizen landen oft in Backups (iCloud, Google Drive). Wer an dein Backup kommt, findet dort auch die Passphrase. Allein reicht sie aber nicht: Deine Chats liegen nur auf deinem Gerät und nicht im Backup – wer die Passphrase hat, braucht zusätzlich dein Gerät.")
+                .foregroundStyle(Color.leise)
+        }
+        .font(.info)
+        .karte()
+    }
+}
+
+extension Ton {
+    var farbe: Color {
+        switch self {
+        case .leise: return .leise
+        case .gut: return .gut
+        case .schlecht: return .gefahr
+        }
+    }
+}

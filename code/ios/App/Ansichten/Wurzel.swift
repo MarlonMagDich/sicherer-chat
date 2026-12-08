@@ -1,0 +1,77 @@
+import ChatLogik
+import SwiftUI
+
+/// Switches between the screen families of AppModell.Phase.
+struct Wurzel: View {
+    @Environment(AppModell.self) private var app
+
+    var body: some View {
+        Group {
+            switch app.phase {
+            case .start:
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).seite()
+            case .willkommen:
+                Willkommen()
+            case .registrieren:
+                if let k = app.klient { RegistrierenAnsicht(modell: Registrierung(klient: k)) }
+            case .koppeln:
+                if let k = app.klient { KoppelnAnsicht(klient: k) }
+            case .gesperrt:
+                if let k = app.klient { EntsperrenAnsicht(klient: k) }
+            case .einfuehrung:
+                Einfuehrung()
+            case .offen:
+                Hauptansicht()
+            case let .defekt(text):
+                VStack(alignment: .leading, spacing: Tokens.Abstand.m) {
+                    Text("Sicherer Chat lässt sich nicht öffnen").titel()
+                    Text(text).foregroundStyle(Color.leise)
+                }
+                .padding().frame(maxHeight: .infinity).seite()
+            }
+        }
+        .animation(.default, value: app.phase)
+    }
+}
+
+/// Scrolling page with the standard padding.
+struct Blatt<Inhalt: View>: View {
+    @ViewBuilder let inhalt: () -> Inhalt
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.Abstand.m) { inhalt() }
+                .padding(.horizontal, Tokens.Abstand.m)
+                .padding(.vertical, Tokens.Abstand.l)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .seite()
+    }
+}
+
+/// Welcome screen of a device without an account.
+struct Willkommen: View {
+    @Environment(AppModell.self) private var app
+
+    var body: some View {
+        Blatt {
+            Text("Sicherer Chat").titel().accessibilityIdentifier("willkommen")
+            Text("Ende-zu-Ende- und quantensicher verschlüsselter Chat mit deinen Kontakten.")
+                .foregroundStyle(Color.leise)
+            if let h = app.hinweis {
+                Text(h).warnkasten()
+            }
+            Spacer(minLength: Tokens.Abstand.l)
+            Button("Konto erstellen") { app.zu(.registrieren) }.buttonStyle(.haupt)
+            Button("Mit bestehendem Konto verbinden") { app.zu(.koppeln) }.buttonStyle(.zweit)
+            Text("Für ein neues Konto brauchst du einen Einladungscode von jemandem, der den Chat schon nutzt.")
+                .font(.info).foregroundStyle(Color.leise)
+            HStack {
+                Link("Datenschutz", destination: URL(string: Adressen.datenschutz)!)
+                Text("·").foregroundStyle(Color.leise)
+                Link("Impressum", destination: URL(string: Adressen.impressum)!)
+            }
+            .font(.info)
+        }
+    }
+}
