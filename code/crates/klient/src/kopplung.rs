@@ -4,14 +4,14 @@
 //! 1. New device: kern creates the ephemeral X-Wing key, its device key and a channel; the app
 //!    shows the QR `SCGERAET1:<base64url kern Kopplungscode>` ([`Klient::kopplung_starten`]).
 //! 2. Existing device: scans, fetches a one-time server ticket, seals account identity, the
-//!    co-signed credential and the pairing data (ticket; the sync snapshot follows with
-//!    messaging, BA-19) to the QR key and stores the envelope on the channel
+//!    co-signed credential and the pairing data (ticket, Konto-Gruppe and sync items,
+//!    `kontogruppe.rs`) to the QR key and stores the envelope on the channel
 //!    (`PUT /api/kopplung/{kanal}`, [`Klient::geraet_koppeln`]).
 //! 3. New device: polls for it ([`Klient::kopplung_abwarten`]), registers with the ticket
 //!    (`POST /api/geraete`), sets up its store with its own passphrase and uploads key packages
 //!    ([`Klient::kopplung_abschliessen`]).
-//! 4. Existing device: waits until the new device is listed. Adding it to every chat comes with
-//!    messaging (BA-19).
+//! 4. Existing device: waits until the new device is listed, then adds it to every chat
+//!    (`geraeteabgleich.rs`, retried until its key packages are online).
 //!
 //! Attestation (D-27, BA-21): [`attestierung`] is the hook for App Attest / Play Integrity over
 //! the server challenge; empty until then.
@@ -42,7 +42,7 @@ struct Kopplungsdaten {
     v: u8,
     /// One-time server ticket (base64url, 32 bytes).
     ticket: String,
-    /// Sync snapshot of the web client (Konto-Gruppe, items); filled again in BA-19.
+    /// Sync snapshot: Konto-Gruppe and items (`kontogruppe::kopplungsdaten`).
     #[serde(
         default,
         rename = "kontoGruppe",
@@ -53,7 +53,7 @@ struct Kopplungsdaten {
     eintraege: Vec<Value>,
 }
 
-/// Record holding a received sync snapshot until messaging (BA-19) applies it.
+/// Record holding a received sync snapshot until it is applied right after unlock.
 pub const STAND: &str = "kopplung_stand";
 
 /// Pairing in progress on the new device.
@@ -72,6 +72,8 @@ pub struct GeraetAnsicht {
     /// Day added (days since the Unix epoch).
     pub tag: i64,
     pub dieses: bool,
+    /// Name synced between the own devices (empty = none set).
+    pub name: String,
 }
 
 /// Hook for the attestation object over the server challenge (BA-21). `None` = not sent.
@@ -113,7 +115,16 @@ async fn eigene_geraete(k: &Klient) -> Ergebnis<Vec<GeraetAnsicht>> {
             geraet: b64(&o.kern.ausweis_geraet(&ausweis)?),
             tag: g.get("tag").and_then(Value::as_i64).unwrap_or(0),
             dieses: g.get("dieses").and_then(Value::as_bool).unwrap_or(false),
+            name: String::new(),
         });
+    }
+    let s = crate::abgleich::stand_lesen(&o.tresor)?;
+    for g in &mut aus {
+        g.name = s
+            .eintraege
+            .get(&format!("geraet:{}", g.geraet))
+            .and_then(|e| crate::abgleich::geraetename_lesen(&e.w))
+            .unwrap_or_default();
     }
     Ok(aus)
 }
@@ -232,18 +243,14 @@ impl Klient {
             .into_iter()
             .map(|g| g.geraet)
             .collect();
-        {
-            let mut o = self.offen().await?;
+        crate::nachrichten::mit_lauf!(self, l, {
             let v = self
                 .api
-                .mit(&mut o, Methode::Post, "/api/geraete/ticket", None)
+                .mit(l.e, Methode::Post, "/api/geraete/ticket", None)
                 .await?;
-            let d = Kopplungsdaten {
-                v: 1,
-                ticket: feld(&v, "ticket")?.to_owned(),
-                konto_gruppe: None,
-                eintraege: Vec::new(),
-            };
+            let ticket = feld(&v, "ticket")?.to_owned();
+            let d = crate::kontogruppe::kopplungsdaten(&mut l, &ticket).await?;
+            let o = &mut *l.e;
             let daten =
                 Zeroizing::new(serde_json::to_vec(&d).map_err(|_| KlientFehler::intern("json"))?);
             let umschlag = o
@@ -252,21 +259,31 @@ impl Klient {
                 .map_err(|_| KlientFehler::kopplung("Der Kopplungscode ist ungültig."))?;
             self.api
                 .mit_binaer(
-                    &mut o,
+                    o,
                     Methode::Put,
                     &format!("/api/kopplung/{}", b64(&kanal)),
-                    umschlag,
+                    Some(umschlag),
                 )
                 .await?;
-        }
+            Ok::<_, KlientFehler>(())
+        })?;
         let ende = Instant::now() + KOPPLUNG_DAUER;
         loop {
             tokio::time::sleep(ABFRAGE).await;
-            if let Some(neu) = eigene_geraete(self)
-                .await?
-                .into_iter()
-                .find(|g| !vorher.contains(&g.geraet))
-            {
+            let liste = eigene_geraete(self).await?;
+            if let Some(neu) = liste.iter().find(|g| !vorher.contains(&g.geraet)).cloned() {
+                // The new device uploads its key packages right after joining; retry until it
+                // is a leaf of every chat (or give up after a minute, the next sync retries).
+                let ids: Vec<String> = liste.into_iter().map(|g| g.geraet).collect();
+                for _ in 0..30 {
+                    let offen = crate::nachrichten::mit_lauf!(self, l, {
+                        crate::geraeteabgleich::geraete_abgleichen(&mut l, Some(ids.clone())).await
+                    })?;
+                    if offen.is_empty() {
+                        break;
+                    }
+                    tokio::time::sleep(ABFRAGE).await;
+                }
                 return Ok(neu);
             }
             if Instant::now() >= ende {
@@ -283,7 +300,7 @@ impl Klient {
     }
 
     /// Removes another device of this account on the server (sessions, key packages, inbox).
-    /// Removing its leaves from every chat follows with messaging (BA-19).
+    /// Its leaves then leave every chat by commit, its name item is deleted.
     pub async fn geraet_entfernen(&self, id: i64) -> Ergebnis<()> {
         if eigene_geraete(self)
             .await?
@@ -292,11 +309,39 @@ impl Klient {
         {
             return Err(KlientFehler::server("eigenes_geraet"));
         }
-        let mut o = self.offen().await?;
-        self.api
-            .mit(&mut o, Methode::Delete, &format!("/api/geraete/{id}"), None)
-            .await?;
-        Ok(())
+        let geraet = eigene_geraete(self)
+            .await?
+            .into_iter()
+            .find(|g| g.id == id)
+            .map(|g| g.geraet);
+        crate::nachrichten::mit_lauf!(self, l, {
+            l.api
+                .mit(l.e, Methode::Delete, &format!("/api/geraete/{id}"), None)
+                .await?;
+            // Its leaves leave every chat by commit, so it cannot read the next epoch.
+            let _ = crate::geraeteabgleich::geraete_abgleichen(&mut l, None).await;
+            if let Some(g) = geraet {
+                crate::kontogruppe::eintrag_setzen(&mut l, &format!("geraet:{g}"), Value::Null)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Renames a device of this account (synced to the own devices; the server knows no names).
+    pub async fn geraet_umbenennen(&self, geraet: String, name: String) -> Ergebnis<()> {
+        let n = name.trim().to_owned();
+        if n.is_empty() || n.chars().count() > crate::abgleich::MAX_GERAETENAME {
+            return Err(KlientFehler::eingabe(
+                "Der Gerätename muss 1 bis 40 Zeichen haben.",
+            ));
+        }
+        crate::nachrichten::mit_lauf!(self, l, {
+            crate::kontogruppe::eintrag_setzen(
+                &mut l,
+                &format!("geraet:{geraet}"),
+                serde_json::json!({ "name": n }),
+            )
+        })
     }
 }
 

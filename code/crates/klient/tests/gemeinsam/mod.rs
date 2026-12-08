@@ -90,7 +90,7 @@ impl Testserver {
 }
 
 impl Geraet {
-    /// Waits until the background top-up put 100 key packages and the last resort online.
+    /// Waits until the background top-up put the key packages and the last resort online.
     pub async fn schluessel_abwarten(&self) {
         for _ in 0..100 {
             let v = {
@@ -105,7 +105,8 @@ impl Geraet {
                 .await
                 .unwrap()
             };
-            if v["schluesselpakete"] == 100 && v["reserve"] == true {
+            // Pairing adds the device to the chats at once, which consumes some of them.
+            if v["schluesselpakete"].as_u64().is_some_and(|n| n >= 90) && v["reserve"] == true {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
