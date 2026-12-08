@@ -108,6 +108,27 @@ Note: the MLS group id is visible in PrivateMessage headers; it is random and no
 
 Push, reports, files, groups and messaging (`konto.ts` push/melden/nachrichten parts) follow in BA-19/BA-21.
 
+**Port plan BA-19 (split-first, T-18).** The TS class chain `Empfang → Senden → Gruppenverwaltung → Geraeteabgleich → Kontogruppe → Nachrichten` becomes free functions over one `Lauf` (api, relay, unlocked state, changed chats). The `Klient` state mutex replaces the TS `reihe` queue; the TS override points (`teilnahme`, `postfachSetzen`, `nachCommit`, `inhaltAnwenden`, group `abholenJetzt`) become a `Teilnahme` enum (contact / group / Konto-Gruppe) matched in one place. A chat is loaded once per operation and passed as `&mut Chat` through nested fetches, so there is never a second copy. `kontogruppe.ts` (371) and `beziehung.ts` (396) split as follows:
+
+| Rust module (`crates/klient/src/`) | Takes over from | Job |
+|---|---|---|
+| `nachrichten/inhalt.rs` | `inhalt.ts` | Content format (v1, v2 = one-time flag and „geöffnet“ receipt; unknown newer versions → placeholder), chat/message model, rule last-writer-wins |
+| `nachrichten/epochen.rs` | `epochen.ts` | Update policy (7 days / 100 messages), pending commit |
+| `nachrichten/teilnahme.rs` | `empfangen.ts` `teilnahme`/`postfachSetzen`, `kontogruppe.ts` overrides | Chat partner of a group id and where its mailbox token lives |
+| `nachrichten/empfangen.rs` | `empfangen.ts`, `gruppen.ts` `abholenJetzt` | Fetch → decrypt → sender check → apply → ack; commit ack/merge, Welcome outbox, token self-heal, post-commit refresh, commit of stored leave proposals |
+| `nachrichten/senden.rs` | `senden.ts` | Offline queue, deposit with `epoche_veraltet` retry, Update policy, `commit_jetzt` |
+| `nachrichten/mod.rs` | `nachrichten.ts` | `Lauf`, chat store, chat list, self-destruct sweep, exported `Klient` methods, background loop (relay pushes, sweep timer) |
+| `gruppen/mod.rs`, `gruppen/liste.rs` | `gruppen.ts`, `gruppenliste.ts` | Group create/add/remove/rename/admins/leave; group store, member grouping, group Welcome acceptance (PA-04) |
+| `abgleich.rs` | `abgleich.ts` | Sync items (pure): parse, last writer wins, contact value |
+| `kontogruppe.rs` | `kontogruppe.ts` (sync part) | Konto-Gruppe creation, stamping local changes, sending items (queue in the `abgleich` record, not in the chat), applying received items, pairing snapshot |
+| `eigeneswelcome.rs` | `eigeneswelcome.ts`, `kontogruppe.ts` (Welcome part) | Own-device Welcomes: announced target, signer check, waiting list (4 days), join and record |
+| `geraeteabgleich.rs` | `geraeteabgleich.ts` | Own leaves of every chat vs. the server device list (Remove/Add commits) |
+| `beziehung.rs` (BA-18) | `beziehung.ts` | Unchanged except envelope routing: frame `eigen` → `eigeneswelcome`, `gruppe` → `gruppen::liste::welcome_annehmen`, art `Loeschbefehl` → `fernloeschen`; BA-18's `wartend` list is migrated once |
+| `dateien.rs` | `dateien.ts`, `api.ts` file calls | Blob v1 encryption, upload/download/receipt, file cache in the store |
+| `selbstloeschen.rs` | `selbstloeschen.ts` | Rule, expiry, German remaining-time texts |
+| `einmal.rs` | – (AE-04) | One-time view: open, close → delete content and cache, receipt, sync item |
+| `notfall.rs`, `fehlversuche.rs`, `fernloeschen.rs` | – (AE-09) | Emergency passphrase wipe, failed-attempt counter, remote wipe receiver |
+
 **Wire format** (version byte, MLS, envelopes, padding) stays v1; the native core is byte-compatible with the web client it replaces. Planned server/API changes:
 
 | Section | Change |
