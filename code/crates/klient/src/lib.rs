@@ -5,12 +5,15 @@
 uniffi::setup_scaffolding!();
 
 pub mod api;
+pub mod beziehung;
 pub mod entsperren;
 pub mod fehler;
+pub mod kontakte;
 pub mod konto;
 pub mod netz;
 pub mod passphrase;
 pub mod relais;
+pub mod schluesselwechsel;
 pub mod sitzung;
 pub mod sperre;
 pub mod tresor;

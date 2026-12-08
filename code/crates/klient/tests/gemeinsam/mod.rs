@@ -84,6 +84,32 @@ impl Testserver {
             .registrieren(name.into(), self.einladung(), PASSPHRASE.into())
             .await
             .unwrap();
+        g.schluessel_abwarten().await;
         g
+    }
+}
+
+impl Geraet {
+    /// Waits until the background top-up put 100 key packages and the last resort online.
+    pub async fn schluessel_abwarten(&self) {
+        for _ in 0..100 {
+            let v = {
+                let mut o = self.k.offen_fuer_tests().await;
+                let api = self.k.api_fuer_tests();
+                api.mit(
+                    &mut o,
+                    klient::netz::Methode::Get,
+                    "/api/schluesselpakete",
+                    None,
+                )
+                .await
+                .unwrap()
+            };
+            if v["schluesselpakete"] == 100 && v["reserve"] == true {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("key packages not uploaded");
     }
 }
