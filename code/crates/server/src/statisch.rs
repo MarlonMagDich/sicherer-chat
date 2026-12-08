@@ -7,7 +7,7 @@
 use axum::{
     Router,
     extract::Request,
-    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
+    http::{HeaderMap, HeaderName, HeaderValue, header},
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
     routing::get,
@@ -48,52 +48,12 @@ const KOPFZEILEN: [(HeaderName, &str); 6] = [
     ),
 ];
 
-/// Origins of the native app shells (BA-14 Android, BA-15 iOS). Only these may call the API
-/// cross-origin (CORS without credentials; sessions travel as bearer tokens) and open the relay
-/// WebSocket besides the site itself.
-pub const APP_HERKUENFTE: [&str; 2] = ["https://localhost", "capacitor://localhost"];
-
-/// The request's `Origin` if it is an app shell.
-fn app_herkunft(h: &HeaderMap) -> Option<HeaderValue> {
-    let o = h.get(header::ORIGIN)?;
-    APP_HERKUENFTE
-        .iter()
-        .any(|a| o.as_bytes() == a.as_bytes())
-        .then(|| o.clone())
-}
-
-/// WebSocket origin check (cross-site WebSocket hijacking): allowed without `Origin`
-/// (non-browser clients), from the site itself (`Origin` host equals `Host`) or an app shell.
+/// WebSocket origin check (cross-site WebSocket hijacking; BA-17 T04): the clients are native
+/// apps (BA-18–BA-25) that send no `Origin`. Any `Origin` header means a browser page – the own
+/// site has no client any more and Capacitor shells are gone – and is refused. The API itself
+/// sends no CORS headers, so browsers cannot read its answers cross-origin either.
 pub fn herkunft_erlaubt(h: &HeaderMap) -> bool {
-    let Some(o) = h.get(header::ORIGIN) else {
-        return true;
-    };
-    if app_herkunft(h).is_some() {
-        return true;
-    }
-    let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
-    match (o.to_str().ok().and_then(|o| o.split_once("://")), host) {
-        (Some((schema, rest)), Some(host)) => {
-            matches!(schema, "https" | "http") && rest.eq_ignore_ascii_case(host)
-        }
-        _ => false,
-    }
-}
-
-fn cors(h: &mut HeaderMap, herkunft: HeaderValue) {
-    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, herkunft);
-    h.insert(
-        header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("GET, POST, PUT, DELETE"),
-    );
-    h.insert(
-        header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("authorization, content-type"),
-    );
-    h.insert(
-        header::ACCESS_CONTROL_MAX_AGE,
-        HeaderValue::from_static("600"),
-    );
+    !h.contains_key(header::ORIGIN)
 }
 
 fn html(seite: &'static str) -> Response {
@@ -128,16 +88,7 @@ pub async fn kopfzeilen(anfrage: Request, weiter: Next) -> Response {
     let pfad = anfrage.uri().path();
     let unveraenderlich = pfad == STIL_PFAD;
     let api = pfad == "/api" || pfad.starts_with("/api/");
-    let app = if api {
-        app_herkunft(anfrage.headers())
-    } else {
-        None
-    };
-    let mut antwort = if app.is_some() && anfrage.method() == Method::OPTIONS {
-        StatusCode::NO_CONTENT.into_response() // CORS preflight of an app shell
-    } else {
-        weiter.run(anfrage).await
-    };
+    let mut antwort = weiter.run(anfrage).await;
     let unveraenderlich = unveraenderlich && antwort.status().is_success();
     let h = antwort.headers_mut();
     for (name, wert) in KOPFZEILEN {
@@ -151,12 +102,6 @@ pub async fn kopfzeilen(anfrage: Request, weiter: Next) -> Response {
         CACHE_SONST
     };
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
-    if api {
-        h.insert(header::VARY, HeaderValue::from_static("origin"));
-    }
-    if let Some(o) = app {
-        cors(h, o);
-    }
     antwort
 }
 
