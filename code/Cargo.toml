@@ -12,9 +12,15 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 
+# Disk budget (admin, 08.12.2026): Arti debug info filled the disk (target/debug 32 GB).
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
 # Optimised dependencies in dev/test builds (ML-DSA and the 50-member tests are slow otherwise).
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 # tls_codec debug_asserts on truncated input instead of returning an error; untrusted input
 # must not panic in tests either (release builds return `DecodingError`).
