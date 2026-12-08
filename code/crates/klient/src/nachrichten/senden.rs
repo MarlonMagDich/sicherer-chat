@@ -196,17 +196,19 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
                 einmal: n.einmal.is_some(),
             },
         };
-        let id = n.id.clone();
+        let (id, einmal) = (n.id.clone(), n.einmal.is_some());
         let seq = einwerfen_inhalt(l, c, &i.json()).await?;
         if let Some(n) = c.nachrichten.iter_mut().find(|n| n.id == id) {
             n.zustand = Some(Zustellung::Gesendet);
             n.seq = Some(seq);
-            if n.einmal.is_some() {
+            if einmal {
                 // AE-04: the sender keeps no readable copy once it is out.
                 crate::einmal::inhalt_entfernen(n);
             }
         }
-        crate::einmal::datei_cache_entfernen(l, &c.gruppe, &id)?;
+        if einmal {
+            crate::einmal::datei_cache_entfernen(l, &c.gruppe, &id)?;
+        }
         chat_sichern(l, c)?;
     }
     // Update policy (7 days / 100 own messages); failures are retried on the next occasion.
