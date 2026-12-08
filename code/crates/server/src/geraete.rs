@@ -103,8 +103,13 @@ async fn hinzufuegen(
     Eingabe(a): Eingabe<Hinzufuegen>,
 ) -> Result<(StatusCode, Json<Value>), Fehler> {
     let jetzt = z.jetzt();
-    z.begrenzer
-        .zaehlen(ip.schluessel("registrierung"), grenze::REGISTRIERUNG, jetzt)?;
+    ip.zaehlen(
+        &z.begrenzer,
+        "registrierung",
+        Some(a.ticket.as_bytes()),
+        grenze::REGISTRIERUNG,
+        jetzt,
+    )?;
     let abgelehnt = || Fehler::Abgelehnt("geraet_abgelehnt");
     let ticket: [u8; 32] = aus_b64_fest(&a.ticket)?;
     let herausforderung: [u8; 32] = aus_b64_fest(&a.herausforderung)?;

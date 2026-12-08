@@ -147,26 +147,71 @@ impl Begrenzer {
 #[derive(Clone, Copy, Debug)]
 pub struct Onion;
 
-/// Client IP for rate limiting only (`None` if unknown, e.g. in-process tests).
-pub struct ClientIp(pub Option<IpAddr>);
+/// All Tor users share one onion bucket per purpose; it allows this many times the per-IP
+/// limit (BA-20). The per-identity limit below keeps one device/invite/ticket at the IP limit.
+pub const ONION_FAKTOR: u32 = 50;
+
+/// Where a request came from, for rate limiting only.
+pub enum ClientIp {
+    /// Clearnet: client IP (`None` if unknown, e.g. in-process tests).
+    Ip(Option<IpAddr>),
+    /// Onion listener: no client IP exists; limits key on what the request names.
+    Onion,
+}
 
 impl ClientIp {
     /// The address block one client controls (PB-03): IPv4 address, IPv6 /64 (an end user
-    /// usually gets at least a /64, so single IPv6 addresses are free to rotate).
+    /// usually gets at least a /64, so single IPv6 addresses are free to rotate). All onion
+    /// clients form one block `onion`.
     pub fn praefix(&self) -> String {
-        match self.0.map(|ip| ip.to_canonical()) {
-            Some(IpAddr::V4(v4)) => v4.to_string(),
-            Some(IpAddr::V6(v6)) => {
-                let s = v6.segments();
-                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
-            }
-            None => "-".into(),
+        match self {
+            Self::Onion => "onion".into(),
+            Self::Ip(ip) => match ip.map(|ip| ip.to_canonical()) {
+                Some(IpAddr::V4(v4)) => v4.to_string(),
+                Some(IpAddr::V6(v6)) => {
+                    let s = v6.segments();
+                    format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+                }
+                None => "-".into(),
+            },
         }
     }
 
-    /// Rate-limit key for this client and purpose.
+    pub fn ist_onion(&self) -> bool {
+        matches!(self, Self::Onion)
+    }
+
+    /// Rate-limit key for this client and purpose (clearnet).
     pub fn schluessel(&self, zweck: &str) -> String {
         format!("ip:{}:{zweck}", self.praefix())
+    }
+
+    /// Counts one request of `zweck`. Clearnet: per IP block, as before. Onion (BA-20): one
+    /// shared bucket with `ONION_FAKTOR` × `grenze`, plus `grenze` per `kennung` (device key,
+    /// invite, ticket, pairing channel – hashed, never kept in clear) when the request names one.
+    pub fn zaehlen(
+        &self,
+        b: &Begrenzer,
+        zweck: &str,
+        kennung: Option<&[u8]>,
+        grenze: (u32, u64),
+        jetzt: u64,
+    ) -> Result<(), Fehler> {
+        if !self.ist_onion() {
+            return b.zaehlen(self.schluessel(zweck), grenze, jetzt);
+        }
+        if let Some(k) = kennung {
+            use sha2::Digest;
+            let h = sha2::Sha256::digest(k);
+            let kurz: String = h[..12].iter().map(|x| format!("{x:02x}")).collect();
+            b.zaehlen(format!("onion:{zweck}:{kurz}"), grenze, jetzt)?;
+        }
+        let (max, dauer) = grenze;
+        b.zaehlen(
+            format!("onion:{zweck}"),
+            (max.saturating_mul(ONION_FAKTOR), dauer),
+            jetzt,
+        )
     }
 }
 
@@ -187,6 +232,10 @@ impl FromRequestParts<Zustand> for ClientIp {
     type Rejection = Fehler;
 
     async fn from_request_parts(parts: &mut Parts, z: &Zustand) -> Result<Self, Fehler> {
+        // Onion listener: ignore any CF-Connecting-IP header (tor never sets one).
+        if parts.extensions.get::<Onion>().is_some() {
+            return Ok(Self::Onion);
+        }
         let peer = parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
@@ -195,7 +244,7 @@ impl FromRequestParts<Zustand> for ClientIp {
             .headers
             .get("cf-connecting-ip")
             .and_then(|v| v.to_str().ok());
-        Ok(Self(client_ip(peer, kopf, z.konfig.vertrauter_proxy)))
+        Ok(Self::Ip(client_ip(peer, kopf, z.konfig.vertrauter_proxy)))
     }
 }
 
@@ -213,6 +262,28 @@ mod tests {
         b.zaehlen("k".into(), (3, 60), 180).unwrap();
         b.aufraeumen(180 + 3600);
         assert_eq!(b.anzahl(), 0);
+    }
+
+    #[test]
+    fn onion_schluessel_gehasht_und_getrennt() {
+        let b = Begrenzer::default();
+        ClientIp::Onion
+            .zaehlen(&b, "anmeldung", Some(b"GERAETESCHLUESSEL"), (1, 60), 0)
+            .unwrap();
+        assert_eq!(
+            ClientIp::Onion.zaehlen(&b, "anmeldung", Some(b"GERAETESCHLUESSEL"), (1, 60), 1),
+            Err(Fehler::ZuViele)
+        );
+        ClientIp::Onion
+            .zaehlen(&b, "anmeldung", Some(b"anderes"), (1, 60), 1)
+            .unwrap();
+        ClientIp::Ip(None)
+            .zaehlen(&b, "anmeldung", Some(b"GERAETESCHLUESSEL"), (1, 60), 1)
+            .unwrap();
+        let f = b.fenster.lock().unwrap();
+        assert!(f.keys().all(|k| !k.contains("GERAETESCHLUESSEL")));
+        assert!(f.contains_key("onion:anmeldung"));
+        assert_eq!(ClientIp::Onion.praefix(), "onion");
     }
 
     #[test]

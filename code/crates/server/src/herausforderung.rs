@@ -111,8 +111,11 @@ pub(crate) async fn herausforderung(
     ip: ClientIp,
 ) -> Result<Json<Value>, Fehler> {
     let jetzt = z.jetzt();
-    z.begrenzer.zaehlen(
-        ip.schluessel("herausforderung"),
+    // Names nothing: on the onion path only the shared bucket applies (BA-20).
+    ip.zaehlen(
+        &z.begrenzer,
+        "herausforderung",
+        None,
         grenze::HERAUSFORDERUNG,
         jetzt,
     )?;

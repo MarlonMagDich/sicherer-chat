@@ -17,7 +17,7 @@ use tower::ServiceExt;
 const START: u64 = 1_798_804_800;
 
 fn ip(text: &str) -> ClientIp {
-    ClientIp(Some(text.parse::<IpAddr>().unwrap()))
+    ClientIp::Ip(Some(text.parse::<IpAddr>().unwrap()))
 }
 
 /// Server with accounts `alice` (1), `bob` (2), `carol` (3), one device each (same id).
@@ -799,4 +799,68 @@ async fn einheitliche_fehler_der_extraktoren() {
         assert_eq!(s, StatusCode::BAD_REQUEST, "{methode} {pfad}");
         assert_eq!(v["fehler"], "ungueltig", "{methode} {pfad}: {v}");
     }
+}
+
+/// POST `pfad` with JSON `body` through `app`; only the status matters.
+async fn posten(app: &axum::Router, pfad: &str, body: &Value, cf_ip: Option<&str>) -> StatusCode {
+    let mut a = Request::builder()
+        .method("POST")
+        .uri(pfad)
+        .header("content-type", "application/json");
+    if let Some(i) = cf_ip {
+        a = a.header("cf-connecting-ip", i);
+    }
+    let a = a.body(Body::from(body.to_string())).unwrap();
+    app.clone().oneshot(a).await.unwrap().status()
+}
+
+/// BA-20 T03: on the onion path all users share no IP; limits key on the named device (login)
+/// with a shared onion bucket of `ONION_FAKTOR` × the IP limit; a spoofed CF header is ignored.
+#[tokio::test]
+async fn onion_grenzen_pro_geraet() {
+    use server::begrenzung::{ONION_FAKTOR, Onion, grenze};
+    let u = umgebung();
+    let onion = server::app(u.z.clone()).layer(axum::Extension(Onion));
+    let anmeldung = |geraet: u8| {
+        json!({
+            "ed25519": b64(&[geraet; 32]),
+            "herausforderung": b64(&[0u8; 32]),
+            "signatur_ed25519": b64(&[0u8; 64]),
+            "signatur_mldsa": b64(&[0u8; 8]),
+        })
+    };
+    let (max, _) = grenze::ANMELDUNG;
+    // Device 1: refused (bad signature) up to its own limit, then 429.
+    for _ in 0..max {
+        let s = posten(&onion, "/api/anmeldung", &anmeldung(1), None).await;
+        assert_ne!(s, StatusCode::TOO_MANY_REQUESTS);
+    }
+    let s = posten(&onion, "/api/anmeldung", &anmeldung(1), Some("203.0.113.7")).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    // Another device over the same onion path is not locked out by device 1.
+    let s = posten(&onion, "/api/anmeldung", &anmeldung(2), None).await;
+    assert_ne!(s, StatusCode::TOO_MANY_REQUESTS);
+    // Clearnet counters are separate: device 1 from an IP is still allowed.
+    let s = posten(&u.app, "/api/anmeldung", &anmeldung(1), None).await;
+    assert_ne!(s, StatusCode::TOO_MANY_REQUESTS);
+    // Challenges name nothing: shared onion bucket, far above the per-IP limit.
+    let (max, _) = grenze::HERAUSFORDERUNG;
+    for _ in 0..max * 2 {
+        let s = posten(&onion, "/api/herausforderung", &json!({}), None).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    // ... but it is bounded: devices together stay under ONION_FAKTOR × limit.
+    let (max, _) = grenze::ANMELDUNG;
+    let mut zugelassen = max as u64 + 1; // device 1 (incl. the refused one) and device 2
+    for g in 3..=255u8 {
+        for _ in 0..max {
+            if posten(&onion, "/api/anmeldung", &anmeldung(g), None).await
+                == StatusCode::TOO_MANY_REQUESTS
+            {
+                break;
+            }
+            zugelassen += 1;
+        }
+    }
+    assert_eq!(zugelassen, (max * ONION_FAKTOR) as u64);
 }

@@ -66,6 +66,9 @@ pub const MAX_WS: usize = MAX_STEUERUNG * 4 / 3 + 64 * 1024;
 pub const MAX_VOR_ANMELDUNG: usize = 4 * 1024;
 /// Open WebSockets per IPv4 address / IPv6 /64 (PB-07; generous for shared NAT).
 pub const MAX_WS_PRAEFIX: u32 = 64;
+/// Open WebSockets over the onion path (BA-20): all Tor users share the block `onion`; each
+/// device stays at `MAX_WS_GERAET` after login, `MAX_WS_GESAMT` still bounds everything.
+pub const MAX_WS_ONION: u32 = MAX_WS_GESAMT / 2;
 /// Open WebSockets in total (PB-07).
 pub const MAX_WS_GESAMT: u32 = 10_000;
 /// Logged-in WebSockets per device (PB-07; tabs and reconnects overlapping briefly).
@@ -84,7 +87,12 @@ async fn ws(
     if !crate::statisch::herkunft_erlaubt(&kopf) {
         return axum::http::StatusCode::FORBIDDEN.into_response();
     }
-    let Some(platz) = Platz::belegen(&z, ip.praefix()) else {
+    let max = if ip.ist_onion() {
+        MAX_WS_ONION
+    } else {
+        MAX_WS_PRAEFIX
+    };
+    let Some(platz) = Platz::belegen(&z, ip.praefix(), max) else {
         return Fehler::ZuViele.into_response();
     };
     upgrade
@@ -100,11 +108,11 @@ struct Platz {
 }
 
 impl Platz {
-    fn belegen(z: &Zustand, praefix: String) -> Option<Self> {
+    fn belegen(z: &Zustand, praefix: String, max: u32) -> Option<Self> {
         let mut m = z.ws_verbindungen.lock().unwrap_or_else(|e| e.into_inner());
         let gesamt: u32 = m.values().sum();
         let n = m.entry(praefix.clone()).or_default();
-        if *n >= MAX_WS_PRAEFIX || gesamt >= MAX_WS_GESAMT {
+        if *n >= max || gesamt >= MAX_WS_GESAMT {
             if *n == 0 {
                 m.remove(&praefix);
             }

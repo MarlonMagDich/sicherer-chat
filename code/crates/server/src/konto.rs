@@ -110,8 +110,13 @@ async fn registrieren(
     Eingabe(a): Eingabe<Registrierungsanfrage>,
 ) -> Result<(StatusCode, Json<Value>), Fehler> {
     let jetzt = z.jetzt();
-    z.begrenzer
-        .zaehlen(ip.schluessel("registrierung"), grenze::REGISTRIERUNG, jetzt)?;
+    ip.zaehlen(
+        &z.begrenzer,
+        "registrierung",
+        a.einladung.as_deref().map(str::as_bytes),
+        grenze::REGISTRIERUNG,
+        jetzt,
+    )?;
     if !name_gueltig(&a.name) {
         return Err(Fehler::Ungueltig("name"));
     }
@@ -197,8 +202,13 @@ async fn name_frei(
     Eingabe(a): Eingabe<Namensanfrage>,
 ) -> Result<Json<Value>, Fehler> {
     let jetzt = z.jetzt();
-    z.begrenzer
-        .zaehlen(ip.schluessel("name"), grenze::NAMENSPRUEFUNG, jetzt)?;
+    ip.zaehlen(
+        &z.begrenzer,
+        "name",
+        a.einladung.as_deref().map(str::as_bytes),
+        grenze::NAMENSPRUEFUNG,
+        jetzt,
+    )?;
     let modus = registrierung(&z)?;
     let conn = z.db();
     if modus == Registrierung::Einladung
@@ -241,8 +251,14 @@ async fn anmelden(
     Eingabe(a): Eingabe<Anmeldeanfrage>,
 ) -> Result<Json<Value>, Fehler> {
     let jetzt = z.jetzt();
-    z.begrenzer
-        .zaehlen(ip.schluessel("anmeldung"), grenze::ANMELDUNG, jetzt)?;
+    // Onion: per device key (BA-20), the login names the device.
+    ip.zaehlen(
+        &z.begrenzer,
+        "anmeldung",
+        Some(a.ed25519.as_bytes()),
+        grenze::ANMELDUNG,
+        jetzt,
+    )?;
     let abgelehnt = || Fehler::Abgelehnt("anmeldung_fehlgeschlagen");
     let herausforderung: [u8; 32] = aus_b64_fest(&a.herausforderung)?;
     let ed25519: [u8; 32] = aus_b64_fest(&a.ed25519)?;
