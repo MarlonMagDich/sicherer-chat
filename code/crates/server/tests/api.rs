@@ -2084,6 +2084,12 @@ async fn registrierung_nur_mit_attestierung() {
     let geheim = zufall::<64>();
     let u = Umgebung::mit(mit_attestierung(geheim));
     let e = u.einladung();
+    // Without a valid invite the attestation is never looked at (no Play Integrity quota).
+    let (s, v, _) = u.registrieren("anna", Some("falsch")).await;
+    assert_eq!(
+        (s, v["fehler"].as_str()),
+        (StatusCode::FORBIDDEN, Some("einladung_ungueltig"))
+    );
     // A manipulated client without attestation: refused, the invite is not used up.
     let (s, v, _) = u.registrieren("anna", Some(&e)).await;
     assert_eq!(
@@ -2290,4 +2296,28 @@ async fn entfernen_mit_loeschauftrag() {
         .0,
         StatusCode::NO_CONTENT
     );
+}
+
+#[tokio::test]
+async fn konto_loeschen_entfernt_loeschauftraege() {
+    let u = Umgebung::neu();
+    let (s1, g1) = u.konto("anna").await;
+    let g2 = g1.weiteres();
+    let t = u.ticket(&s1).await;
+    u.geraet_hinzufuegen(&g2, &t).await;
+    let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
+    let id2 = v["geraete"][1]["id"].as_i64().unwrap();
+    let (s, _) = u.entfernen_signiert(&s1, &g1, id2, Some(&[5u8; 64])).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let anzahl = |u: &Umgebung| -> i64 {
+        u.z.db()
+            .query_row("SELECT COUNT(*) FROM loeschauftraege", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(anzahl(&u), 1);
+    // Deleting the account also drops its queued wipe commands (deletion promise).
+    let (s, _) = u.json(Method::DELETE, "/api/konto", Some(&s1), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(anzahl(&u), 0);
+    assert_eq!(anmelden(&u, &g2).await.0, StatusCode::FORBIDDEN);
 }

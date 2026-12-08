@@ -317,8 +317,8 @@ async fn entfernen(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if let Some(l) = auftrag {
         tx.execute(
-            "INSERT OR REPLACE INTO loeschauftraege (ed25519, mldsa, befehl, ablauf_tag)
-             SELECT ed25519, mldsa, ?1, ?2 FROM geraete WHERE id = ?3 AND konto = ?4",
+            "INSERT OR REPLACE INTO loeschauftraege (ed25519, konto, mldsa, befehl, ablauf_tag)
+             SELECT ed25519, konto, mldsa, ?1, ?2 FROM geraete WHERE id = ?3 AND konto = ?4",
             params![l, z.heute() + LOESCHAUFTRAG_TAGE, id, s.konto],
         )?;
     }

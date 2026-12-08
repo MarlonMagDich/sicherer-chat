@@ -146,11 +146,22 @@ async fn registrieren(
     {
         return Err(Fehler::Abgelehnt("signatur_ungueltig"));
     }
+    let modus = registrierung(&z)?;
+    // Invite checked (not consumed) before attestation: without one, no Play Integrity call
+    // (quota) is made on behalf of an anonymous client.
+    if modus == Registrierung::Einladung
+        && !einladungen::einladung_gueltig(
+            &z.db(),
+            a.einladung.as_deref().unwrap_or_default(),
+            jetzt,
+        )?
+    {
+        return Err(Fehler::Abgelehnt("einladung_ungueltig"));
+    }
     // Before the invite is consumed: an unattested client learns nothing and uses up nothing.
     let stufe = attest::geraet_pruefen(&z, a.attestierung.as_ref(), &nachricht).await?;
     let bestaetigung =
         crate::bestaetigung::fuer(z.konfig.geraeteschluessel.as_deref(), &credential, stufe);
-    let modus = registrierung(&z)?;
     let heute = z.heute();
     let token = zufall::<32>();
     {

@@ -167,6 +167,9 @@ pub fn servertext(code: &str) -> &'static str {
             "Dieser Kopplungscode wurde schon benutzt. Bitte zeige auf dem neuen Gerät einen neuen Code an."
         }
         "eigenes_geraet" => "Dieses Gerät kannst du hier nicht entfernen.",
+        "geraet_entfernt" => {
+            "Dieses Gerät wurde von einem anderen Gerät deines Kontos entfernt. Bitte lösche die App oder richte sie neu ein."
+        }
         _ => "Unbekannter Fehler. Bitte später erneut versuchen.",
     }
 }

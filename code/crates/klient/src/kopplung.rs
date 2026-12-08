@@ -351,24 +351,24 @@ impl Klient {
         {
             return Err(KlientFehler::server("eigenes_geraet"));
         }
+        // Without the target's device id no wipe command can be built: refuse instead of
+        // removing the device without wiping it.
         let geraet = eigene_geraete(self)
             .await?
             .into_iter()
             .find(|g| g.id == id)
-            .map(|g| g.geraet);
+            .ok_or_else(|| KlientFehler::server("nicht_gefunden"))?
+            .geraet;
+        let ziel: [u8; 16] = aus_b64(&geraet)
+            .ok()
+            .and_then(|g| <[u8; 16]>::try_from(g).ok())
+            .ok_or_else(|| KlientFehler::server("ungueltig"))?;
         crate::nachrichten::mit_lauf!(self, l, {
             // Account-signed command; the lost device gets the wipe command at its next
             // login attempt (BA-21 T06).
             let h = l.api.herausforderung().await?;
             let (ed, ml) = l.e.kern.geraet_entfernen_signieren(&h, id)?;
-            let loeschbefehl = match geraet
-                .as_deref()
-                .and_then(|g| aus_b64(g).ok())
-                .and_then(|g| <[u8; 16]>::try_from(g).ok())
-            {
-                Some(ziel) => Some(b64(&l.e.kern.loeschbefehl_erstellen(&ziel, l.jetzt())?)),
-                None => None,
-            };
+            let loeschbefehl = b64(&l.e.kern.loeschbefehl_erstellen(&ziel, l.jetzt())?);
             let body = json!({
                 "herausforderung": b64(&h),
                 "signatur_ed25519": b64(&ed),
@@ -385,9 +385,7 @@ impl Klient {
                 .await?;
             // Its leaves leave every chat by commit, so it cannot read the next epoch.
             let _ = crate::geraeteabgleich::geraete_abgleichen(&mut l, None).await;
-            if let Some(g) = geraet {
-                crate::kontogruppe::eintrag_setzen(&mut l, &format!("geraet:{g}"), Value::Null)?;
-            }
+            crate::kontogruppe::eintrag_setzen(&mut l, &format!("geraet:{geraet}"), Value::Null)?;
             Ok(())
         })
     }

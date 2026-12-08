@@ -3,7 +3,7 @@
 //!
 //! The server decrypts and verifies the token through Google
 //! (`POST https://playintegrity.googleapis.com/v1/{package}:decodeIntegrityToken`) with a
-//! service account (access entry `play-integrity-dienstkonto` via
+//! service account (access entry `play-integrity`, field `json`, via
 //! `CHAT_PLAY_INTEGRITY_DIENSTKONTO`, the JSON key file; OAuth scope `playintegrity`) and checks
 //! the verdict ([`urteil_pruefen`]):
 //! - `requestDetails`: package = ours, `requestHash` (or classic `nonce`) = base64url(no pad) of

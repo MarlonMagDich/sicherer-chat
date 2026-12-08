@@ -26,6 +26,7 @@ export const FEHLERTEXTE: Record<string, string> = {
   attestierung_ungueltig: "Dieses Gerät konnte nicht als echte App bestätigt werden. Bitte nutze die App aus dem App Store oder Google Play.",
   kanal_belegt: "Dieser Kopplungscode wurde schon benutzt. Bitte zeige auf dem neuen Gerät einen neuen Code an.",
   eigenes_geraet: "Dieses Gerät kannst du hier nicht entfernen.",
+  geraet_entfernt: "Dieses Gerät wurde von einem anderen Gerät deines Kontos entfernt.",
 };
 
 export function fehlertext(code: string): string {
