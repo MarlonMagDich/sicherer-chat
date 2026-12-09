@@ -63,10 +63,12 @@ SystemBootTime `35F9.1` (Rust runtime/Tor elapsed time), FileTimestamp `C617.1` 
 No third-party SDKs with own manifests (Rust code is linked statically as `klientFFI.xcframework`).
 
 ## Push (APNs)
-- Entitlement `aps-environment: production`; the app registers its token with `PUT /api/push {art: "apns"}`
+- Entitlement `aps-environment: production` for every configuration: only TestFlight/App Store builds reach
+  devices (CI builds Debug for the simulator only), so a development entitlement is not needed. The app registers its token with `PUT /api/push {art: "apns"}`
   after unlock (and again when iOS hands over a new token).
-- The server needs the APNs auth key: access entry `apns-schluessel` (fields `p8`, `schluessel_id`, `team`,
-  `thema` = `de.marlonmagdich.chat`) → `scripts/setup-env.sh` renders `CHAT_APNS_*`. Without it, iOS devices get no pushes.
+- The server needs the APNs auth key: shared access entry `gemeinsam/apns-schluessel` (fields `p8` on one line,
+  `schluessel_id`, `team`; team-scoped key) → `scripts/setup-env.sh` renders `CHAT_APNS_*`, topic = bundle id
+  `de.marlonmagdich.chat`; the server strips the PEM markers itself. Without it, iOS devices get no pushes.
 - Payload is always `{"aps":{"alert":"Neue Nachricht","sound":"default"}}` (D-22) – no sender, chat or content,
   so the lock screen never shows a chat name.
 
@@ -122,9 +124,9 @@ entry `pruefkontakt`); check with `… status`; after the review decision `… s
 „Gerät mit Warnung“. It accepts every request and answers every message; it never logs content.
 
 ## Release pipeline (T08, D-21)
-- Vault entries (admin creates them in the web UI): `apple-team` (field `team_id`), `app-store-connect`
-  (App Store Connect → Users and Access → Integrations → Team key, role App Manager; fields `key_id`,
-  `issuer_id`, `p8` = the .p8 content). Then `bash code/werkzeuge/github-secrets.sh` copies them into
+- Shared vault entries (admin, 09.12.2026): `gemeinsam/apple-team` (field `team_id`), `gemeinsam/app-store-connect`
+  (App Store Connect team key; fields `key_id`, `issuer_id`, `p8` stored on one line). Key role is Admin (AU-03);
+  App Manager would suffice. `bash code/werkzeuge/github-secrets.sh` rebuilds the PEM and copies them into
   GitHub secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`.
 - `.github/workflows/ios.yml` (macos-15): every main push touching the app builds a signed archive with
   cloud-managed signing (`-allowProvisioningUpdates` with the API key; no certificates stored) and uploads it to

@@ -52,7 +52,7 @@ jobs:
           if [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
             echo "da=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::App Store Connect secrets missing – run code/werkzeuge/github-secrets.sh after the vault entries apple-team and app-store-connect exist"
+            echo "::notice::App Store Connect secrets missing – run code/werkzeuge/github-secrets.sh once the shared vault entries gemeinsam/apple-team and gemeinsam/app-store-connect are approved"
             echo "da=false" >> "$GITHUB_OUTPUT"
           fi
 
