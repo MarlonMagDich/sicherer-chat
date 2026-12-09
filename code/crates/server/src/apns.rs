@@ -66,10 +66,12 @@ impl Zugang {
             )
             .map_err(|_| "CHAT_APNS_SCHLUESSEL: not UTF-8")?
         };
+        // Strip the BEGIN/END markers wherever they are: the vault stores the key on one line
+        // (`-----BEGIN PRIVATE KEY-----<base64>-----END PRIVATE KEY-----`), files have line breaks.
         let b64: String = pem
-            .lines()
-            .filter(|l| !l.starts_with("-----"))
-            .map(str::trim)
+            .split("-----")
+            .filter(|t| !t.starts_with("BEGIN ") && !t.starts_with("END "))
+            .flat_map(|t| t.chars().filter(|c| !c.is_whitespace()))
             .collect();
         let der = STANDARD
             .decode(b64)
@@ -272,6 +274,10 @@ mod tests {
     fn zugang_pruefen() {
         let (pem, _) = p8();
         assert!(Zugang::lesen(&pem, "ABC123DEFG", "TEAM123456", "de.x.chat", false).is_ok());
+        let eine_zeile: String = pem.lines().collect();
+        assert!(Zugang::lesen(&eine_zeile, "ABC123DEFG", "TEAM123456", "de.x.chat", false).is_ok());
+        let b64 = STANDARD.encode(&eine_zeile);
+        assert!(Zugang::lesen(&b64, "ABC123DEFG", "TEAM123456", "de.x.chat", false).is_ok());
         let b64 = STANDARD.encode(&pem);
         assert!(Zugang::lesen(&b64, "ABC123DEFG", "TEAM123456", "de.x.chat", false).is_ok());
         assert!(Zugang::lesen(&pem, "kurz", "TEAM123456", "de.x.chat", false).is_err());

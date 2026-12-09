@@ -19,11 +19,12 @@ ZUORDNUNG=(
 	"ANDROID_KEYSTORE_PASSWORT android-upload-schluessel passwort"
 	"GOOGLE_SERVICES_JSON fcm-google-services json"
 	"PLAY_DIENSTKONTO_JSON play-dienstkonto json"
-	# iOS (BA-23/T08): App Store Connect API key (role App Manager) + team id; cloud-managed signing.
-	"APPLE_TEAM_ID apple-team team_id"
-	"ASC_KEY_ID app-store-connect key_id"
-	"ASC_ISSUER_ID app-store-connect issuer_id"
-	"ASC_KEY_P8 app-store-connect p8"
+	# iOS (BA-23/T08): shared entries (admin, 09.12.2026); App Store Connect team key + team id;
+	# cloud-managed signing. p8 is stored on one line and rebuilt to PEM (pem_neu) on the way.
+	"APPLE_TEAM_ID gemeinsam/apple-team team_id"
+	"ASC_KEY_ID gemeinsam/app-store-connect key_id"
+	"ASC_ISSUER_ID gemeinsam/app-store-connect issuer_id"
+	"ASC_KEY_P8 gemeinsam/app-store-connect p8"
 )
 
 if [[ "${1:-}" == "--rauchtest" ]]; then
@@ -43,13 +44,24 @@ if [[ "${1:-}" == "--pruefen" ]]; then
 	exit 0
 fi
 
+# One-line PEM (web field strips newlines) -> proper PEM: strip markers and whitespace, 64-char lines.
+pem_neu() {
+	local b64
+	b64="$(sed -E 's/-----(BEGIN|END) [A-Z ]+-----//g' | tr -d ' \t\r\n')"
+	printf -- '-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n' "$(fold -w64 <<<"$b64")"
+}
+
 vorhanden="$(werkstatt-zugang liste 2>/dev/null)"
 for z in "${ZUORDNUNG[@]}"; do
 	read -r name eintrag feld <<<"$z"
-	if ! grep -q "/${eintrag} " <<<"$vorhanden"; then
+	if ! grep -qE "(^|/)${eintrag} " <<<"$vorhanden"; then
 		echo "skipped $name: vault entry $eintrag missing"
 		continue
 	fi
-	werkstatt-zugang wert "$eintrag" "$feld" | gh secret set "$name" -R "$REPO"
+	if [[ "$feld" == p8 ]]; then
+		werkstatt-zugang wert "$eintrag" "$feld" | pem_neu | gh secret set "$name" -R "$REPO"
+	else
+		werkstatt-zugang wert "$eintrag" "$feld" | gh secret set "$name" -R "$REPO"
+	fi
 	echo "set $name (from $eintrag/$feld)"
 done

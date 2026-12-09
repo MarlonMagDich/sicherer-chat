@@ -10,8 +10,8 @@
 #   .env           root, 600 – CHAT_VAPID_PRIVAT from vault entry vapid/privat (Web Push),
 #                  CHAT_FCM_DIENSTKONTO (base64 of the JSON) from fcm-dienstkonto/json if present,
 #                  CHAT_GERAETE_SCHLUESSEL from geraete-signatur/passwort; if present (BA-21):
-#                  play-integrity (json, paket), app-attest (apps), apns-schluessel (p8,
-#                  schluessel_id, team, thema)
+#                  play-integrity (json, paket), app-attest (apps), gemeinsam/apns-schluessel (p8,
+#                  schluessel_id, team; topic fixed to the bundle id)
 #   tunnel.token   owner 65532 (cloudflared user), mode 400 – vault entry cloudflare-tunnel/passwort
 #   tor-daten/     owner 10002 (tor container user), mode 700; onion/hs_ed25519_secret_key (400)
 #                  derived from vault entry tor-onion/passwort by scripts/tor-onion.sh (BA-20)
@@ -64,11 +64,13 @@ echo "daten/ ready on ${HOST}:${ZIEL} (owner 10001:10001, mode 700)."
 	if werkstatt-zugang liste 2>/dev/null | grep -q '/app-attest '; then
 		printf 'CHAT_APPLE_APPS=%s\n' "$(werkstatt-zugang wert app-attest apps)"
 	fi
-	if werkstatt-zugang liste 2>/dev/null | grep -q '/apns-schluessel '; then
-		printf 'CHAT_APNS_SCHLUESSEL=%s\n' "$(werkstatt-zugang wert apns-schluessel p8 | base64 -w0)"
-		printf 'CHAT_APNS_SCHLUESSEL_ID=%s\n' "$(werkstatt-zugang wert apns-schluessel schluessel_id)"
-		printf 'CHAT_APNS_TEAM=%s\n' "$(werkstatt-zugang wert apns-schluessel team)"
-		printf 'CHAT_APNS_THEMA=%s\n' "$(werkstatt-zugang wert apns-schluessel thema)"
+	# APNs: shared team key gemeinsam/apns-schluessel (admin, 09.12.2026); p8 is stored on one line,
+	# the server strips the PEM markers itself. Topic = bundle id (ios/project.yml), not in the entry.
+	if werkstatt-zugang liste 2>/dev/null | grep -q '^gemeinsam/apns-schluessel '; then
+		printf 'CHAT_APNS_SCHLUESSEL=%s\n' "$(werkstatt-zugang wert gemeinsam/apns-schluessel p8 | base64 -w0)"
+		printf 'CHAT_APNS_SCHLUESSEL_ID=%s\n' "$(werkstatt-zugang wert gemeinsam/apns-schluessel schluessel_id)"
+		printf 'CHAT_APNS_TEAM=%s\n' "$(werkstatt-zugang wert gemeinsam/apns-schluessel team)"
+		printf 'CHAT_APNS_THEMA=%s\n' "de.marlonmagdich.chat"
 	fi
 } | "${SSH[@]}" "set -e; umask 077; cat > '$ZIEL/.env.neu'; grep -q '^CHAT_VAPID_PRIVAT=.' '$ZIEL/.env.neu'; chown root:root '$ZIEL/.env.neu'; chmod 600 '$ZIEL/.env.neu'; mv -f '$ZIEL/.env.neu' '$ZIEL/.env'"
 echo ".env written (mode 600, CHAT_VAPID_PRIVAT$(werkstatt-zugang liste 2>/dev/null | grep -q "/fcm-dienstkonto " && echo ", CHAT_FCM_DIENSTKONTO"))."

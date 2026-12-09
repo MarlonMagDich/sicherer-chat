@@ -33,6 +33,11 @@ final class SpeicherortTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: d.path, isDirectory: &istOrdner))
         XCTAssertTrue(istOrdner.boolValue)
         try Speicherort.vorbereiten(d) // idempotent
+        #if canImport(Darwin)
+        // The flag itself (review BA-23): read back from a fresh URL, no cached resource values.
+        let werte = try URL(fileURLWithPath: d.path).resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(werte.isExcludedFromBackup, true)
+        #endif
         XCTAssertTrue(Speicherort.backupText.contains("koppelst"))
         try? FileManager.default.removeItem(at: d.deletingLastPathComponent())
     }
