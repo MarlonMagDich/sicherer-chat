@@ -130,4 +130,8 @@ entry `pruefkontakt`); check with `… status`; after the review decision `… s
   cloud-managed signing (`-allowProvisioningUpdates` with the API key; no certificates stored) and uploads it to
   TestFlight (`fastlane testflight_hochladen`, build number = workflow run number). Manual dispatch with
   `eintrag: true` also uploads `code/ios/fastlane/metadata` + screenshots (`fastlane eintrag_hochladen`), never submits.
+- Listing (T09): texts in `code/ios/fastlane/metadata/de-DE/`; screenshots (6.9″, 1320×2868) are committed in
+  `code/ios/fastlane/screenshots/de-DE/`: chat list, chat with demo partner „lena“, one-time message, in-person QR,
+  welcome. They come from `testEintragsbilder` in the iOS-Tests workflow (`build/ios_eintragsbilder.sh` picks them,
+  artifact `ios-ui-tests`); after UI changes copy the new set from the artifact and commit it.
 - Submission for review stays manual in App Store Connect after the admin accepted the TestFlight build.
