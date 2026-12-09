@@ -23,6 +23,10 @@ impl Testserver {
         let verzeichnis = tempfile::tempdir().unwrap();
         let mut konfig = Konfig {
             daten: verzeichnis.path().join("daten"),
+            // The free-space guard (default 1 GiB) would make the tests depend on the host's
+            // temp file system: below it every deposit fails with `speicher_voll`, which
+            // `senden` swallows (the message stays queued) – flaky failures far from the cause.
+            min_frei: 0,
             ..Konfig::default()
         };
         anpassen(&mut konfig);
