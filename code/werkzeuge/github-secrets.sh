@@ -20,11 +20,14 @@ ZUORDNUNG=(
 	"GOOGLE_SERVICES_JSON fcm-google-services json"
 	"PLAY_DIENSTKONTO_JSON play-dienstkonto json"
 	# iOS (BA-23/T08): shared entries (admin, 09.12.2026); App Store Connect team key + team id;
-	# cloud-managed signing. p8 is stored on one line and rebuilt to PEM (pem_neu) on the way.
+	# p8 is stored on one line and rebuilt to PEM (pem_neu) on the way.
 	"APPLE_TEAM_ID gemeinsam/apple-team team_id"
 	"ASC_KEY_ID gemeinsam/app-store-connect key_id"
 	"ASC_ISSUER_ID gemeinsam/app-store-connect issuer_id"
 	"ASC_KEY_P8 gemeinsam/app-store-connect p8"
+	# Manual App Store signing (werkzeuge/ios-verteilung.sh): distribution certificate as p12.
+	"IOS_P12_B64 ios-verteilung-p12 passwort"
+	"IOS_P12_PASSWORT ios-verteilung passwort"
 )
 
 if [[ "${1:-}" == "--rauchtest" ]]; then

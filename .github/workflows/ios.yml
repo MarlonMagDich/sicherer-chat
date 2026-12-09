@@ -41,6 +41,8 @@ jobs:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      IOS_P12_B64: ${{ secrets.IOS_P12_B64 }}
+      IOS_P12_PASSWORT: ${{ secrets.IOS_P12_PASSWORT }}
       # Monotonic build number: run number of this workflow.
       BUILD_NUMMER: ${{ github.run_number }}
     steps:
@@ -49,10 +51,10 @@ jobs:
       - name: Secrets present?
         id: zugang
         run: |
-          if [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
+          if [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$IOS_P12_B64" ] && [ -n "$IOS_P12_PASSWORT" ]; then
             echo "da=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::App Store Connect secrets missing – run code/werkzeuge/github-secrets.sh once the shared vault entries gemeinsam/apple-team and gemeinsam/app-store-connect are approved"
+            echo "::notice::App Store Connect secrets missing – run code/werkzeuge/ios-verteilung.sh (once) and code/werkzeuge/github-secrets.sh"
             echo "da=false" >> "$GITHUB_OUTPUT"
           fi
 

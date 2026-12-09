@@ -1,9 +1,16 @@
 # Release lanes of the iOS app (BA-23/T08, D-21). Run in CI (.github/workflows/ios.yml) from code/ios.
-# Environment: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (PEM or base64), BUILD_NUMMER.
-# Signing: Xcode cloud-managed certificates/profiles via the App Store Connect API key
-# (-allowProvisioningUpdates), so no certificate or profile is stored anywhere.
+# Environment: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (PEM or base64), BUILD_NUMMER,
+# IOS_P12_B64, IOS_P12_PASSWORT.
+# Signing: manual. Apple Distribution certificate from the vault (werkzeuge/ios-verteilung.sh) in a
+# temporary keychain; App Store profile fetched by name with the API key. Automatic signing does not
+# work: the team has no registered devices, so Xcode cannot create the development profile it
+# archives with.
 require "base64"
+require "securerandom"
 require "tmpdir"
+
+BUNDLE = "de.marlonmagdich.chat"
+PROFIL = "Sicherer Chat App Store"
 
 default_platform(:ios)
 
@@ -25,32 +32,41 @@ platform :ios do
   lane :testflight_hochladen do
     k = asc_schluessel
     build = ENV.fetch("BUILD_NUMMER")
+    kc = "ci-signatur.keychain"
+    kc_pw = SecureRandom.hex(24)
+    p12 = File.join(Dir.tmpdir, "verteilung.p12")
+    File.binwrite(p12, Base64.decode64(ENV.fetch("IOS_P12_B64")))
+    File.chmod(0o600, p12)
+    create_keychain(name: kc, password: kc_pw, default_keychain: false, unlock: true, timeout: 3600,
+                    lock_when_sleeps: false, add_to_search_list: true)
+    import_certificate(certificate_path: p12, certificate_password: ENV.fetch("IOS_P12_PASSWORT"),
+                       keychain_name: kc, keychain_password: kc_pw)
+    get_provisioning_profile(api_key: k[:api], app_identifier: BUNDLE, readonly: true,
+                             provisioning_name: PROFIL, ignore_profiles_with_different_name: true)
+    update_code_signing_settings(use_automatic_signing: false, path: "SichererChat.xcodeproj",
+                                 targets: ["SichererChat"], build_configurations: ["Release"],
+                                 team_id: ENV.fetch("APPLE_TEAM_ID"), code_sign_identity: "Apple Distribution",
+                                 profile_name: PROFIL)
     build_app(
       project: "SichererChat.xcodeproj",
       scheme: "SichererChat",
       configuration: "Release",
       export_method: "app-store",
+      export_options: { signingStyle: "manual", provisioningProfiles: { BUNDLE => PROFIL } },
       output_directory: "build/release",
       clean: true,
-      xcargs: [
-        "DEVELOPMENT_TEAM=#{ENV.fetch('APPLE_TEAM_ID')}",
-        "CODE_SIGN_STYLE=Automatic",
-        # Distribution identity for the archive: the team has no registered devices, so Xcode
-        # cannot create a development profile; an App Store profile needs no devices.
-        "CODE_SIGN_IDENTITY=\"Apple Distribution\"",
-        "CURRENT_PROJECT_VERSION=#{build}",
-        "-allowProvisioningUpdates",
-        "-authenticationKeyPath #{k[:pfad]}",
-        "-authenticationKeyID #{ENV.fetch('ASC_KEY_ID')}",
-        "-authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}"
-      ].join(" "),
-      export_xcargs: "-allowProvisioningUpdates -authenticationKeyPath #{k[:pfad]} " \
-                     "-authenticationKeyID #{ENV.fetch('ASC_KEY_ID')} -authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}"
+      xcargs: "CURRENT_PROJECT_VERSION=#{build}"
     )
     upload_to_testflight(api_key: k[:api], skip_waiting_for_build_processing: true,
                          distribute_external: false)
   ensure
     File.delete(k[:pfad]) if k && File.exist?(k[:pfad])
+    File.delete(p12) if p12 && File.exist?(p12)
+    begin
+      delete_keychain(name: kc) if kc
+    rescue StandardError => e
+      UI.important("keychain cleanup: #{e.message}")
+    end
   end
 
   desc "Upload listing texts and screenshots (fastlane/metadata, fastlane/screenshots); never submits"
