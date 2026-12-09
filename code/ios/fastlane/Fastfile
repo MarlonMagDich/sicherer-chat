@@ -35,6 +35,9 @@ platform :ios do
       xcargs: [
         "DEVELOPMENT_TEAM=#{ENV.fetch('APPLE_TEAM_ID')}",
         "CODE_SIGN_STYLE=Automatic",
+        # Distribution identity for the archive: the team has no registered devices, so Xcode
+        # cannot create a development profile; an App Store profile needs no devices.
+        "CODE_SIGN_IDENTITY=\"Apple Distribution\"",
         "CURRENT_PROJECT_VERSION=#{build}",
         "-allowProvisioningUpdates",
         "-authenticationKeyPath #{k[:pfad]}",
