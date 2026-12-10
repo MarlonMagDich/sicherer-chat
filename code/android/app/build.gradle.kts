@@ -33,6 +33,8 @@ android {
         buildConfigField("long", "INTEGRITY_PROJEKT", (wert("INTEGRITY_PROJEKT").ifEmpty { "0" }) + "L")
         // UI tests talk to a local test server instead of the onion service (never in release).
         buildConfigField("String", "TESTSERVER", "\"${wert("CHAT_TESTSERVER")}\"")
+        // Passkeys need assetlinks.json with the release signing key on the website (BA-25).
+        buildConfigField("boolean", "PASSKEYS", wert("CHAT_PASSKEYS").ifEmpty { "false" })
     }
 
     buildTypes {
