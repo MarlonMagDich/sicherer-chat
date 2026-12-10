@@ -8,11 +8,13 @@ import UIKit
 /// screen is captured; notice after a screenshot. A photo taken with another device stays possible.
 struct BildschutzModifier: ViewModifier {
     @Environment(\.scenePhase) private var szene
+    @Environment(AppModell.self) private var app
     @State private var aufnahme = UIScreen.main.isCaptured
     @State private var bildschirmfoto = false
 
     func body(content: Content) -> some View {
-        let zustand = Bildschutz.zustand(an: Start.bildschutz, aktiv: szene == .active, aufnahme: aufnahme)
+        let zustand = Bildschutz.zustand(an: Start.bildschutz, aktiv: szene == .active, aufnahme: aufnahme,
+                                          ohneInhalt: app.phase == .gesperrt)
         content
             .background { if Start.bildschutz { FensterSonde().allowsHitTesting(false) } }
             .overlay {

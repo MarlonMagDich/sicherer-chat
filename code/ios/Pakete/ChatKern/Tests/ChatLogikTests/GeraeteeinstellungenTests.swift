@@ -22,6 +22,10 @@ final class GeraeteeinstellungenTests: XCTestCase {
         XCTAssertEqual(Bildschutz.zustand(an: true, aktiv: false, aufnahme: false), .abgedeckt)
         XCTAssertEqual(Bildschutz.zustand(an: true, aktiv: true, aufnahme: true), .aufnahme)
         XCTAssertEqual(Bildschutz.zustand(an: false, aktiv: false, aufnahme: true), .frei)
+        // FE-02: the lock screen has no content – no black cover during the Face ID prompt;
+        // screen recording is still covered.
+        XCTAssertEqual(Bildschutz.zustand(an: true, aktiv: false, aufnahme: false, ohneInhalt: true), .frei)
+        XCTAssertEqual(Bildschutz.zustand(an: true, aktiv: false, aufnahme: true, ohneInhalt: true), .aufnahme)
     }
 }
 

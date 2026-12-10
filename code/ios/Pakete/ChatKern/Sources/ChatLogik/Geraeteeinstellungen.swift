@@ -65,10 +65,12 @@ public enum Bildschutz {
         case aufnahme
     }
 
-    public static func zustand(an: Bool, aktiv: Bool, aufnahme: Bool) -> Zustand {
+    /// `ohneInhalt`: the lock screen shows no chat content, so the inactive cover is skipped there
+    /// (FE-02: the Face ID prompt makes the app inactive and the cover flashed black).
+    public static func zustand(an: Bool, aktiv: Bool, aufnahme: Bool, ohneInhalt: Bool = false) -> Zustand {
         guard an else { return .frei }
         if aufnahme { return .aufnahme }
-        return aktiv ? .frei : .abgedeckt
+        return aktiv || ohneInhalt ? .frei : .abgedeckt
     }
 
     public static let aufnahmeText = "Der Bildschirm wird aufgenommen oder geteilt. Solange das läuft, verdeckt Sicherer Chat deine Nachrichten."

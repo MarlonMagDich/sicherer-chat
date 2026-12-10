@@ -32,6 +32,9 @@ public final class AppModell {
     public private(set) var tor: TorStatus?
     /// Tor is still bootstrapping (progress bar above the screens, D-34).
     public var torLaedt: Bool { tor.map { $0.phase == .startet || $0.phase == .blockiert } ?? false }
+    /// Tor connected (or a local test server without Tor): the lock screen allows unlocking only
+    /// then (FE-02).
+    public var torBereit: Bool { tor.map { $0.phase == .bereit || $0.phase == .aus } ?? false }
     /// The user closed „Verbindungsprobleme“ for the current failure; a new failure shows it again.
     public private(set) var torProblemGeschlossen = false
     /// „Verbindungsprobleme“ as a sheet: Tor failed or timed out (90 s, core) and the user has not

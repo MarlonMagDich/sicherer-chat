@@ -13,40 +13,16 @@ struct EntsperrenAnsicht: View {
 
     var body: some View {
         Blatt {
-            Text("Gesperrt").titel()
-            Text("Deine Chats sind auf diesem Gerät verschlüsselt. Entsperre sie, um sie zu öffnen.")
-                .foregroundStyle(Color.leise)
-            if modell.mitGeraet {
-                Button("Mit \(Geraeteschluessel.biometrieName) entsperren") { versuchen(.geraet) }
-                    .buttonStyle(.haupt).disabled(modell.laeuft)
-            }
-            if modell.mitPasskey && Passkeydienst.verfuegbar {
-                Button("Mit Passkey entsperren") { versuchen(.passkey) }
-                    .buttonStyle(modell.mitGeraet ? .zweit : .haupt).disabled(modell.laeuft)
-            }
-            Feld(titel: "Passphrase") {
-                SecureField("", text: $modell.passphrase).passphraseEingabe()
-                    .textContentType(.password).focused($feld)
-                    .submitLabel(.go).onSubmit { versuchen(.passphrase) }
-                    .accessibilityIdentifier("passphrase-eingabe")
-            }
-            TimelineView(.periodic(from: .now, by: 1)) { kontext in
-                VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-                    if let w = modell.warteText(kontext.date) {
-                        Text(w).font(.info).foregroundStyle(Color.leise)
-                    }
-                    Button(modell.laeuft ? "Wird entsperrt …" : "Entsperren") { versuchen(.passphrase) }
-                        .buttonStyle(.haupt)
-                        .disabled(modell.laeuft || modell.passphrase.isEmpty || modell.wartet(kontext.date))
-                        .accessibilityIdentifier("entsperren")
+            if modell.geoeffnet {
+                HStack(spacing: Tokens.Abstand.s) {
+                    ProgressView()
+                    Text("Chats werden geöffnet …").foregroundStyle(Color.leise)
                 }
+                .frame(maxWidth: .infinity, minHeight: 200)
+                .accessibilityIdentifier("wird-geoeffnet")
+            } else {
+                sperre
             }
-            Fehlerzeile(text: modell.fehler)
-            if let v = modell.versuche, !v.hinweis.isEmpty, v.anzahl > 0 {
-                Text(v.hinweis).font(.info).foregroundStyle(Color.leise)
-            }
-            Button("Passphrase vergessen?") { vergessen = true }
-                .font(.info).foregroundStyle(Color.leise).padding(.top, Tokens.Abstand.s)
         }
         .task {
             // AE-17: never scan on launch; Face ID only via „Mit Face ID entsperren“. Without
@@ -62,7 +38,62 @@ struct EntsperrenAnsicht: View {
         }
     }
 
+    /// Lock screen controls; unlocking only once Tor is connected (FE-02).
+    @ViewBuilder private var sperre: some View {
+            Text("Gesperrt").titel()
+            Text("Deine Chats sind auf diesem Gerät verschlüsselt. Entsperre sie, um sie zu öffnen.")
+                .foregroundStyle(Color.leise)
+            if !app.torBereit {
+                VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                    Text("Entsperren ist möglich, sobald die Verbindung über Tor steht.").font(.info)
+                    if let s = app.tor, s.phase == .startet || s.phase == .blockiert {
+                        TorFortschritt(status: s)
+                    } else if app.tor?.phase == .fehler {
+                        Text(app.tor?.text ?? "").font(.info).foregroundStyle(Color.gefahr)
+                        Button(torTexte().erneutVersuchen) { Task { await app.torErneutVersuchen() } }
+                            .buttonStyle(.zweit).disabled(app.torVersuchLaeuft)
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .karte()
+                .accessibilityIdentifier("warte-auf-tor")
+            }
+            if modell.mitGeraet {
+                Button("Mit \(Geraeteschluessel.biometrieName) entsperren") { versuchen(.geraet) }
+                    .buttonStyle(.haupt).disabled(modell.laeuft || !app.torBereit)
+            }
+            if modell.mitPasskey && Passkeydienst.verfuegbar {
+                Button("Mit Passkey entsperren") { versuchen(.passkey) }
+                    .buttonStyle(modell.mitGeraet ? .zweit : .haupt).disabled(modell.laeuft || !app.torBereit)
+            }
+            Feld(titel: "Passphrase") {
+                SecureField("", text: $modell.passphrase).passphraseEingabe()
+                    .textContentType(.password).focused($feld)
+                    .submitLabel(.go).onSubmit { versuchen(.passphrase) }
+                    .accessibilityIdentifier("passphrase-eingabe")
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { kontext in
+                VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                    if let w = modell.warteText(kontext.date) {
+                        Text(w).font(.info).foregroundStyle(Color.leise)
+                    }
+                    Button(modell.laeuft ? "Wird entsperrt …" : "Entsperren") { versuchen(.passphrase) }
+                        .buttonStyle(.haupt)
+                        .disabled(modell.laeuft || !app.torBereit || modell.passphrase.isEmpty || modell.wartet(kontext.date))
+                        .accessibilityIdentifier("entsperren")
+                }
+            }
+            Fehlerzeile(text: modell.fehler)
+            if let v = modell.versuche, !v.hinweis.isEmpty, v.anzahl > 0 {
+                Text(v.hinweis).font(.info).foregroundStyle(Color.leise)
+            }
+            Button("Passphrase vergessen?") { vergessen = true }
+                .font(.info).foregroundStyle(Color.leise).padding(.top, Tokens.Abstand.s)
+    }
+
     private func versuchen(_ weg: Entsperren.Weg) {
+        guard app.torBereit else { return }
         Task { if await modell.versuchen(weg) { await app.entsperrt() } }
     }
 }

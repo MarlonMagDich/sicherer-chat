@@ -92,8 +92,12 @@ final class RegistrierungTests: XCTestCase {
         a.starten()
         XCTAssertEqual(a.tor?.phase, .aus)
         XCTAssertFalse(a.torLaedt)
+        XCTAssertTrue(a.torBereit, "local test server without Tor")
         a.meldenTor(TorStatus(phase: .startet, prozent: 30, text: "…", art: nil, details: ""))
         XCTAssertTrue(a.torLaedt)
+        XCTAssertFalse(a.torBereit, "FE-02: no unlock before Tor is connected")
+        a.meldenTor(TorStatus(phase: .fehler, prozent: 30, text: "…", art: .zeitlimit, details: ""))
+        XCTAssertFalse(a.torBereit)
         a.meldenTor(TorStatus(phase: .bereit, prozent: 100, text: "Verbunden über Tor.", art: nil, details: ""))
         XCTAssertFalse(a.torLaedt)
     }

@@ -115,8 +115,16 @@ final class EndeZuEndeTests: XCTestCase {
         let falsch = await e.versuchen(.passphrase)
         XCTAssertFalse(falsch)
         XCTAssertNotNil(e.fehler)
+        XCTAssertFalse(e.geoeffnet, "FE-02: a failed attempt keeps the controls and shows the error")
         e.passphrase = r.vorschlag.text
         let offen = await e.versuchen(.passphrase)
         XCTAssertTrue(offen, e.fehler ?? "")
+        // FE-02: after a successful unlock the screen stays on „Chats werden geöffnet …“ and no
+        // second attempt (e.g. a second Face ID prompt) can start.
+        XCTAssertTrue(e.geoeffnet)
+        XCTAssertFalse(e.laeuft)
+        let nochmal = await e.versuchen(.geraet)
+        XCTAssertFalse(nochmal)
+        XCTAssertNil(e.fehler)
     }
 }

@@ -11,6 +11,9 @@ public final class Entsperren {
     public private(set) var wege: [Entsperrweg] = []
     public private(set) var laeuft = false
     public private(set) var fehler: String?
+    /// Unlocked; the screen shows „Chats werden geöffnet …“ until the app switches (FE-02: the
+    /// unlock buttons must not reappear after a successful Face ID scan).
+    public private(set) var geoeffnet = false
     public private(set) var versuche: FehlversucheAnsicht?
     /// Until when the core refuses attempts.
     public private(set) var wartenBis: Date?
@@ -47,7 +50,7 @@ public final class Entsperren {
 
     /// One unlock attempt; true when the store is open.
     public func versuchen(_ weg: Weg) async -> Bool {
-        guard !laeuft, !wartet() else { return false }
+        guard !laeuft, !geoeffnet, !wartet() else { return false }
         if weg == .passphrase && passphrase.isEmpty { return false }
         laeuft = true
         fehler = nil
@@ -59,6 +62,7 @@ public final class Entsperren {
             case .passphrase: try await klient.entsperrenMitPassphrase(passphrase: passphrase)
             }
             passphrase = ""
+            geoeffnet = true
             return true
         } catch {
             let t = Fehlertext.von(error, sonst: "Entsperren nicht möglich. Bitte erneut versuchen.")

@@ -36,7 +36,7 @@ struct Wurzel: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if app.torLaedt && app.phase != .start { TorLeiste(status: app.tor!) }
+            if app.torLaedt && app.phase != .start && app.phase != .gesperrt { TorLeiste(status: app.tor!) }
         }
         .sheet(isPresented: Binding(get: { app.torProblemZeigen && app.phase != .start },
                                     set: { if !$0 { app.torProblemSchliessen() } })) {
