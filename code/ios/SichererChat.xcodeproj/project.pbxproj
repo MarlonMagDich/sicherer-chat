@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		01127D8EDD4AC2B8F594150B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 02233F56C685883E1451A4B1 /* Assets.xcassets */; };
+		01A97156605E01E04468A9D0 /* EinstellungenKonto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42C1D1AA7785334F57C8BE86 /* EinstellungenKonto.swift */; };
 		11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */; };
 		1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB11A84C36548834E652F834 /* Einfuehrung.swift */; };
 		30E2E0F34C8F0B4CFAA7A139 /* Koppeln.swift in Sources */ = {isa = PBXBuildFile; fileRef = 980F18FCC494EE4CF8914F9B /* Koppeln.swift */; };
@@ -19,14 +20,17 @@
 		50D8F00C0AF4FAC54CD46F66 /* Passkeydienst.swift in Sources */ = {isa = PBXBuildFile; fileRef = 056E355948193ECE189EF4DD /* Passkeydienst.swift */; };
 		5221D3FB8D737F0AF76E29FC /* Kontakte.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6548AFBE0CB7F69CE45DA35D /* Kontakte.swift */; };
 		58C429A81E21CFEBD78945DB /* ChatLogik in Frameworks */ = {isa = PBXBuildFile; productRef = 08E3D20CE83D7AF1AB32DB33 /* ChatLogik */; };
+		5F0ADD908C1A8800FDC6EF36 /* EinstellungenSicherheit.swift in Sources */ = {isa = PBXBuildFile; fileRef = B346F759980FCE041A6CF463 /* EinstellungenSicherheit.swift */; };
 		62E6AE7721D45E510FB9A2EB /* Klient in Frameworks */ = {isa = PBXBuildFile; productRef = 421A872054F6C0BF605327E0 /* Klient */; };
 		72B2D98D3DA4511244EBCC6B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EAB5BA4975A44DE0345A6171 /* PrivacyInfo.xcprivacy */; };
 		7A6278FFF879121FAB35C738 /* Gestaltung.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93C9FF9915AC537CF6570637 /* Gestaltung.swift */; };
 		7C136C0188683FDC0109754D /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823C443BE8A633D0FB97AE3A /* Chat.swift */; };
+		7D7A4F0E830A4AA0EB4A269A /* EinstellungenTor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8F2BF3AF1897CEEE1FAEB69 /* EinstellungenTor.swift */; };
 		B42EF10078ED64A24C5E3CC6 /* QrScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B3179362E90B8692FCEDE9 /* QrScanner.swift */; };
 		BB6231D93C552999A282A6EC /* Hauptansicht.swift in Sources */ = {isa = PBXBuildFile; fileRef = 680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */; };
 		C26C3AB30E9A4FEC36A7F818 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 108E93F7BA3F63B0FA158163 /* AppDelegate.swift */; };
 		CECB1690608B513DADC01641 /* Einmal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FAF5FE3B106FF29888D43E /* Einmal.swift */; };
+		D415BEC7842FD280602676F4 /* Melden.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50B8E63BC07E03047096C391 /* Melden.swift */; };
 		D6E4C8DD1D268294E0AF0BED /* Registrieren.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D805476A48DA2AE0C268C9C /* Registrieren.swift */; };
 		D772B688D2A8567136919E9E /* Geraetestufe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017A382AE4C23442429171E6 /* Geraetestufe.swift */; };
 		EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F946A54432CEAC84E32F10 /* Einstellungen.swift */; };
@@ -53,8 +57,10 @@
 		156B87000F8FF5A985402BD8 /* Bildschutz.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bildschutz.swift; sourceTree = "<group>"; };
 		2D93150B36C5C0EAF867870A /* SichererChat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SichererChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		301AE724D3DD4F8A2D263806 /* Wurzel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wurzel.swift; sourceTree = "<group>"; };
+		42C1D1AA7785334F57C8BE86 /* EinstellungenKonto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenKonto.swift; sourceTree = "<group>"; };
 		4BD7995510526453052DBF80 /* SichererChatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SichererChatApp.swift; sourceTree = "<group>"; };
 		4D805476A48DA2AE0C268C9C /* Registrieren.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Registrieren.swift; sourceTree = "<group>"; };
+		50B8E63BC07E03047096C391 /* Melden.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Melden.swift; sourceTree = "<group>"; };
 		6548AFBE0CB7F69CE45DA35D /* Kontakte.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kontakte.swift; sourceTree = "<group>"; };
 		680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hauptansicht.swift; sourceTree = "<group>"; };
 		78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Attestierungsdienst.swift; sourceTree = "<group>"; };
@@ -66,8 +72,10 @@
 		9766DEBC1BE2B4684101B15C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		980F18FCC494EE4CF8914F9B /* Koppeln.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Koppeln.swift; sourceTree = "<group>"; };
 		A7B3179362E90B8692FCEDE9 /* QrScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrScanner.swift; sourceTree = "<group>"; };
+		B346F759980FCE041A6CF463 /* EinstellungenSicherheit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenSicherheit.swift; sourceTree = "<group>"; };
 		C1F946A54432CEAC84E32F10 /* Einstellungen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einstellungen.swift; sourceTree = "<group>"; };
 		CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entsperren.swift; sourceTree = "<group>"; };
+		D8F2BF3AF1897CEEE1FAEB69 /* EinstellungenTor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenTor.swift; sourceTree = "<group>"; };
 		DD8848FE51F95D95704D57B7 /* SichererChat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SichererChat.entitlements; sourceTree = "<group>"; };
 		E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geraeteschluessel.swift; sourceTree = "<group>"; };
 		EAB5BA4975A44DE0345A6171 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -166,12 +174,16 @@
 				FB11A84C36548834E652F834 /* Einfuehrung.swift */,
 				79FAF5FE3B106FF29888D43E /* Einmal.swift */,
 				C1F946A54432CEAC84E32F10 /* Einstellungen.swift */,
+				42C1D1AA7785334F57C8BE86 /* EinstellungenKonto.swift */,
+				B346F759980FCE041A6CF463 /* EinstellungenSicherheit.swift */,
+				D8F2BF3AF1897CEEE1FAEB69 /* EinstellungenTor.swift */,
 				CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */,
 				017A382AE4C23442429171E6 /* Geraetestufe.swift */,
 				9685848BC7F9C8EEFA54E359 /* Gruppen.swift */,
 				680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */,
 				6548AFBE0CB7F69CE45DA35D /* Kontakte.swift */,
 				980F18FCC494EE4CF8914F9B /* Koppeln.swift */,
+				50B8E63BC07E03047096C391 /* Melden.swift */,
 				4D805476A48DA2AE0C268C9C /* Registrieren.swift */,
 				301AE724D3DD4F8A2D263806 /* Wurzel.swift */,
 			);
@@ -284,6 +296,9 @@
 				1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */,
 				CECB1690608B513DADC01641 /* Einmal.swift in Sources */,
 				EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */,
+				01A97156605E01E04468A9D0 /* EinstellungenKonto.swift in Sources */,
+				5F0ADD908C1A8800FDC6EF36 /* EinstellungenSicherheit.swift in Sources */,
+				7D7A4F0E830A4AA0EB4A269A /* EinstellungenTor.swift in Sources */,
 				3B4193536484A0BA53C163DE /* Entsperren.swift in Sources */,
 				45C839B56D209B1127D9ADCF /* Geraeteschluessel.swift in Sources */,
 				D772B688D2A8567136919E9E /* Geraetestufe.swift in Sources */,
@@ -292,6 +307,7 @@
 				BB6231D93C552999A282A6EC /* Hauptansicht.swift in Sources */,
 				5221D3FB8D737F0AF76E29FC /* Kontakte.swift in Sources */,
 				30E2E0F34C8F0B4CFAA7A139 /* Koppeln.swift in Sources */,
+				D415BEC7842FD280602676F4 /* Melden.swift in Sources */,
 				50D8F00C0AF4FAC54CD46F66 /* Passkeydienst.swift in Sources */,
 				B42EF10078ED64A24C5E3CC6 /* QrScanner.swift in Sources */,
 				D6E4C8DD1D268294E0AF0BED /* Registrieren.swift in Sources */,

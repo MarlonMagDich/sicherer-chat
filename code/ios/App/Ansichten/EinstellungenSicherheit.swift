@@ -1,0 +1,186 @@
+import ChatLogik
+import Klient
+import SwiftUI
+
+/// Emergency passphrase (BA-19 T07).
+struct NotfallAnsicht: View {
+    @State var modell: SicherheitsEinstellungen
+    @State private var passphrase = ""
+    @State private var notfall = ""
+
+    var body: some View {
+        Blatt {
+            Text("Notfall-Passphrase").titel()
+            Text("Wirst du gezwungen, den Chat zu entsperren, gib statt deiner Passphrase die Notfall-Passphrase ein. Die App öffnet sich dann scheinbar normal, zeigt aber keine Chats und keine Kontakte – und löscht im Hintergrund alles auf diesem Gerät und meldet es vom Konto ab.")
+            Text("Ehrlich gesagt: Wer genau hinsieht, merkt, dass etwas fehlt. Die Notfall-Passphrase schützt deine Chats, nicht unbedingt dich.")
+                .font(.info).foregroundStyle(Color.leise)
+            if modell.notfall {
+                Marke(text: "Eingerichtet", ton: .gut)
+                Button("Notfall-Passphrase entfernen") { Task { await modell.notfallEntfernen() } }
+                    .buttonStyle(.zweit).disabled(modell.laeuft)
+            }
+            Feld(titel: "Deine Passphrase", info: "Zur Bestätigung.") {
+                SecureField("", text: $passphrase).passphraseEingabe().textContentType(.password)
+            }
+            let staerke = notfall.isEmpty ? nil : passphraseStaerke(passphrase: notfall)
+            Feld(titel: modell.notfall ? "Neue Notfall-Passphrase" : "Notfall-Passphrase",
+                 info: staerke?.text ?? "Muss sich von deiner Passphrase unterscheiden. Mindestens 12 Zeichen.") {
+                SecureField("", text: $notfall).passphraseEingabe().textContentType(.newPassword)
+            }
+            Button(modell.laeuft ? "Wird gespeichert …" : "Notfall-Passphrase speichern") {
+                Task {
+                    if await modell.notfallSetzen(passphrase: passphrase, notfall: notfall) { passphrase = ""; notfall = "" }
+                }
+            }
+            .buttonStyle(.haupt)
+            .disabled(modell.laeuft || passphrase.isEmpty || (staerke?.stufe ?? 0) < 2 || notfall == passphrase)
+            if let m = modell.meldung { Text(m).foregroundStyle(Color.gut) }
+            Fehlerzeile(text: modell.fehler)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await modell.laden() }
+    }
+}
+
+/// Static security page (port of Sicherheit.svelte).
+struct SicherheitAnsicht: View {
+    @Environment(Geraeteeinstellungen.self) private var geraet
+
+    var body: some View {
+        Blatt {
+            Text("Sicherheit").titel()
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("Dieses Gerät").font(.kartentitel)
+                if geraet.verdacht {
+                    Text(Geraetewarnung.befund).warnkasten().accessibilityIdentifier("geraet-verdacht")
+                } else {
+                    Text(Geraetewarnung.ohneBefund)
+                }
+                Text(Geraetewarnung.grundsatz).foregroundStyle(Color.leise)
+            }
+            .karte()
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("KI-gestützte Sicherheitsprüfung, kein professionelles Audit").font(.kartentitel)
+                Text("Vor dem Start hat ein Team aus KI-Agenten das System anhand eines schriftlichen Bedrohungsmodells geprüft. Gefundene Schwachstellen wurden behoben oder mit Begründung als Restrisiko festgehalten.")
+                Text("Ein unabhängiges, professionelles Audit hat nicht stattgefunden.").foregroundStyle(Color.leise)
+            }
+            .karte()
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("So wird geschützt").font(.kartentitel)
+                ForEach([
+                    "Ende-zu-Ende-Verschlüsselung mit dem Standardprotokoll MLS (RFC 9420); nur eure Geräte können Nachrichten lesen.",
+                    "Schlüsselaustausch hybrid aus X25519 und ML-KEM-768, damit spätere Quantencomputer mitgeschnittene Nachrichten nicht entschlüsseln können.",
+                    "Konten und Geräte sind zusätzlich mit ML-DSA-65 unterschrieben. Die Signaturen einzelner Nachrichten sind vorerst klassisch (Ed25519).",
+                    "Mit der Sicherheitsnummer oder dem QR-Code prüfst du, dass du wirklich mit deinem Kontakt schreibst.",
+                    "Standardmäßig läuft die Verbindung über Tor; der Server sieht dann nicht, von welcher IP-Adresse du kommst.",
+                ], id: \.self) { Text("• " + $0) }
+            }
+            .karte()
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("Nur auf diesem Gerät").font(.kartentitel)
+                Text(Speicherort.backupText)
+                Text("Mitteilungen zeigen nur „Neue Nachricht“ – ohne Absender, Chatnamen oder Inhalt, auch nicht auf dem Sperrbildschirm.")
+            }
+            .karte()
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("Was der Server sieht").font(.kartentitel)
+                Text("Der Server kann Nachrichten und Dateien nicht lesen. Er sieht aber Benutzernamen, wann und wie viel übertragen wird und welches Gerät welche Postfächer abruft.")
+            }
+            .karte()
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Security cards of the settings: screen protection, unsafe device, failed attempts,
+/// self-destruct default and changing the passphrase.
+struct SicherheitsKarten: View {
+    @Environment(Geraeteeinstellungen.self) private var geraet
+    let modell: SicherheitsEinstellungen
+    @State private var alt = ""
+    @State private var neu = ""
+    @State private var neu2 = ""
+
+    var body: some View {
+        bildschutzKarte
+        unsicherKarte
+        Einstellungskarte("Notfall-Passphrase", modell.notfall
+              ? "Eingerichtet. Wer den Chat damit öffnet, sieht leere Listen – im Hintergrund wird alles gelöscht."
+              : "Eine zweite Passphrase, die alles auf diesem Gerät löscht, wenn du zum Entsperren gezwungen wirst.") {
+            NavigationLink("Notfall-Passphrase einstellen", value: Ziel.notfall).buttonStyle(.zweit)
+        }
+        fehlversuche
+        selbstloeschung
+        passphrase
+    }
+
+    @ViewBuilder private var bildschutzKarte: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            Label("Bildschirmschutz ist immer an", systemImage: "eye.slash")
+                .font(.kartentitel).accessibilityIdentifier("bildschutz")
+            Text("Auf Bildschirmfotos, Bildschirmaufnahmen und beim Teilen des Bildschirms sind deine Chats nicht zu sehen. In der App-Übersicht werden sie verdeckt. Ein Foto mit einem anderen Gerät lässt sich nicht verhindern.")
+                .font(.info).foregroundStyle(Color.leise)
+        }
+        .karte()
+    }
+
+    @ViewBuilder private var unsicherKarte: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            Toggle(Geraetewarnung.einstellung, isOn: Binding(get: { geraet.unsicher == .sperren },
+                                                             set: { geraet.unsicher = $0 ? .sperren : .warnen }))
+                .font(.kartentitel).accessibilityIdentifier("unsicher-sperren")
+            Text(Geraetewarnung.einstellungText).font(.info).foregroundStyle(Color.leise)
+            Text(Geraetewarnung.grundsatz).font(.info).foregroundStyle(Color.leise)
+        }
+        .karte()
+    }
+
+    @ViewBuilder private var fehlversuche: some View {
+        Einstellungskarte("Nach Fehlversuchen löschen", "Wird die Passphrase zu oft falsch eingegeben, löscht die App alle Daten auf diesem Gerät. Nach 4 Fehlversuchen musst du ohnehin immer länger warten.") {
+            Picker("Löschen", selection: Binding(get: { modell.versuche?.loeschenNach },
+                                                 set: { n in Task { await modell.loeschenNachSetzen(n) } })) {
+                ForEach(SicherheitsEinstellungen.loeschenNach, id: \.1) { Text($0.1).tag($0.0) }
+            }
+            .pickerStyle(.menu)
+            Text("Achtung: Ohne zweites Gerät sind Chats und Kontakte danach endgültig weg.").font(.info)
+        }
+    }
+
+    @ViewBuilder private var selbstloeschung: some View {
+        if let r = modell.einstellungen?.selbstloeschen {
+            Einstellungskarte("Selbstlöschung", "Standard für alle Chats ohne eigene Einstellung. Im Chat kannst du für euch beide etwas anderes festlegen.") {
+                Picker("Nach dem Lesen löschen nach", selection: Binding(get: { r.nachAnsehen }, set: { w in
+                    Task { await modell.selbstloeschenSetzen(Regel(nachAnsehen: w, ungesehen: r.ungesehen)) }
+                })) {
+                    ForEach(Texte.wahl(regelWahlNachAnsehen(), aktuell: r.nachAnsehen), id: \.self) { Text(dauerText(ms: $0)).tag($0) }
+                }
+                Picker("Ungelesen löschen nach", selection: Binding(get: { r.ungesehen }, set: { w in
+                    Task { await modell.selbstloeschenSetzen(Regel(nachAnsehen: r.nachAnsehen, ungesehen: w)) }
+                })) {
+                    ForEach(Texte.wahl(regelWahlUngesehen(), aktuell: r.ungesehen), id: \.self) { Text(dauerText(ms: $0)).tag($0) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var passphrase: some View {
+        let staerke = neu.isEmpty ? nil : passphraseStaerke(passphrase: neu)
+        Einstellungskarte("Passphrase ändern", "Die Passphrase schützt nur dieses Gerät.") {
+            Feld(titel: "Bisherige Passphrase") { SecureField("", text: $alt).passphraseEingabe().textContentType(.password) }
+            Feld(titel: "Neue Passphrase", info: staerke?.text ?? "Mindestens 12 Zeichen.") {
+                SecureField("", text: $neu).passphraseEingabe().textContentType(.newPassword)
+            }
+            Feld(titel: "Neue Passphrase wiederholen",
+                 info: !neu2.isEmpty && neu2 != neu ? "Die Passphrasen stimmen nicht überein." : nil, infoFarbe: .gefahr) {
+                SecureField("", text: $neu2).passphraseEingabe().textContentType(.newPassword)
+            }
+            Button(modell.laeuft ? "Wird geändert …" : "Passphrase ändern") {
+                Task {
+                    if await modell.passphraseAendern(alt: alt, neu: neu) { alt = ""; neu = ""; neu2 = "" }
+                }
+            }
+            .buttonStyle(.zweit)
+            .disabled(modell.laeuft || alt.isEmpty || (staerke?.stufe ?? 0) < 2 || neu != neu2)
+        }
+    }
+}
