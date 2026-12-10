@@ -4,6 +4,7 @@ FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91
 RUN apt-get update && apt-get install -y --no-install-recommends tor \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd -g 10002 onion && useradd -u 10002 -g 10002 -M -d /daten -s /usr/sbin/nologin onion
-COPY torrc /etc/tor/torrc
+# mode explicit: the deploy mirrors the Werkstatt checkout (640), user onion must read it
+COPY --chmod=644 torrc /etc/tor/torrc
 USER onion:onion
 ENTRYPOINT ["tor", "-f", "/etc/tor/torrc"]
