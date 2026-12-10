@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No cleartext traffic from the Java/Kotlin network stack (Firebase, Play Integrity), no user CAs.
+     The Rust core's own traffic goes through Tor (D-34); it refuses direct connections except loopback. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

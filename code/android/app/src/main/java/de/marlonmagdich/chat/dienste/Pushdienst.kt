@@ -65,7 +65,12 @@ class Pushdienst : FirebaseMessagingService() {
         fun zeigen(c: Context) {
             if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             val nm = c.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(KANAL, "Nachrichten", NotificationManager.IMPORTANCE_HIGH))
+            // Lock screen: only the fixed text, never a chat name (there is none to show, BA-25 T03).
+            nm.createNotificationChannel(
+                NotificationChannel(KANAL, "Nachrichten", NotificationManager.IMPORTANCE_HIGH).apply {
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                },
+            )
             val oeffnen = PendingIntent.getActivity(
                 c, 0, Intent(c, Hauptaktivitaet::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

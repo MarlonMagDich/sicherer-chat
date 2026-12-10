@@ -66,3 +66,25 @@ class TastaturTest {
         assertFalse(pw.inputType and android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
     }
 }
+
+/** BA-25 T03: no backup, no cleartext. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class)
+class ManifestTest {
+    @Test
+    fun keinBackupKeinKlartext() {
+        val c = RuntimeEnvironment.getApplication()
+        val info = c.packageManager.getApplicationInfo(c.packageName, 0)
+        assertEquals(0, info.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
+        // Robolectric does not apply network security configs: read the resource itself.
+        val xml = c.resources.getXml(R.xml.netzwerksicherheit)
+        var klartext: String? = null
+        while (xml.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            if (xml.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && xml.name == "base-config") {
+                klartext = xml.getAttributeValue("http://schemas.android.com/apk/res/android", "cleartextTrafficPermitted")
+                    ?: xml.getAttributeValue(null, "cleartextTrafficPermitted")
+            }
+        }
+        assertEquals("false", klartext)
+    }
+}
