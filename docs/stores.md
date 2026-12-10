@@ -76,7 +76,7 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
 - New app: platform iOS, name „Sicherer Chat“, primary language Deutsch, bundle id `de.marlonmagdich.chat`,
   SKU `sicherer-chat-ios`, full access. Bundle id capabilities: App Attest, Associated Domains, Push Notifications.
 - Created by the admin on 10.12.2026 (AU-04) as **„mmd. chat“**, Apple id `6845412558`; `fastlane/metadata/de-DE/name.txt` matches. Home-screen name (`CFBundleDisplayName`) also „mmd. chat“ (AU-05 „Ja“); in-app texts keep „Sicherer Chat“.
-- Pricing: free. Availability: all storefronts **except France** (D-29; no ANSSI declaration).
+- Pricing: free. Availability: **Germany, Austria, Switzerland only**, no automatic new territories (D-32; set via `asc-api.sh POST /v2/appAvailabilities` with all 175 territories, `available` true for DEU/AUT/CHE).
 - Age rating: no objectionable content; „Unrestricted Web Access“ No; user-generated content / messaging: Yes
   (report and block in the app) → expected 12+ (17+ only if Apple insists for unmoderated chat; accept it).
 - Content rights: no third-party content. Copyright: „2026 Marlon Magdich“.
