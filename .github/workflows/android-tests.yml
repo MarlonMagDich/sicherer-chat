@@ -128,7 +128,7 @@ jobs:
           working-directory: code/android
           script: |
             adb reverse tcp:${{ env.PORT }} tcp:${{ env.PORT }}
-            . "$CHAT_UMGEBUNG/umgebung" && ./gradlew :app:connectedDebugAndroidTest --console=plain -Pandroid.testInstrumentationRunnerArguments.einladung="$CHAT_EINLADUNG" -Pandroid.testInstrumentationRunnerArguments.kontaktcode="$CHAT_KONTAKTCODE"
+            . "$CHAT_UMGEBUNG/umgebung" && ./gradlew :app:connectedDebugAndroidTest --console=plain -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.einladung="$CHAT_EINLADUNG" -Pandroid.testInstrumentationRunnerArguments.kontaktcode="$CHAT_KONTAKTCODE"
             adb pull /sdcard/Android/data/de.marlonmagdich.chat/files/bilder app/build/emulator-bilder || true
 
       - name: Screenshots and results
