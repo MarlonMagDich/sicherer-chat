@@ -74,20 +74,24 @@ enum Fensterschutz {
     private static weak var fenster: UIWindow?
 
     private static weak var leinwand: CALayer?
+    /// Held here, never added to the view hierarchy: as a subview of the window, UIKit re-inserts
+    /// its layer under the window's layer when it reorders subviews (e.g. going to the
+    /// background), which closes a layer cycle and CoreAnimation aborts the app (FE-01).
+    private static var feld: UITextField?
 
     static func anwenden(_ w: UIWindow) {
         guard fenster !== w, let oben = w.layer.superlayer else { return }
-        let feld = UITextField(frame: .zero)
+        let f = UITextField(frame: .zero)
         // UI tests (`CHAT_BILDSCHUTZ=sichtbar`): same layer setup, not blanked, so the layout
         // review sees whether the window is drawn in place.
-        feld.isSecureTextEntry = !Start.bildschutzSichtbar
-        feld.isUserInteractionEnabled = false
-        w.addSubview(feld)
-        feld.layoutIfNeeded()
-        oben.addSublayer(feld.layer)
+        f.isSecureTextEntry = !Start.bildschutzSichtbar
+        f.isUserInteractionEnabled = false
+        f.layoutIfNeeded()
         // iOS 17+: the secure canvas is the last sublayer (before: the first).
-        guard let l = feld.layer.sublayers?.last else { return }
+        guard let l = f.layer.sublayers?.last else { return }
+        oben.addSublayer(f.layer)
         l.addSublayer(w.layer)
+        feld = f
         fenster = w
         leinwand = l
         aktiv = true

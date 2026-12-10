@@ -120,6 +120,8 @@ on the LXC `docker compose exec -T server /app/server einladung`, then update th
 
 Contact information for App Review: name, phone and e-mail as in the imprint.
 
+**Terms / EULA** (T12): Apple standard EULA plus own terms of use https://chat.marlonmagdich.de/nutzungsbedingungen (zero tolerance, report/block, 24 h review, account removal); the app shows the consent note before „Prüfen und Konto erstellen“.
+
 **Test contact `pruefkontakt`** (D-30): before submitting run `bash code/scripts/pruefkontakt.sh start` (first start
 mints the attestation-free invite `server einladung pruefkontakt` and registers the account; passphrase in access
 entry `pruefkontakt`); check with `… status`; after the review decision `… stopp`. Contacts see it as
