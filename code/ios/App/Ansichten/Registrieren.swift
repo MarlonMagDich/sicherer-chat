@@ -191,6 +191,10 @@ struct PassphraseKarte: View {
                 HStack { passphraseKnoepfe }
                 VStack(alignment: .leading) { passphraseKnoepfe }
             }
+            if kopiert {
+                Label("Kopiert.", systemImage: "checkmark").font(.info).foregroundStyle(Color.gut)
+                    .accessibilityIdentifier("passphrase-kopiert")
+            }
             Text("Wird nach 60 Sekunden aus der Zwischenablage gelöscht.")
                 .font(.info).foregroundStyle(Color.leise)
         }
@@ -198,12 +202,12 @@ struct PassphraseKarte: View {
     }
 
     @ViewBuilder private var passphraseKnoepfe: some View {
-        Button(kopiert ? "Kopiert" : "Kopieren") {
+        // Constant label: a changing label left a ghost of the old text during the press fade.
+        Button("Kopieren") {
             Zwischenablage.geheimKopieren(vorschlag.text)
             kopiert = true
         }
         .buttonStyle(.zweit).fixedSize()
-        .transaction { $0.animation = nil }  // no cross-fade ghost of the old label
         .accessibilityIdentifier("passphrase-kopieren")
         if let neu {
             Button("Neuer Vorschlag") { kopiert = false; neu() }.buttonStyle(.zweit).fixedSize()

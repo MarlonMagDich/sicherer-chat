@@ -53,7 +53,7 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(karte.waitForExistence(timeout: 10))
             XCTAssertEqual(app.switches.matching(identifier: "tor").count, 0, "Schalter „Über Tor verbinden“ noch da")
             XCTAssertFalse(app.staticTexts["Über Tor verbinden"].exists)
-            hinscrollen(karte)
+            hinscrollen(app.buttons["verbindungsprobleme-oeffnen"])
             bild("tor-karte")
             // T09: troubleshooting screen also in settings, German help and retry.
             tippen(app.buttons["verbindungsprobleme-oeffnen"])
@@ -209,7 +209,7 @@ final class AblaufTests: XCTestCase {
             // AE-17/D-35: copy button with the 60-second hint.
             XCTAssertTrue(sichtbar("Wird nach 60 Sekunden aus der Zwischenablage gelöscht.").exists)
             tippen(app.buttons["passphrase-kopieren"])
-            XCTAssertEqual(app.buttons["passphrase-kopieren"].label, "Kopiert")
+            XCTAssertTrue(app.descendants(matching: .any)["passphrase-kopiert"].waitForExistence(timeout: 3))
             bild("04-formular")
             schalterAn(app.switches["verstanden"])
             tippen(app.buttons["weiter"])
