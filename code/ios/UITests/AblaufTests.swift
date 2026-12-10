@@ -195,6 +195,11 @@ final class AblaufTests: XCTestCase {
                 }
             }
             bild("05-abfrage")
+            // T12: consent note with the terms link right above the button.
+            let zustimmung = app.descendants(matching: .any)["zustimmung"]
+            XCTAssertTrue(zustimmung.exists, "Hinweis auf die Nutzungsbedingungen fehlt")
+            hinscrollen(app.buttons["erstellen"])
+            bild("05b-zustimmung")
             tippen(app.buttons["erstellen"])
 
             XCTAssertTrue(app.staticTexts["einfuehrung-schritt"].waitForExistence(timeout: 60), "Konto erstellt")

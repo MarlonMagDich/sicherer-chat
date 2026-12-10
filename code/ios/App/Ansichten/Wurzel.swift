@@ -98,12 +98,24 @@ struct Willkommen: View {
             Button("Mit bestehendem Konto verbinden") { app.zu(.koppeln) }.buttonStyle(.zweit)
             Text("Für ein neues Konto brauchst du einen Einladungscode von jemandem, der den Chat schon nutzt.")
                 .font(.info).foregroundStyle(Color.leise)
-            HStack {
-                Link("Datenschutz", destination: URL(string: Adressen.datenschutz)!)
-                Text("·").foregroundStyle(Color.leise)
-                Link("Impressum", destination: URL(string: Adressen.impressum)!)
-                Text("·").foregroundStyle(Color.leise)
-                Link("Nutzungsbedingungen", destination: URL(string: Adressen.nutzungsbedingungen)!)
+            // One line if it fits, else two (no hyphenated „Nutzungsbedingun-gen“ on small phones).
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Link("Datenschutz", destination: URL(string: Adressen.datenschutz)!)
+                    Text("·").foregroundStyle(Color.leise)
+                    Link("Impressum", destination: URL(string: Adressen.impressum)!)
+                    Text("·").foregroundStyle(Color.leise)
+                    Link("Nutzungsbedingungen", destination: URL(string: Adressen.nutzungsbedingungen)!)
+                }
+                .fixedSize()
+                VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                    HStack {
+                        Link("Datenschutz", destination: URL(string: Adressen.datenschutz)!)
+                        Text("·").foregroundStyle(Color.leise)
+                        Link("Impressum", destination: URL(string: Adressen.impressum)!)
+                    }
+                    Link("Nutzungsbedingungen", destination: URL(string: Adressen.nutzungsbedingungen)!)
+                }
             }
             .font(.info)
         }
