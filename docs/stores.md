@@ -108,7 +108,7 @@ on the LXC `docker compose exec -T server /app/server einladung`, then update th
 (`werkstatt-zugang anlegen app-review-zugang … --feld-geheim code=<neu>`), revoke unused old ones.
 
 **Review notes** (paste, German UI, English notes):
-> Sicherer Chat is an end-to-end encrypted messenger (MLS, post-quantum hybrid key exchange). Registration is
+> mmd. chat (in-app name „Sicherer Chat“) is an end-to-end encrypted messenger (MLS, post-quantum hybrid key exchange). Registration is
 > invite-only; please use this invite code: <code>.
 > Steps: „Konto erstellen“ → allow or skip notifications → enter the invite code → choose any username → the app
 > shows a 12-word passphrase; save it (e.g. screenshot is fine for review) and answer the recall question.
