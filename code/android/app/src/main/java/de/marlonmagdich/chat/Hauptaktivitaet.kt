@@ -8,6 +8,7 @@ import androidx.fragment.app.FragmentActivity
 import de.marlonmagdich.chat.ansichten.Wurzel
 import de.marlonmagdich.chat.dienste.Geraeteeinstellungen
 import de.marlonmagdich.chat.gestaltung.SichererChatThema
+import de.marlonmagdich.chat.gestaltung.TastaturOhneLernen
 
 /** The only activity; FragmentActivity because BiometricPrompt needs one. */
 class Hauptaktivitaet : FragmentActivity() {
@@ -23,7 +24,7 @@ class Hauptaktivitaet : FragmentActivity() {
             val schutz = Geraeteeinstellungen.bildschirmschutz
             LaunchedEffect(schutz) { Geraeteeinstellungen.anwenden(this@Hauptaktivitaet) }
             SichererChatThema {
-                Wurzel(app)
+                TastaturOhneLernen { Wurzel(app) }
             }
         }
     }

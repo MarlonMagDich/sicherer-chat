@@ -42,3 +42,27 @@ class SchutzTest {
         assertTrue(sicher(a))
     }
 }
+
+/** BA-25 T02: every input without personalised learning, passwords without suggestions. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class)
+class TastaturTest {
+    @Test
+    fun keinLernenUndPasswortOhneVorschlaege() {
+        val text = android.view.inputmethod.EditorInfo().apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        }
+        de.marlonmagdich.chat.gestaltung.tastaturHaerten(text)
+        assertTrue(text.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+        assertTrue(text.inputType and android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
+
+        val pw = android.view.inputmethod.EditorInfo().apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        }
+        de.marlonmagdich.chat.gestaltung.tastaturHaerten(pw)
+        assertTrue(pw.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+        assertTrue(pw.inputType and android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
+        assertFalse(pw.inputType and android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
+    }
+}
