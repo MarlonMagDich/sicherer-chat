@@ -42,7 +42,7 @@ screenshots come from the emulator in CI (`tests/app_rauchtest.mjs`). Privacy po
 
 # App Store (iOS, BA-23)
 
-Bundle id `de.marlonmagdich.chat`, store name „mmd. chat“ (AU-04; home-screen name: AU-05), primary language de-DE, category Soziale Netze
+Bundle id `de.marlonmagdich.chat`, store name „mmd. chat“ (AU-04; home-screen name the same, AU-05), primary language de-DE, category Soziale Netze
 (secondary: Dienstprogramme), free, iPhone only, iOS 17+. Privacy policy URL as above.
 
 ## App Privacy (App Store Connect „App-Datenschutz“)
@@ -75,7 +75,7 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
 ## App Store Connect – app setup (T06, D-29)
 - New app: platform iOS, name „Sicherer Chat“, primary language Deutsch, bundle id `de.marlonmagdich.chat`,
   SKU `sicherer-chat-ios`, full access. Bundle id capabilities: App Attest, Associated Domains, Push Notifications.
-- Created by the admin on 10.12.2026 (AU-04) as **„mmd. chat“**, Apple id `6845412558`; `fastlane/metadata/de-DE/name.txt` matches. Home-screen name (`CFBundleDisplayName`, still „Sicherer Chat“) pending AU-05.
+- Created by the admin on 10.12.2026 (AU-04) as **„mmd. chat“**, Apple id `6845412558`; `fastlane/metadata/de-DE/name.txt` matches. Home-screen name (`CFBundleDisplayName`) also „mmd. chat“ (AU-05 „Ja“); in-app texts keep „Sicherer Chat“.
 - Pricing: free. Availability: all storefronts **except France** (D-29; no ANSSI declaration).
 - Age rating: no objectionable content; „Unrestricted Web Access“ No; user-generated content / messaging: Yes
   (report and block in the app) → expected 12+ (17+ only if Apple insists for unmoderated chat; accept it).
