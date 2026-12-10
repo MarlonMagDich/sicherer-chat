@@ -128,8 +128,16 @@ entry `pruefkontakt`); check with `… status`; after the review decision `… s
   (App Store Connect team key; fields `key_id`, `issuer_id`, `p8` stored on one line). Key role is Admin (AU-03);
   App Manager would suffice. `bash code/werkzeuge/github-secrets.sh` rebuilds the PEM and copies them into
   GitHub secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`.
-- `.github/workflows/ios.yml` (macos-15): every main push touching the app builds a signed archive with
-  cloud-managed signing (`-allowProvisioningUpdates` with the API key; no certificates stored) and uploads it to
+- Signing is **manual** (automatic/cloud signing fails: the team has no registered devices, so Xcode cannot create
+  the development profile it archives with). `bash code/werkzeuge/ios-verteilung.sh` created (10.12.2026) the
+  Apple Distribution certificate `34P3VN693C` (valid until 09.12.2027) with a fresh key and the App Store profile
+  „Sicherer Chat App Store“ via the API (`code/werkzeuge/asc-api.sh`, ES256 JWT with openssl); vault entries
+  `ios-verteilung` (p12 password) and `ios-verteilung-p12` (base64 p12) → GitHub secrets `IOS_P12_PASSWORT`,
+  `IOS_P12_B64`. CI imports the p12 into a temporary keychain and fetches the profile by name. Renewal before
+  expiry: revoke the certificate, delete both entries and the profile, rerun the script, then `github-secrets.sh`.
+  The team now has three distribution certificates (two belong to other apps).
+- An App Store Connect app record cannot be created with the API key; it was created by hand (AU-04).
+- `.github/workflows/ios.yml` (macos-15): every main push touching the app builds a signed archive and uploads it to
   TestFlight (`fastlane testflight_hochladen`, build number = workflow run number). Manual dispatch with
   `eintrag: true` also uploads `code/ios/fastlane/metadata` + screenshots (`fastlane eintrag_hochladen`), never submits.
 - Listing (T09): texts in `code/ios/fastlane/metadata/de-DE/`; screenshots (6.9″, 1320×2868) are committed in
