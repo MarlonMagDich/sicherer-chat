@@ -41,6 +41,10 @@ abstract class BildschirmTest(private val geraet: String, private val qualifier:
             arrayOf("gross", "w412dp-h915dp-xxhdpi", true),
             arrayOf("klein-hell", "w360dp-h800dp-xhdpi", false),
         )
+
+        private const val KONTO_ORDNER = "chat.test.konto.ordner"
+        private const val KONTO_PASSPHRASE = "chat.test.konto.passphrase"
+        private const val KONTO_KLIENT = "chat.test.konto.klient"
     }
 
     @Before
@@ -75,20 +79,34 @@ abstract class BildschirmTest(private val geraet: String, private val qualifier:
     }
 
     /**
-     * A registered account on the test server (skips the test without one). The app model is
-     * re-created against the server; returns the passphrase.
+     * A registered account on the test server (skips the test without one); returns the
+     * passphrase. The server allows only 10 registrations per hour and IP, so all tests of one
+     * JVM share one account: the first call registers it ([name] applies only then), later calls
+     * close the previous test's core and re-open and unlock the same store.
      */
     fun konto(name: String = "t" + java.util.UUID.randomUUID().toString().take(8)): String {
         val u = umgebung
         org.junit.Assume.assumeTrue("CHAT_UMGEBUNG fehlt", u != null)
-        verzeichnis.deleteRecursively()
-        verzeichnis.mkdirs()
-        app = AppModell(AppModell.Konfiguration(server = u!!.getValue("CHAT_SERVER"), onion = null, verzeichnis = verzeichnis))
+        val p = System.getProperties()
+        // Stored as AutoCloseable: the property map is JVM-wide, independent of the sandbox class loader.
+        (p[KONTO_KLIENT] as? AutoCloseable)?.close()
+        val ordner = p.getProperty(KONTO_ORDNER)?.let(::File) ?: Files.createTempDirectory("chat-konto").toFile().also { o ->
+            Runtime.getRuntime().addShutdownHook(Thread { o.deleteRecursively() })
+        }
+        app = AppModell(AppModell.Konfiguration(server = u!!.getValue("CHAT_SERVER"), onion = null, verzeichnis = ordner))
         app.starten()
         val k = app.klient!!
-        val v = uniffi.klient.passphraseErzeugen()
-        kotlinx.coroutines.runBlocking { k.registrieren(name, neueEinladung(), v.text) }
-        return v.text
+        val passphrase = p.getProperty(KONTO_PASSPHRASE)
+        if (passphrase == null) {
+            val v = uniffi.klient.passphraseErzeugen()
+            kotlinx.coroutines.runBlocking { k.registrieren(name, neueEinladung(), v.text) }
+            p.setProperty(KONTO_ORDNER, ordner.path)
+            p.setProperty(KONTO_PASSPHRASE, v.text)
+        } else {
+            kotlinx.coroutines.runBlocking { k.entsperrenMitPassphrase(passphrase) }
+        }
+        p[KONTO_KLIENT] = k
+        return p.getProperty(KONTO_PASSPHRASE)
     }
 
     /** Renders [inhalt] and stores `<name>-<geraet>.png`. */

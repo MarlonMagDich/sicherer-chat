@@ -1,0 +1,174 @@
+package de.marlonmagdich.chat
+
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import de.marlonmagdich.chat.ansichten.Hauptansicht
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.util.UUID
+
+/**
+ * Unlocked app (BA-24/T06): chat list, chat with the scripted partner (reply and one-time
+ * message), contacts, contact detail, safety number, adding contacts, new group and settings.
+ *
+ * The partner is a fresh `gegenstelle` process per run: its contact code is single-use, and the
+ * test runs once per device size, so the shared `CHAT_KONTAKTCODE` of the test environment
+ * would only work for the first run.
+ */
+class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : BildschirmTest(geraet, qualifier, dunkel) {
+
+    /** Starts a partner with a unique name; returns the process and its contact code. */
+    private fun gegenstelle(): Pair<Process, String> {
+        val ordner = Files.createTempDirectory("gegenstelle").toFile()
+        val code = File(ordner, "kontaktcode")
+        val log = File(ordner, "log")
+        val programm = File(System.getProperty("jna.library.path"), "examples/gegenstelle")
+        val p = ProcessBuilder(programm.path, umgebung!!.getValue("CHAT_SERVER"), neueEinladung(), code.path)
+            .apply {
+                environment()["GEGENSTELLE_NAME"] = "g" + UUID.randomUUID().toString().take(8)
+                redirectErrorStream(true)
+                redirectOutput(log)
+            }
+            .start()
+        val bis = System.currentTimeMillis() + 60_000
+        while (code.length() == 0L) {
+            check(p.isAlive) { "gegenstelle beendet: " + log.readText() }
+            check(System.currentTimeMillis() < bis) { "gegenstelle: kein Kontaktcode" }
+            Thread.sleep(200)
+        }
+        Thread.sleep(200)
+        return p to code.readText().trim()
+    }
+
+    /** Lets running animations (tab indicator, ripples) finish before a capture. */
+    private fun bildRuhig(name: String) {
+        regel.mainClock.advanceTimeBy(1_000)
+        speichern(name)
+    }
+
+    private fun da(tag: String) = regel.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+    private fun textDa(text: String) = regel.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun klick(tag: String) {
+        regel.onNodeWithTag(tag).performScrollTo().performClick()
+        regel.waitForIdle()
+    }
+
+    private fun klickOhneScroll(tag: String) {
+        regel.onNodeWithTag(tag).performClick()
+        regel.waitForIdle()
+    }
+
+    @Test
+    fun hauptansicht() {
+        konto()
+        val k = app.klient!!
+        val (partner, code) = gegenstelle()
+        try {
+            val kontakt = runBlocking { k.kontaktcodeEinloesen(code) }
+            val gruppe = kontakt.gruppe
+            var zuletzt = 0L
+            /** Fetches the chat from the server at most every 2 s while waiting. */
+            fun abholen() {
+                val jetzt = System.currentTimeMillis()
+                if (jetzt - zuletzt > 2000) {
+                    zuletzt = jetzt
+                    runBlocking { k.abholen(gruppe) }
+                }
+            }
+
+            bild("chatliste-start") { Hauptansicht(app) }
+            regel.waitUntil(30_000) { da("chat-${kontakt.name}") }
+
+            // Chat: send „Hallo“, wait for the reply and the partner's one-time message.
+            klickOhneScroll("chat-${kontakt.name}")
+            regel.waitUntil(30_000) { da("eingabe") }
+            regel.onNodeWithTag("eingabe").performTextInput("Hallo")
+            klickOhneScroll("senden")
+            regel.waitUntil(60_000) {
+                abholen()
+                textDa("Antwort: Hallo") && textDa("Einmal-Nachricht – antippen zum Öffnen") &&
+                    regel.onAllNodes(hasContentDescription("Senden")).fetchSemanticsNodes().isNotEmpty()
+            }
+            bildRuhig("chat")
+
+            // One-time view.
+            klickOhneScroll("einmal-oeffnen")
+            regel.waitUntil(30_000) { da("einmal-text") }
+            bildRuhig("einmal")
+            klickOhneScroll("einmal-schliessen")
+            regel.waitUntil(30_000) { da("eingabe") }
+
+            // Self-destruct rule sheet.
+            klickOhneScroll("regel")
+            regel.waitUntil(10_000) { da("regel-speichern") }
+            bildRuhig("regel")
+            klickOhneScroll("regel-abbrechen")
+
+            // Contact detail with device badge, safety number.
+            klickOhneScroll("kontakt-info")
+            regel.waitUntil(30_000) { da("geraetestufe") }
+            bildRuhig("kontakt-detail")
+            klick("sicherheitsnummer-oeffnen")
+            regel.waitUntil(30_000) { da("sicherheitsnummer") }
+            bildRuhig("sicherheitsnummer")
+            klickOhneScroll("zurueck")
+            klickOhneScroll("zurueck")
+            klickOhneScroll("zurueck")
+            regel.waitUntil(30_000) { da("chat-${kontakt.name}") }
+            bildRuhig("chatliste")
+
+            // Contacts and adding contacts.
+            klickOhneScroll("reiter-kontakte")
+            regel.waitUntil(30_000) { da("kontakt-${kontakt.name}") }
+            bildRuhig("kontakte")
+            klick("per-qr")
+            regel.waitUntil(30_000) { da("qr") }
+            bildRuhig("kontakt-qr")
+            klickOhneScroll("zurueck")
+            klick("per-name")
+            bildRuhig("kontakt-name")
+            klickOhneScroll("zurueck")
+            klick("per-code")
+            klick("code-erstellen")
+            regel.waitUntil(30_000) { da("eigener-kontaktcode") }
+            bildRuhig("kontakt-code")
+            klickOhneScroll("zurueck")
+
+            // New group (back on the chats tab: first tap switches, second clears the stack).
+            klickOhneScroll("reiter-chats")
+            klickOhneScroll("reiter-chats")
+            klickOhneScroll("neue-gruppe")
+            regel.waitUntil(30_000) { da("wahl-${kontakt.name}") }
+            regel.onNodeWithTag("gruppenname").performTextInput("Grillabend")
+            klick("wahl-${kontakt.name}")
+            bildRuhig("gruppe-neu")
+            klickOhneScroll("zurueck")
+
+            // Settings.
+            klickOhneScroll("reiter-einstellungen")
+            val eigenerName = runBlocking { k.benutzername() }
+            regel.waitUntil(30_000) { textDa(eigenerName) }
+            bildRuhig("einstellungen")
+            klick("mehr-sicherheit")
+            bildRuhig("sicherheit")
+            klickOhneScroll("zurueck")
+            klick("notfall-einstellen")
+            regel.waitUntil(10_000) { da("notfall-speichern") }
+            bildRuhig("notfall")
+            klickOhneScroll("zurueck")
+            klick("geraete-verwalten")
+            regel.waitUntil(30_000) { textDa("Dieses Gerät") }
+            bildRuhig("geraete")
+        } finally {
+            partner.destroy()
+        }
+    }
+}

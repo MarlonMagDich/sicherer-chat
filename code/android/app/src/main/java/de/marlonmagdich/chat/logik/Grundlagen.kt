@@ -68,6 +68,7 @@ object Zeit {
     private val langFormat = f("EEEE, d. MMMM yyyy")
     private val tagMonatFormat = f("d. MMMM")
     private val meldeFormat = f("dd.MM., HH:mm")
+    private val wochentagUhrFormat = f("EEE, HH:mm")
 
     var zone: ZoneId = ZoneId.systemDefault()
 
@@ -94,6 +95,9 @@ object Zeit {
 
     fun tagMonat(ms: ULong): String = tagMonatFormat.format(zeit(ms))
     fun melde(ms: ULong): String = meldeFormat.format(zeit(ms))
+
+    /** „Do., 14:05“ (validity of a contact code). */
+    fun wochentagUhr(ms: ULong): String = wochentagUhrFormat.format(zeit(ms))
     fun tagNummer(ms: ULong): LocalDate = zeit(ms).toLocalDate()
 
     /** „07.12.2026“ of a day number (days since 1970-01-01 UTC, as `Einladung.ablaufTag`). */

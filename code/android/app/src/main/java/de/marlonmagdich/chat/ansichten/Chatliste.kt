@@ -1,0 +1,146 @@
+package de.marlonmagdich.chat.ansichten
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.marlonmagdich.chat.gestaltung.Farbe
+import de.marlonmagdich.chat.gestaltung.Fliesstext
+import de.marlonmagdich.chat.gestaltung.Karte
+import de.marlonmagdich.chat.gestaltung.Knopf
+import de.marlonmagdich.chat.gestaltung.Marke
+import de.marlonmagdich.chat.gestaltung.Markenton
+import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Schrift
+import de.marlonmagdich.chat.gestaltung.Seite
+import de.marlonmagdich.chat.gestaltung.Tokens
+import de.marlonmagdich.chat.logik.AppModell
+import de.marlonmagdich.chat.logik.Chatliste
+import de.marlonmagdich.chat.logik.Texte
+import de.marlonmagdich.chat.logik.Zeit
+import kotlinx.coroutines.launch
+import uniffi.klient.Chatart
+import uniffi.klient.Chatzeile
+import uniffi.klient.Klient
+
+/** Chat overview (port of Chatliste.svelte / iOS ChatlisteAnsicht). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatlisteAnsicht(app: AppModell, k: Klient) {
+    val modell = remember(k) { Chatliste(k) }
+    val nav = LokaleNavigation.current
+    val bereich = rememberCoroutineScope()
+    var aktualisiert by remember { mutableStateOf(false) }
+    LaunchedEffect(modell, app.chatStand, app.kontakteStand) { modell.laden() }
+    Column(Modifier.fillMaxSize()) {
+        Kopfzeile("Chats") {
+            TextKnopf("Neue Gruppe", Modifier.testTag("neue-gruppe")) { nav.zu(Ziel.NeueGruppe) }
+        }
+        PullToRefreshBox(
+            isRefreshing = aktualisiert,
+            onRefresh = {
+                bereich.launch {
+                    aktualisiert = true
+                    modell.aktualisieren()
+                    aktualisiert = false
+                }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            MitLadeAnzeige(modell.istLaden && !modell.geladen, Modifier.fillMaxSize()) {
+                Seite {
+                    LazyColumn(Modifier.fillMaxSize().testTag("chatliste")) {
+                        if (modell.geladen && modell.chats.isEmpty()) {
+                            item {
+                                Box(Modifier.padding(Tokens.Abstand.M.dp)) {
+                                    Karte {
+                                        Kartentitel("Noch keine Chats")
+                                        Fliesstext("Füge unter „Kontakte“ jemanden hinzu, dann kannst du hier schreiben.", leise = true)
+                                        Knopf("Kontakt hinzufügen", breit = false) { nav.reiter(1) }
+                                    }
+                                }
+                            }
+                        }
+                        items(modell.chats, key = { it.gruppe }) { c ->
+                            ChatZeile(c) { nav.zu(Ziel.Chat(c.gruppe)) }
+                            HorizontalDivider(color = Farbe.rand)
+                        }
+                        modell.fehler?.let { f -> item { Box(Modifier.padding(Tokens.Abstand.M.dp)) { de.marlonmagdich.chat.gestaltung.Fehlerzeile(f) } } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One line of the chat list: title, preview, time and state/unread badge. */
+@Composable
+fun ChatZeile(c: Chatzeile, oeffnen: () -> Unit) {
+    val ungelesen = c.ungelesen > 0u
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = oeffnen)
+            .padding(horizontal = Tokens.Abstand.M.dp, vertical = 12.dp)
+            .semantics(mergeDescendants = true) {}
+            .testTag("chat-${c.titel}"),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    c.titel, style = Schrift.text.copy(fontWeight = FontWeight.SemiBold), color = Farbe.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                if (c.art == Chatart.GRUPPE) Marke("Gruppe")
+            }
+            Text(
+                Texte.vorschau(c),
+                style = Schrift.info.copy(fontWeight = if (ungelesen) FontWeight.SemiBold else FontWeight.Normal),
+                color = if (ungelesen) Farbe.text else Farbe.leise,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            c.letzte?.let { Text(Zeit.liste(it.zeitMs), style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise) }
+            when {
+                c.gestoert && !c.beendet -> Marke("Gestört", Markenton.GEFAHR)
+                c.pausiert -> Marke("Pausiert")
+                ungelesen -> Text(
+                    if (c.ungelesen > 99u) "99+" else "${c.ungelesen}",
+                    style = Schrift.info.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    color = Farbe.knopfText,
+                    modifier = Modifier.background(Farbe.knopf, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp)
+                        .semantics { contentDescription = "${c.ungelesen} ungelesen" },
+                )
+            }
+        }
+    }
+}
