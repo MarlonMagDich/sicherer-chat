@@ -57,6 +57,40 @@ abstract class BildschirmTest(private val geraet: String, private val qualifier:
         verzeichnis.deleteRecursively()
     }
 
+    /** Local test server (build/testumgebung.sh), if `CHAT_UMGEBUNG` points at its folder. */
+    val umgebung: Map<String, String>? by lazy {
+        val ordner = System.getenv("CHAT_UMGEBUNG") ?: return@lazy null
+        File(ordner, "umgebung").readLines().filter { "=" in it }.associate { it.substringBefore("=") to it.substringAfter("=").trim('"') }
+    }
+
+    /** Fresh invite from the running test server (operator CLI on its data folder). */
+    fun neueEinladung(): String {
+        val ordner = System.getenv("CHAT_UMGEBUNG")!!
+        val p = ProcessBuilder(File(System.getProperty("jna.library.path"), "server").path, "einladung")
+            .apply { environment()["CHAT_DATEN"] = "$ordner/daten" }
+            .redirectErrorStream(true).start()
+        val aus = p.inputStream.bufferedReader().readText()
+        check(p.waitFor() == 0) { aus }
+        return aus.trim().lines().last().split(" ").last()
+    }
+
+    /**
+     * A registered account on the test server (skips the test without one). The app model is
+     * re-created against the server; returns the passphrase.
+     */
+    fun konto(name: String = "t" + java.util.UUID.randomUUID().toString().take(8)): String {
+        val u = umgebung
+        org.junit.Assume.assumeTrue("CHAT_UMGEBUNG fehlt", u != null)
+        verzeichnis.deleteRecursively()
+        verzeichnis.mkdirs()
+        app = AppModell(AppModell.Konfiguration(server = u!!.getValue("CHAT_SERVER"), onion = null, verzeichnis = verzeichnis))
+        app.starten()
+        val k = app.klient!!
+        val v = uniffi.klient.passphraseErzeugen()
+        kotlinx.coroutines.runBlocking { k.registrieren(name, neueEinladung(), v.text) }
+        return v.text
+    }
+
     /** Renders [inhalt] and stores `<name>-<geraet>.png`. */
     fun bild(name: String, inhalt: @Composable () -> Unit) {
         regel.setContent { SichererChatThema(dunkel = dunkel) { inhalt() } }
