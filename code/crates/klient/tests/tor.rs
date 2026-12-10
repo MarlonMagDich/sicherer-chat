@@ -112,9 +112,8 @@ async fn ueber_tor_zum_onion_dienst() {
     );
 }
 
-/// Review „no clearnet request while Tor is on“: the full core (`Klient::neu`) with Tor on.
-/// Its direct server is a canary listener; register, sync and relay must not touch it. Only
-/// after the confirmed „Ohne Tor verbinden“ does a request go there. Run under
+/// Review „no code path connects without Tor“ (D-34): the full core (`Klient::neu`). Its
+/// `server` is a canary listener; register, sync and relay must never touch it. Run under
 /// `strace -f -e trace=connect` to see every connection of the process (no port 53 = no DNS).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
@@ -147,7 +146,7 @@ async fn kein_klartext_solange_tor_an() {
         None,
     )
     .unwrap();
-    assert!(k.tor_einstellung());
+    assert_ne!(k.tor_status().phase, TorPhase::Aus);
     k.clone()
         .registrieren("klara".into(), s.einladung(), gemeinsam::PASSPHRASE.into())
         .await
@@ -171,16 +170,6 @@ async fn kein_klartext_solange_tor_an() {
     assert!(
         schluessel.iter().all(|k| k.starts_with("onion")),
         "{schluessel:?}"
-    );
-
-    // Only after the explicit confirmation the direct path is used.
-    k.ohne_tor_verbinden().await;
-    assert_eq!(k.tor_status().phase, TorPhase::Aus);
-    let _ = k.synchronisieren().await;
-    assert!(treffer.load(Ordering::SeqCst) >= 1);
-    eprintln!(
-        "KANARIE_NACH_BESTAETIGUNG {}",
-        treffer.load(Ordering::SeqCst)
     );
 }
 

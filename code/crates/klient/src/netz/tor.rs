@@ -1,10 +1,12 @@
 //! Tor transport (BA-20, D-26): Arti in the core, HTTP/1.1 and WebSocket to the server's onion
 //! service. The onion address authenticates the server and encrypts end to end, so the stream
 //! inside Tor is plain HTTP (`http://<onion>`, `ws://<onion>/api/ws`); no TLS, no DNS, and no
-//! request ever leaves outside Tor. Failures are `KlientFehler::tor()`; this transport never
-//! falls back to a direct connection (that is only `Wahl` after the user confirmed).
+//! request ever leaves outside Tor. Failures are `KlientFehler::tor()`. Tor is always on (D-34):
+//! there is no switch and no fallback to a direct connection; a stuck or failed bootstrap ends
+//! in [`TorPhase::Fehler`] with a [`TorFehlerart`] for the app's „Verbindungsprobleme“ screen.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,10 +27,10 @@ pub const ZEITLIMIT_ANFRAGE: Duration = Duration::from_secs(60);
 /// Largest response body accepted (blobs are ≤ 25 MiB plus headroom).
 const MAX_ANTWORT: usize = 32 * 1024 * 1024;
 
-/// Phase of the built-in Tor client, shown in the app (setting „Über Tor verbinden“).
+/// Phase of the built-in Tor client, shown in the app (start screen, settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum TorPhase {
-    /// Tor is not used (setting off, or direct connection confirmed for this run).
+    /// No Tor client: only a core built for a local test server (`Klient::neu` without onion).
     Aus,
     /// Connecting to the Tor network.
     Startet,
@@ -36,8 +38,19 @@ pub enum TorPhase {
     Bereit,
     /// Bootstrap is stuck (e.g. Tor blocked on this network).
     Blockiert,
-    /// Tor failed; requests fail until it recovers or the user decides.
+    /// Tor failed or did not finish in time; requests fail until a retry succeeds.
     Fehler,
+}
+
+/// Why Tor is not ready, for the troubleshooting screen (D-34).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TorFehlerart {
+    /// The bootstrap did not finish within [`ZEITLIMIT_VERBINDEN`].
+    Zeitlimit,
+    /// Arti reports a blockage (no network, Tor blocked, clock skew …).
+    Blockiert,
+    /// The Tor client could not be created or its bootstrap failed.
+    Start,
 }
 
 /// Bootstrap state for the UI: phase, progress 0–100 and a German one-liner.
@@ -46,80 +59,128 @@ pub struct TorStatus {
     pub phase: TorPhase,
     pub prozent: u8,
     pub text: String,
+    /// Set in `Blockiert` and `Fehler`.
+    pub art: Option<TorFehlerart>,
+    /// Technical detail for „Status-Details“ (Arti's blockage or error, no personal data).
+    pub details: String,
 }
+
+/// Longest detail text passed to the app.
+const MAX_DETAILS: usize = 300;
 
 impl TorStatus {
     pub fn aus() -> Self {
         Self {
             phase: TorPhase::Aus,
             prozent: 0,
-            text: "Tor ist ausgeschaltet.".into(),
+            text: "Ohne Tor (nur lokaler Testserver).".into(),
+            art: None,
+            details: String::new(),
         }
     }
 
-    fn startet(prozent: u8) -> Self {
+    pub(crate) fn startet(prozent: u8) -> Self {
         Self {
             phase: TorPhase::Startet,
             prozent,
             text: format!("Verbindung mit dem Tor-Netzwerk wird aufgebaut ({prozent} %) …"),
+            art: None,
+            details: String::new(),
         }
     }
 
-    fn bereit() -> Self {
+    pub(crate) fn bereit() -> Self {
         Self {
             phase: TorPhase::Bereit,
             prozent: 100,
             text: "Verbunden über Tor.".into(),
+            art: None,
+            details: String::new(),
         }
     }
 
-    fn blockiert(prozent: u8) -> Self {
+    pub(crate) fn blockiert(prozent: u8, details: &str) -> Self {
         Self {
             phase: TorPhase::Blockiert,
             prozent,
-            text: "Das Tor-Netzwerk ist von hier aus nicht erreichbar. Möglicherweise wird Tor \
-                   in diesem Netz blockiert."
+            text: "Das Tor-Netzwerk ist von hier aus gerade nicht erreichbar. Die App versucht es \
+                   weiter."
                 .into(),
+            art: Some(TorFehlerart::Blockiert),
+            details: kuerzen(details),
         }
     }
 
-    fn fehler() -> Self {
+    pub(crate) fn fehler(art: TorFehlerart, prozent: u8, details: &str) -> Self {
+        let text = match art {
+            TorFehlerart::Zeitlimit => "Die Verbindung über Tor hat zu lange gedauert.",
+            TorFehlerart::Blockiert => "Das Tor-Netzwerk ist von hier aus nicht erreichbar.",
+            TorFehlerart::Start => "Tor konnte nicht gestartet werden.",
+        };
         Self {
             phase: TorPhase::Fehler,
-            prozent: 0,
-            text: "Tor konnte nicht gestartet werden.".into(),
+            prozent,
+            text: text.into(),
+            art: Some(art),
+            details: kuerzen(details),
         }
+    }
+
+    /// Next status for a bootstrap event: after a timeout or failure only `Bereit` (or a retry)
+    /// leaves `Fehler`, so the troubleshooting screen does not flicker.
+    pub(crate) fn folgend(&self, neu: TorStatus) -> TorStatus {
+        if self.phase == TorPhase::Fehler && neu.phase != TorPhase::Bereit {
+            return TorStatus {
+                prozent: neu.prozent,
+                details: if neu.details.is_empty() {
+                    self.details.clone()
+                } else {
+                    neu.details
+                },
+                ..self.clone()
+            };
+        }
+        neu
     }
 }
 
-/// German texts of the Tor setting and the failure dialog (one source for iOS and Android).
+fn kuerzen(s: &str) -> String {
+    s.chars().take(MAX_DETAILS).collect()
+}
+
+/// German texts around Tor (one source for iOS and Android; D-34: always on, no switch).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TorTexte {
-    /// Label of the switch.
-    pub einstellung: String,
-    /// Explanation under the switch.
+    /// Title of the Tor card in the settings.
+    pub titel: String,
+    /// Explanation on that card.
     pub erklaerung: String,
     /// Short note in the intro and the usage notes before registration (AE-17).
     pub hinweis: String,
-    /// Push note (AE-13): always shown with the switch, push bypasses Tor.
+    /// Push note (AE-13): push bypasses Tor.
     pub push_hinweis: String,
-    /// Title of the dialog after a Tor failure.
+    /// Heading of the start screen while Tor bootstraps.
+    pub start_titel: String,
+    /// Title of the troubleshooting screen.
     pub fehler_titel: String,
-    /// Body of that dialog.
+    /// Lead text of that screen.
     pub fehler_text: String,
-    /// Button that confirms the direct connection (calls `ohne_tor_verbinden`).
-    pub ohne_tor: String,
-    /// Button that keeps waiting for Tor.
-    pub weiter_versuchen: String,
+    /// Help points, in this order: internet, switch network, restricted networks, date/time, VPN.
+    pub hilfe: Vec<String>,
+    /// Heading of the technical status block.
+    pub details_titel: String,
+    /// Retry button (calls `tor_starten`).
+    pub erneut_versuchen: String,
 }
 
 #[uniffi::export]
 pub fn tor_texte() -> TorTexte {
     TorTexte {
-        einstellung: "Über Tor verbinden".into(),
-        erklaerung: "Die App verbindet sich über das Tor-Netzwerk mit dem Chat-Server. Dein \
-                     Netzbetreiber sieht dann nicht, dass du diesen Chat nutzt, und der Server \
-                     erfährt deine IP-Adresse nicht. Die Verbindung kann etwas langsamer sein."
+        titel: "Verbindung über Tor".into(),
+        erklaerung: "Die App verbindet sich immer über das Tor-Netzwerk mit dem Chat-Server. \
+                     Dein Netzbetreiber sieht dann nicht, dass du diesen Chat nutzt, und der \
+                     Server erfährt deine IP-Adresse nicht. Die Verbindung kann etwas langsamer \
+                     sein."
             .into(),
         hinweis: "Die App verbindet sich über Tor – dadurch etwas langsamer, aber sicherer.".into(),
         push_hinweis: "Wichtig: Benachrichtigungen laufen auch mit Tor über Apple bzw. Google, \
@@ -128,13 +189,29 @@ pub fn tor_texte() -> TorTexte {
                        möchtest, schalte die Benachrichtigungen aus; die App holt Nachrichten \
                        dann nur ab, während sie geöffnet ist."
             .into(),
-        fehler_titel: "Keine Verbindung über Tor".into(),
-        fehler_text: "Der Chat-Server ist über das Tor-Netzwerk gerade nicht erreichbar. Du \
-                      kannst es weiter versuchen oder dich bis zum nächsten App-Start ohne Tor \
-                      verbinden. Ohne Tor sieht der Server deine IP-Adresse."
+        start_titel: "Sichere Verbindung wird aufgebaut".into(),
+        fehler_titel: "Verbindungsprobleme".into(),
+        fehler_text: "Die App erreicht den Chat-Server gerade nicht über das Tor-Netzwerk. Ohne \
+                      Tor verbindet sie sich nicht – so bleibt deine IP-Adresse geschützt. Das \
+                      kannst du tun:"
             .into(),
-        ohne_tor: "Ohne Tor verbinden".into(),
-        weiter_versuchen: "Weiter versuchen".into(),
+        hilfe: vec![
+            "Prüfe, ob dein Gerät mit dem Internet verbunden ist, zum Beispiel indem du eine \
+             Webseite öffnest."
+                .into(),
+            "Wechsle zwischen WLAN und Mobilfunk oder versuche ein anderes WLAN.".into(),
+            "In manchen Netzen ist Tor gesperrt, etwa in Firmen-, Schul-, Hotel- oder \
+             öffentlichen WLANs und in einigen Ländern. Versuche es dann über Mobilfunk."
+                .into(),
+            "Prüfe Datum und Uhrzeit in den Einstellungen deines Geräts: Sie sollten \
+             automatisch eingestellt sein. Eine falsche Uhrzeit verhindert die Verbindung zu Tor."
+                .into(),
+            "Ein VPN, eine Firewall oder ein Werbeblocker kann Tor stören. Schalte sie testweise \
+             aus."
+                .into(),
+        ],
+        details_titel: "Status-Details".into(),
+        erneut_versuchen: "Erneut versuchen".into(),
     }
 }
 
@@ -165,6 +242,43 @@ pub struct Tor {
     client: tokio::sync::OnceCell<Arc<TorClient<PreferredRuntime>>>,
     status: Arc<Mutex<TorStatus>>,
     melder: Option<Melder>,
+    /// Counts bootstrap attempts; a watchdog or a failed bootstrap acts only for its own.
+    versuch: Arc<AtomicU64>,
+}
+
+/// Shared status handle for the background tasks.
+#[derive(Clone)]
+struct Meldung {
+    status: Arc<Mutex<TorStatus>>,
+    melder: Option<Melder>,
+}
+
+impl Meldung {
+    /// Applies a bootstrap event (`TorStatus::folgend`: `Fehler` sticks until `Bereit`).
+    fn melden(&self, neu: TorStatus) {
+        let mut s = self.status.lock().expect("tor status");
+        let neu = s.folgend(neu);
+        self.setzen_unter(&mut s, neu);
+    }
+
+    /// Sets the status as is (failure, retry).
+    fn setzen(&self, neu: TorStatus) {
+        let mut s = self.status.lock().expect("tor status");
+        self.setzen_unter(&mut s, neu);
+    }
+
+    fn setzen_unter(&self, s: &mut std::sync::MutexGuard<'_, TorStatus>, neu: TorStatus) {
+        if **s != neu {
+            **s = neu.clone();
+            if let Some(m) = &self.melder {
+                m(neu);
+            }
+        }
+    }
+
+    fn lesen(&self) -> TorStatus {
+        self.status.lock().expect("tor status").clone()
+    }
 }
 
 impl Tor {
@@ -178,7 +292,15 @@ impl Tor {
             client: tokio::sync::OnceCell::new(),
             status: Arc::new(Mutex::new(TorStatus::startet(0))),
             melder,
+            versuch: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    fn meldung(&self) -> Meldung {
+        Meldung {
+            status: self.status.clone(),
+            melder: self.melder.clone(),
+        }
     }
 
     pub fn onion(&self) -> &str {
@@ -189,15 +311,49 @@ impl Tor {
         self.status.lock().expect("tor status").clone()
     }
 
-    fn melden(status: &Arc<Mutex<TorStatus>>, melder: &Option<Melder>, neu: TorStatus) {
-        let mut s = status.lock().expect("tor status");
-        if *s != neu {
-            *s = neu.clone();
-            drop(s);
-            if let Some(m) = melder {
-                m(neu);
+    /// Starts one bootstrap attempt plus its watchdog: no `Bereit` within
+    /// [`ZEITLIMIT_VERBINDEN`] → `Fehler` (`Zeitlimit`, or `Blockiert` while Arti reports a
+    /// blockage); a failed bootstrap → `Fehler` (`Start`). Arti keeps trying in the background.
+    fn anstossen(&self, client: Arc<TorClient<PreferredRuntime>>) {
+        let n = self.versuch.fetch_add(1, Ordering::SeqCst) + 1;
+        let (m, versuch) = (self.meldung(), self.versuch.clone());
+        tokio::spawn(async move {
+            if let Err(e) = client.bootstrap().await
+                && versuch.load(Ordering::SeqCst) == n
+            {
+                let p = m.lesen().prozent;
+                m.setzen(TorStatus::fehler(TorFehlerart::Start, p, &e.to_string()));
             }
+        });
+        let (m, versuch) = (self.meldung(), self.versuch.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(ZEITLIMIT_VERBINDEN).await;
+            let jetzt = m.lesen();
+            if versuch.load(Ordering::SeqCst) == n
+                && matches!(jetzt.phase, TorPhase::Startet | TorPhase::Blockiert)
+            {
+                let art = if jetzt.phase == TorPhase::Blockiert {
+                    TorFehlerart::Blockiert
+                } else {
+                    TorFehlerart::Zeitlimit
+                };
+                m.setzen(TorStatus::fehler(art, jetzt.prozent, &jetzt.details));
+            }
+        });
+    }
+
+    /// „Erneut versuchen“ (D-34): starts Tor if needed; after `Fehler` or `Blockiert` a new
+    /// bootstrap attempt with a fresh watchdog. No effect while starting or ready.
+    pub async fn erneut_versuchen(&self) -> Ergebnis<()> {
+        let Some(c) = self.client.get() else {
+            return self.starten().await.map(|_| ());
+        };
+        let s = self.status();
+        if matches!(s.phase, TorPhase::Fehler | TorPhase::Blockiert) {
+            self.meldung().setzen(TorStatus::startet(s.prozent));
+            self.anstossen(c.clone());
         }
+        Ok(())
     }
 
     /// Creates the Arti client once and bootstraps it in the background; status changes go to
@@ -216,33 +372,31 @@ impl Tor {
                     .bootstrap_behavior(BootstrapBehavior::OnDemand)
                     .create_unbootstrapped_async()
                     .await
-                    .map_err(|_| {
-                        Self::melden(&self.status, &self.melder, TorStatus::fehler());
+                    .map_err(|e| {
+                        self.meldung().setzen(TorStatus::fehler(
+                            TorFehlerart::Start,
+                            0,
+                            &e.to_string(),
+                        ));
                         KlientFehler::tor()
                     })?;
                 // Progress → status; ends when the client is dropped.
                 let mut ereignisse = client.bootstrap_events();
-                let (status, melder) = (self.status.clone(), self.melder.clone());
+                let m = self.meldung();
                 tokio::spawn(async move {
                     while let Some(e) = ereignisse.next().await {
                         let prozent = (e.as_frac() * 100.0).clamp(0.0, 100.0) as u8;
                         let neu = if e.ready_for_traffic() {
                             TorStatus::bereit()
-                        } else if e.blocked().is_some() {
-                            TorStatus::blockiert(prozent)
+                        } else if let Some(b) = e.blocked() {
+                            TorStatus::blockiert(prozent, &b.to_string())
                         } else {
                             TorStatus::startet(prozent)
                         };
-                        Self::melden(&status, &melder, neu);
+                        m.melden(neu);
                     }
                 });
-                let c = client.clone();
-                let (status, melder) = (self.status.clone(), self.melder.clone());
-                tokio::spawn(async move {
-                    if c.bootstrap().await.is_err() {
-                        Self::melden(&status, &melder, TorStatus::fehler());
-                    }
-                });
+                self.anstossen(client.clone());
                 Ok(client)
             })
             .await
@@ -359,9 +513,9 @@ mod tests {
 
     #[test]
     fn push_hinweis_bei_tor_einstellung() {
-        // AE-13 point 2: the Tor setting states that push bypasses Tor, without playing it down.
+        // AE-13 point 2: the Tor card states that push bypasses Tor, without playing it down.
         let t = tor_texte();
-        assert_eq!(t.einstellung, "Über Tor verbinden");
+        assert_eq!(t.titel, "Verbindung über Tor");
         for teil in [
             "nicht über Tor",
             "Apple bzw. Google",
@@ -370,6 +524,52 @@ mod tests {
         ] {
             assert!(t.push_hinweis.contains(teil), "{teil}");
         }
+    }
+
+    #[test]
+    fn hilfe_texte_ohne_umweg_ohne_tor() {
+        // D-34: troubleshooting screen in German, no offer to connect without Tor.
+        let t = tor_texte();
+        assert_eq!(t.fehler_titel, "Verbindungsprobleme");
+        assert_eq!(t.erneut_versuchen, "Erneut versuchen");
+        assert_eq!(t.hilfe.len(), 5);
+        for (i, teil) in [
+            "Internet",
+            "WLAN und Mobilfunk",
+            "gesperrt",
+            "Datum und Uhrzeit",
+            "VPN",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(t.hilfe[i].contains(teil), "{teil}");
+        }
+        let alles = format!("{t:?}");
+        assert!(!alles.contains("Ohne Tor verbinden"));
+        assert!(!alles.contains("Über Tor verbinden"));
+    }
+
+    #[test]
+    fn fehler_bleibt_bis_bereit() {
+        let f = TorStatus::fehler(TorFehlerart::Zeitlimit, 40, "");
+        assert_eq!(f.art, Some(TorFehlerart::Zeitlimit));
+        // later progress keeps the failure (no flickering) but updates the percent/details
+        let n = f.folgend(TorStatus::blockiert(45, "clock skew"));
+        assert_eq!(n.phase, TorPhase::Fehler);
+        assert_eq!(n.art, Some(TorFehlerart::Zeitlimit));
+        assert_eq!((n.prozent, n.details.as_str()), (45, "clock skew"));
+        assert_eq!(n.folgend(TorStatus::bereit()), TorStatus::bereit());
+        // while starting, events apply as is
+        let s = TorStatus::startet(10).folgend(TorStatus::blockiert(12, "x"));
+        assert_eq!(
+            (s.phase, s.art),
+            (TorPhase::Blockiert, Some(TorFehlerart::Blockiert))
+        );
+        assert_eq!(
+            TorStatus::blockiert(1, &"a".repeat(1000)).details.len(),
+            MAX_DETAILS
+        );
     }
 
     #[test]

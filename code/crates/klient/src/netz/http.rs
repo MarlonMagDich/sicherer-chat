@@ -18,6 +18,15 @@ pub struct Direkt {
 }
 
 impl Direkt {
+    /// Direct connection for a local test server only (`localhost`, loopback address): devices
+    /// always reach the real server through Tor (D-34), so the core refuses anything else.
+    pub fn lokal(basis: &str) -> Ergebnis<Self> {
+        if !ist_lokal(basis) {
+            return Err(KlientFehler::intern("ohne tor nur lokal"));
+        }
+        Self::neu(basis)
+    }
+
     pub fn neu(basis: &str) -> Ergebnis<Self> {
         let basis = basis.trim_end_matches('/').to_owned();
         let https = basis.starts_with("https://");
@@ -40,6 +49,22 @@ impl Direkt {
             None
         };
         Ok(Self { basis, http, tls })
+    }
+}
+
+/// `http(s)://localhost…`, `http(s)://127.x.x.x…` or `http(s)://[::1]…`.
+pub fn ist_lokal(basis: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(basis) else {
+        return false;
+    };
+    match url.host_str() {
+        Some("localhost") => true,
+        Some(h) => h
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|a| a.is_loopback()),
+        None => false,
     }
 }
 

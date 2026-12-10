@@ -103,8 +103,9 @@ pub struct Klient {
     pub(crate) loeschung: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     /// Weak self reference for tasks that must outlive a call (remote wipe).
     pub(crate) selbst: std::sync::Weak<Klient>,
-    /// Transport choice Tor/direct of `neu` (BA-20); unset for `mit_transport` (tests).
-    pub(crate) wahl: std::sync::OnceLock<Arc<netz::Wahl>>,
+    /// The Tor transport of `neu` (BA-20, D-34); unset for a local test server and for
+    /// `mit_transport` (tests).
+    pub(crate) tor: std::sync::OnceLock<Arc<netz::Tor>>,
     /// App Attest / Play Integrity of the app (BA-21), see [`Klient::attestierung_setzen`].
     attestierer: StdMutex<Option<Arc<dyn kopplung::Attestierung>>>,
     /// Tests only: server device key instead of the pinned one (`geraete.rs`).
@@ -154,7 +155,7 @@ impl Klient {
             attrappe: AtomicBool::new(false),
             vorne: AtomicBool::new(true),
             loeschung: StdMutex::new(None),
-            wahl: std::sync::OnceLock::new(),
+            tor: std::sync::OnceLock::new(),
             attestierer: StdMutex::new(None),
             test_geraeteschluessel: StdMutex::new(None),
         })
@@ -211,7 +212,6 @@ impl Klient {
             if let Ok(mut e) = k.offen().await {
                 let _ = konto::schluessel_auffuellen(&k.api, &mut e).await;
             }
-            k.app_konfig_abgleichen().await;
         });
     }
 
@@ -235,22 +235,8 @@ impl Klient {
     }
 
     fn tor_ruhen(&self, ruhig: bool) {
-        if let Some(t) = self.wahl.get().and_then(|w| w.tor()) {
+        if let Some(t) = self.tor.get() {
             t.ruhen(ruhig);
-        }
-    }
-
-    /// Reads `GET /api/app` over the current path and keeps the server's Tor default for the
-    /// next start (BA-20 rollback flag; the user's own choice always wins).
-    pub(crate) async fn app_konfig_abgleichen(&self) {
-        let Some(w) = self.wahl.get() else { return };
-        if let Ok(v) = self
-            .api
-            .roh(netz::Methode::Get, "/api/app", None, None)
-            .await
-            && let Some(an) = v["tor_standard"].as_bool()
-        {
-            let _ = w.server_standard_setzen(an);
         }
     }
 
@@ -280,9 +266,11 @@ impl Klient {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Klient {
-    /// Core talking to `server` (e.g. `https://chat.marlonmagdich.de`), or through the built-in
-    /// Tor client to `onion` (`<56>.onion`, BA-20) when given; store in `verzeichnis` (app
-    /// sandbox, excluded from backups).
+    /// Core talking through the built-in Tor client to `onion` (`<56>.onion`, BA-20); Tor is
+    /// always on (D-34). Without `onion` only a local test server (`localhost`/loopback
+    /// `server`) is accepted, so no device ever reaches the real server without Tor. Store in
+    /// `verzeichnis` (app sandbox, excluded from backups); an old `netz.json` (switch and
+    /// server default of BA-20) is ignored and removed.
     #[uniffi::constructor]
     pub fn neu(
         server: String,
@@ -296,28 +284,26 @@ impl Klient {
             let m: netz::tor::Melder = Arc::new(move |s| b.tor_geaendert(s));
             m
         });
-        let tor = match onion {
-            Some(o) => Some(Arc::new(netz::Tor::neu(
-                &o,
-                std::path::Path::new(&verzeichnis),
-                melder,
-            )?)),
-            None => None,
+        let ordner = std::path::Path::new(&verzeichnis);
+        let _ = std::fs::remove_file(ordner.join("netz.json"));
+        let (transport, tor): (Arc<dyn Transport>, _) = match onion {
+            Some(o) => {
+                let t = Arc::new(netz::Tor::neu(&o, ordner, melder)?);
+                (t.clone(), Some(t))
+            }
+            None => (Arc::new(Direkt::lokal(&server)?), None),
         };
-        let wahl = Arc::new(netz::Wahl::neu(
-            Direkt::neu(&server)?,
-            tor,
-            std::path::Path::new(&verzeichnis),
-        ));
         let k = Self::mit_transport(
-            wahl.clone(),
+            transport,
             verzeichnis.into(),
             plattform,
             passkeys,
             beobachter,
             kern::passwort::STANDARD,
         );
-        let _ = k.wahl.set(wahl);
+        if let Some(t) = tor {
+            let _ = k.tor.set(t);
+        }
         Ok(k)
     }
 

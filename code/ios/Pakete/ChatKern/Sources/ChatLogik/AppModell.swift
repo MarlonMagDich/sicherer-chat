@@ -82,7 +82,7 @@ public final class AppModell {
             klient = k
             tor = k.torStatus()
             phase = k.eingerichtet() ? .gesperrt : .willkommen
-            if k.torEinstellung() { Task { try? await k.torStarten() } }
+            if tor?.phase != .aus { Task { try? await k.torStarten() } }
         } catch {
             phase = .defekt(Fehlertext.von(error))
         }

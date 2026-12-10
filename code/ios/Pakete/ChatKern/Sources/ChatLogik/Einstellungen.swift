@@ -12,7 +12,6 @@ public final class SicherheitsEinstellungen {
     public private(set) var einstellungen: Einstellungen?
     public private(set) var einladungen: Einladungen?
     public private(set) var neueEinladung: Einladung?
-    public private(set) var tor = false
     public private(set) var notfall = false
     public private(set) var versuche: FehlversucheAnsicht?
     public private(set) var blockierte: [BlockiertAnsicht] = []
@@ -30,7 +29,6 @@ public final class SicherheitsEinstellungen {
     public func laden() async {
         name = (try? await klient.benutzername()) ?? ""
         einstellungen = try? await klient.einstellungen()
-        tor = klient.torEinstellung()
         notfall = (try? klient.notfallEingerichtet()) ?? false
         versuche = klient.fehlversuche()
         blockierte = (try? await klient.blockierte()) ?? []
@@ -79,10 +77,6 @@ public final class SicherheitsEinstellungen {
         }
         if neueEinladung?.id == e.id { neueEinladung = nil }
         await einladungenLaden()
-    }
-
-    public func torSetzen(_ an: Bool) async {
-        await ausfuehren { try await klient.torEinstellen(an: an) }
     }
 
     public func loeschenNachSetzen(_ n: UInt32?) async {

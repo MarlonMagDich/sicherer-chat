@@ -4,6 +4,7 @@ mod gemeinsam;
 use std::sync::Arc;
 
 use gemeinsam::Testserver;
+use klient::Klient;
 use klient::api::{Api, NeuesGeraet};
 use klient::netz::{Direkt, Methode, Transport};
 use klient::sitzung::anmelden_mit;
@@ -106,4 +107,62 @@ async fn tls_gegen_produktion() {
 fn https_transport_baut() {
     assert!(Direkt::neu("https://chat.marlonmagdich.de").is_ok());
     assert!(Direkt::neu("ftp://x").is_err());
+}
+
+/// D-34: without an onion address only a local test server; the real server never directly.
+#[test]
+fn ohne_onion_nur_lokaler_testserver() {
+    use klient::netz::http::ist_lokal;
+    for a in [
+        "http://127.0.0.1:9",
+        "http://localhost:8080",
+        "https://[::1]:443/",
+    ] {
+        assert!(ist_lokal(a), "{a}");
+        assert!(Direkt::lokal(a).is_ok(), "{a}");
+    }
+    for a in [
+        "https://chat.marlonmagdich.de",
+        "http://10.0.0.1",
+        "http://127.0.0.1.nip.io",
+        "x",
+    ] {
+        assert!(!ist_lokal(a), "{a}");
+        assert!(Direkt::lokal(a).is_err(), "{a}");
+    }
+    let d = tempfile::tempdir().unwrap();
+    let v = d.path().to_string_lossy().to_string();
+    assert!(
+        Klient::neu(
+            "https://chat.marlonmagdich.de".into(),
+            None,
+            v.clone(),
+            None,
+            None,
+            None
+        )
+        .is_err()
+    );
+    let k = Klient::neu("http://127.0.0.1:9".into(), None, v, None, None, None).unwrap();
+    assert_eq!(k.tor_status().phase, klient::netz::TorPhase::Aus);
+}
+
+/// D-34: an old `netz.json` that chose the direct connection (BA-20 switch off, server default
+/// off) still connects via Tor, and the file is removed.
+#[test]
+fn altes_netz_json_mit_direktwahl_geht_ueber_tor() {
+    let d = tempfile::tempdir().unwrap();
+    let datei = d.path().join("netz.json");
+    std::fs::write(&datei, br#"{"tor":false,"server_standard":false}"#).unwrap();
+    let k = Klient::neu(
+        "https://chat.marlonmagdich.de".into(),
+        Some("zq3t42sqseby7yya6yag4jkbx3w2dbkuvlwfxwslgs6tebhsemizvvad.onion".into()),
+        d.path().to_string_lossy().to_string(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(k.tor_status().phase, klient::netz::TorPhase::Startet);
+    assert!(!datei.exists());
 }

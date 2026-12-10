@@ -62,12 +62,12 @@ impl KlientFehler {
         }
     }
 
-    /// Tor is on and the onion service is unreachable (BA-20). Never followed by a silent
-    /// fallback; the app offers „Ohne Tor verbinden“ only after the user confirms (D-26).
+    /// The onion service is unreachable over Tor (BA-20). There is no fallback (D-34); the app
+    /// shows „Verbindungsprobleme“ when the bootstrap fails.
     pub fn tor() -> Self {
         Self::Netzwerk {
             text: "Keine Verbindung über Tor. Der Chat-Server ist über das Tor-Netzwerk gerade \
-                   nicht erreichbar."
+                   nicht erreichbar. Bitte versuche es gleich noch einmal."
                 .to_owned(),
         }
     }

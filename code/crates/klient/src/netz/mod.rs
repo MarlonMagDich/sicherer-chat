@@ -10,12 +10,10 @@ use crate::fehler::Ergebnis;
 
 pub mod http;
 pub mod tor;
-pub mod wahl;
 pub mod ws;
 
 pub use http::Direkt;
-pub use tor::{Tor, TorPhase, TorStatus, TorTexte, tor_texte};
-pub use wahl::Wahl;
+pub use tor::{Tor, TorFehlerart, TorPhase, TorStatus, TorTexte, tor_texte};
 
 /// Boxed future returned by transport methods (object-safe async trait).
 pub type Zukunft<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
