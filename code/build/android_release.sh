@@ -22,7 +22,11 @@ commit="$(git rev-parse HEAD 2>/dev/null || echo unbekannt)"
 # No build path may reach the binaries: remap source, cargo and rustup homes, no debug info.
 cargo_home="$(cd "${CARGO_HOME:-$HOME/.cargo}" && pwd -P)"
 rustup_home="$(cd "${RUSTUP_HOME:-$HOME/.rustup}" && pwd -P)"
-export CARGO_TARGET_DIR="$quelle/target/android-release"
+# Fixed target dir, independent of the checkout path: vendored OpenSSL compiles its install dir
+# (inside the target dir) into libklient.so as a C string, which no remap flag reaches. Wiped per
+# build, so two builds never share output. Docker: the same path inside the container.
+export CARGO_TARGET_DIR="${ANDROID_RELEASE_ZIEL:-/var/tmp/sicherer-chat-android-release}"
+rm -rf "$CARGO_TARGET_DIR"
 export RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$rustup_home=/rustup --remap-path-prefix=$quelle=/src/code -C debuginfo=0"
 export CARGO_PROFILE_RELEASE_DEBUG=0
 

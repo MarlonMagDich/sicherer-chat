@@ -41,7 +41,9 @@ echo "$a"
 if [ "$a" = "$b" ]; then
   echo "reproduzierbar: ja (2 Builds, gleiche Prüfsummen)"
 else
-  echo "reproduzierbar: NEIN" >&2
+  echo "reproduzierbar: NEIN (Ausgaben: ${REPRO_ORDNER:-/var/tmp}/repro-android-letzter)" >&2
+  rm -rf "${REPRO_ORDNER:-/var/tmp}/repro-android-letzter" && mkdir -p "${REPRO_ORDNER:-/var/tmp}/repro-android-letzter"
+  cp -r "$arbeit/aus-a" "$arbeit/aus-bb" "${REPRO_ORDNER:-/var/tmp}/repro-android-letzter/"
   echo "$b" >&2
   for f in "$arbeit"/aus-a/*.apk "$arbeit"/aus-a/*.aab; do
     python3 -I build/apk_vergleichen.py zwei "$f" "$arbeit/aus-bb/$(basename "$f")" | head -40 >&2 || true
