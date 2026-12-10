@@ -10,7 +10,7 @@ struct Wurzel: View {
         Group {
             switch app.phase {
             case .start:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).seite()
+                TorStartAnsicht()
             case .willkommen:
                 Willkommen()
             case .registrieren:
@@ -34,6 +34,9 @@ struct Wurzel: View {
                 }
                 .padding().frame(maxHeight: .infinity).seite()
             }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if app.torLaedt && app.phase != .start { TorLeiste(status: app.tor!) }
         }
         .animation(.default, value: app.phase)
         .alert(Geraetewarnung.titel, isPresented: Binding(get: { geraet.warnungZeigen && app.phase != .start },

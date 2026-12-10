@@ -31,7 +31,7 @@ struct EinstellungenAnsicht: View {
             Einstellungskarte("Entsperren", "\(Geraeteschluessel.biometrieName), Passkey, Passphrase und automatisches Sperren.") {
                 NavigationLink("Entsperren einstellen", value: Ziel.entsperren).buttonStyle(.zweit)
             }
-            TorKarte(modell: modell)
+            TorKarte()
             SicherheitsKarten(modell: modell)
             Einstellungskarte("Sicherheitsprüfung", "KI-gestützte Sicherheitsprüfung, kein professionelles Audit.") {
                 NavigationLink("Mehr zur Sicherheit", value: Ziel.sicherheit).buttonStyle(.zweit)

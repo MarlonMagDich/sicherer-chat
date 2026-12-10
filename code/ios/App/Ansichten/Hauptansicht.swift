@@ -51,7 +51,6 @@ struct Hauptansicht: View {
                 .tag(2)
             }
             .tint(Color.akzent)
-            .modifier(TorDialog())
         }
     }
 }

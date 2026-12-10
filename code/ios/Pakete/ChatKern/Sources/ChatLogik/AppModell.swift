@@ -30,6 +30,8 @@ public final class AppModell {
     public private(set) var chatStand = 0
     public private(set) var zuletztGeaenderterChat: String?
     public private(set) var tor: TorStatus?
+    /// Tor is still bootstrapping (progress bar above the screens, D-34).
+    public var torLaedt: Bool { tor.map { $0.phase == .startet || $0.phase == .blockiert } ?? false }
     /// Shown once after a remote wipe or account deletion on the welcome screen.
     public var hinweis: String?
     /// APNs device token (hex) of this app installation, once iOS handed it over.

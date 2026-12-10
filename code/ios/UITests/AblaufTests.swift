@@ -36,6 +36,18 @@ final class AblaufTests: XCTestCase {
         kontaktPerCode()
         nachricht()
         einmal()
+        torOhneSchalter()
+    }
+
+    /// D-34: Tor is always on – the settings show the card without a switch.
+    private func torOhneSchalter() {
+        XCTContext.runActivity(named: "Tor ohne Schalter") { _ in
+            tab("Einstellungen")
+            let karte = app.descendants(matching: .any)["tor"]
+            XCTAssertTrue(karte.waitForExistence(timeout: 10))
+            XCTAssertEqual(app.switches.matching(identifier: "tor").count, 0, "Schalter „Über Tor verbinden“ noch da")
+            XCTAssertFalse(app.staticTexts["Über Tor verbinden"].exists)
+        }
     }
 
     /// AE-16: with the window-level screen protection on, taps still work; the screenshot

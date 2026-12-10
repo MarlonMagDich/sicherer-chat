@@ -2,45 +2,79 @@ import ChatLogik
 import Klient
 import SwiftUI
 
-/// Tor failure dialog (BA-20, D-26: never a silent fallback).
-struct TorDialog: ViewModifier {
-    @Environment(AppModell.self) private var app
-    @State private var gezeigt: TorPhase?
-
-    func body(content: Content) -> some View {
-        let t = torTexte()
-        let fehler = app.tor.map { $0.phase == .fehler || $0.phase == .blockiert } ?? false
-        content.alert(t.fehlerTitel, isPresented: Binding(get: { fehler && gezeigt != app.tor?.phase },
-                                                          set: { if !$0 { gezeigt = app.tor?.phase } })) {
-            Button(t.weiterVersuchen) {
-                gezeigt = app.tor?.phase
-                Task { try? await app.klient?.torStarten() }
-            }
-            Button(t.ohneTor, role: .destructive) {
-                gezeigt = app.tor?.phase
-                Task { await app.klient?.ohneTorVerbinden() }
-            }
-        } message: {
-            Text(t.fehlerText)
-        }
-    }
-}
-
-/// Tor card in the settings (status and explanation).
+/// Tor card in the settings: always on (D-34), explanation, push note and live status.
 struct TorKarte: View {
     @Environment(AppModell.self) private var app
-    let modell: SicherheitsEinstellungen
 
     var body: some View {
         let t = torTexte()
         VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-            Toggle(t.einstellung, isOn: Binding(get: { modell.tor }, set: { an in Task { await modell.torSetzen(an) } }))
-                .font(.kartentitel).disabled(modell.laeuft).accessibilityIdentifier("tor")
+            Label(t.titel, systemImage: "network.badge.shield.half.filled")
+                .font(.kartentitel).accessibilityIdentifier("tor")
             Text(t.erklaerung).font(.info).foregroundStyle(Color.leise)
             Text(t.pushHinweis).font(.info).foregroundStyle(Color.leise)
-            if let s = app.tor, modell.tor { Text(s.text).font(.footnote).foregroundStyle(Color.leise) }
+            if let s = app.tor {
+                if s.phase == .startet || s.phase == .blockiert {
+                    TorFortschritt(status: s)
+                } else {
+                    Text(s.text).font(.footnote).foregroundStyle(Color.leise)
+                        .accessibilityIdentifier("tor-status")
+                }
+            }
         }
         .karte()
+    }
+}
+
+/// Tor bootstrap progress: bar plus phase text (D-34: every loading spot shows progress).
+struct TorFortschritt: View {
+    let status: TorStatus
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.xs) {
+            ProgressView(value: Double(status.prozent), total: 100).tint(Color.akzent)
+            Text(status.text).font(.info).foregroundStyle(Color.leise)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(status.text)
+        .accessibilityIdentifier("tor-fortschritt")
+    }
+}
+
+/// Start screen while the core opens: Tor is starting with progress and phase text.
+struct TorStartAnsicht: View {
+    @Environment(AppModell.self) private var app
+
+    var body: some View {
+        let t = torTexte()
+        VStack(spacing: Tokens.Abstand.m) {
+            Image(systemName: "network.badge.shield.half.filled")
+                .font(.system(size: 44)).foregroundStyle(Color.akzent).accessibilityHidden(true)
+            Text(t.startTitel).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+            if let s = app.tor, s.phase != .aus {
+                TorFortschritt(status: s)
+            } else {
+                ProgressView()
+            }
+            Text(t.hinweis).font(.info).foregroundStyle(Color.leise).multilineTextAlignment(.center)
+        }
+        .padding(Tokens.Abstand.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .seite()
+    }
+}
+
+/// Thin bar above every screen while Tor bootstraps, so waiting is never silent (D-34).
+struct TorLeiste: View {
+    let status: TorStatus
+
+    var body: some View {
+        TorFortschritt(status: status)
+            .padding(.horizontal, Tokens.Abstand.m)
+            .padding(.vertical, Tokens.Abstand.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
     }
 }
 

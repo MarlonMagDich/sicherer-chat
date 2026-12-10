@@ -72,7 +72,7 @@ struct SicherheitAnsicht: View {
                     "Schlüsselaustausch hybrid aus X25519 und ML-KEM-768, damit spätere Quantencomputer mitgeschnittene Nachrichten nicht entschlüsseln können.",
                     "Konten und Geräte sind zusätzlich mit ML-DSA-65 unterschrieben. Die Signaturen einzelner Nachrichten sind vorerst klassisch (Ed25519).",
                     "Mit der Sicherheitsnummer oder dem QR-Code prüfst du, dass du wirklich mit deinem Kontakt schreibst.",
-                    "Standardmäßig läuft die Verbindung über Tor; der Server sieht dann nicht, von welcher IP-Adresse du kommst.",
+                    "Die Verbindung läuft immer über Tor; der Server sieht nicht, von welcher IP-Adresse du kommst.",
                 ], id: \.self) { Text("• " + $0) }
             }
             .karte()

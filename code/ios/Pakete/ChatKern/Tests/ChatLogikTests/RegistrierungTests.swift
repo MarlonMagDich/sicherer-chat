@@ -86,6 +86,18 @@ final class RegistrierungTests: XCTestCase {
         XCTAssertNil(w.meldung)
     }
 
+    /// D-34: the local test server runs without Tor (no bar); a bootstrapping Tor shows the bar.
+    @MainActor func testTorLeisteNurWaehrendDesStarts() async {
+        let a = app()
+        a.starten()
+        XCTAssertEqual(a.tor?.phase, .aus)
+        XCTAssertFalse(a.torLaedt)
+        a.meldenTor(TorStatus(phase: .startet, prozent: 30, text: "…", art: nil, details: ""))
+        XCTAssertTrue(a.torLaedt)
+        a.meldenTor(TorStatus(phase: .bereit, prozent: 100, text: "Verbunden über Tor.", art: nil, details: ""))
+        XCTAssertFalse(a.torLaedt)
+    }
+
     @MainActor func testFormularRegeln() async throws {
         let a = app()
         a.starten()
