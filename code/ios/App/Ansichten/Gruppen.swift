@@ -72,6 +72,7 @@ struct GruppeInfoAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
+        .ladeAnzeige(modell.istLaden)
         .confirmationDialog("Willst du die Gruppe wirklich verlassen? Du bekommst danach keine Nachrichten mehr.",
                             isPresented: $verlassenFragen, titleVisibility: .visible) {
             if !modell.einzigerAdmin {
@@ -185,6 +186,7 @@ struct GruppeNeuAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
+        .ladeAnzeige(modell.istLaden)
         .onChange(of: pfadZiel) { _, g in if g != nil { zurueck() } }
     }
 }
@@ -197,7 +199,7 @@ struct MitgliederHinzufuegen: View {
 
     var body: some View {
         Group {
-            if let g { GruppeNeuAnsicht(modell: GruppeWahl(klient: klient, bestehend: g)) } else { ProgressView() }
+            if let g { GruppeNeuAnsicht(modell: GruppeWahl(klient: klient, bestehend: g)) } else { LadeAnzeige() }
         }
         .task { g = try? await klient.gruppe(gruppe: gruppe) }
     }

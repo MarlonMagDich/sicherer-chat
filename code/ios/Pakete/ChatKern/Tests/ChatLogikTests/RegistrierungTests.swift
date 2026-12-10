@@ -125,6 +125,25 @@ final class RegistrierungTests: XCTestCase {
         XCTAssertEqual(t.hilfe.count, 5)
     }
 
+    /// T10: every load ends with the indicator off, also when the server is unreachable.
+    @MainActor func testLadenEndetImmer() async {
+        let a = app()
+        a.starten()
+        let k = a.klient!
+        let chats = Chatliste(klient: k)
+        await chats.laden()
+        XCTAssertFalse(chats.istLaden)
+        let kontakte = KontakteModell(klient: k)
+        await kontakte.laden()
+        XCTAssertFalse(kontakte.istLaden)
+        let chat = ChatModell(klient: k, gruppe: "unbekannt")
+        await chat.abholen()
+        XCTAssertFalse(chat.istLaden)
+        let einstellungen = SicherheitsEinstellungen(klient: k)
+        await einstellungen.laden()
+        XCTAssertFalse(einstellungen.istLaden)
+    }
+
     @MainActor func testFormularRegeln() async throws {
         let a = app()
         a.starten()

@@ -39,6 +39,7 @@ struct NotfallAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
+        .ladeAnzeige(modell.istLaden)
     }
 }
 

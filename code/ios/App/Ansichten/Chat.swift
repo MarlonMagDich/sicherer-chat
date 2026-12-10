@@ -80,6 +80,7 @@ struct ChatAnsicht: View {
             Task { await bildSenden(neu) }
         }
         .task { await modell.abholen() }
+        .ladeAnzeige(modell.istLaden && modell.nachrichten.isEmpty, text: "Nachrichten werden geladen …")
         .onChange(of: app.chatStand) { _, _ in
             if app.zuletztGeaenderterChat == modell.gruppe { Task { await modell.laden() } }
         }
@@ -125,8 +126,10 @@ struct ChatAnsicht: View {
                         Button("Bild") { fotoWahl = true }
                         Button("Datei") { dateiWahl = true }
                     } label: {
-                        Image(systemName: modell.sendet ? "ellipsis" : "paperclip")
-                            .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
+                        Group {
+                            if modell.sendet { ProgressView() } else { Image(systemName: "paperclip") }
+                        }
+                        .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
                     }
                     .accessibilityLabel("Bild oder Datei senden")
                     .disabled(modell.pausiert || modell.sendet)
@@ -151,12 +154,18 @@ struct ChatAnsicht: View {
                     // Icon instead of a text button: on the iPhone SE the field otherwise gets
                     // so narrow that „Nachricht schreiben“ is cut off.
                     Button { Task { await modell.senden() } } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title)
-                            .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
+                        Group {
+                            if modell.sendet {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "arrow.up.circle.fill").font(.title)
+                            }
+                        }
+                        .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
                     }
                     .foregroundStyle(modell.sendenMoeglich ? Color.akzent : Color.leise)
                     .disabled(!modell.sendenMoeglich)
-                    .accessibilityLabel("Senden")
+                    .accessibilityLabel(modell.sendet ? "Wird gesendet" : "Senden")
                     .accessibilityIdentifier("senden")
                 }
             }
@@ -281,6 +290,7 @@ struct Anhang: View {
     let modell: ChatModell
     @State private var bild: UIImage?
     @State private var laedt = false
+    @State private var bildLaedt = false
     @State private var fehler: String?
     @State private var export: Exportdatei?
 
@@ -296,6 +306,7 @@ struct Anhang: View {
                         Rectangle().fill(Color.rand).frame(height: 120)
                     }
                 }
+                .overlay { if bildLaedt { ProgressView().accessibilityLabel("Bild wird geladen") } }
                 .frame(maxWidth: 240, maxHeight: 320)
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.radius))
                 .accessibilityLabel(d.name)
@@ -304,13 +315,19 @@ struct Anhang: View {
                 Image(systemName: Texte.istBild(d.typ) ? "photo" : "doc")
                 Text(d.name).lineLimit(1)
                 Text(Texte.groesse(d.groesse)).foregroundStyle(Color.leise)
-                Button(laedt ? "Lädt …" : "Speichern") { Task { await speichern() } }.disabled(laedt)
+                Button { Task { await speichern() } } label: {
+                    if laedt { HStack(spacing: 4) { ProgressView(); Text("Lädt …") } } else { Text("Speichern") }
+                }
+                .disabled(laedt)
             }
             .font(.footnote)
             Fehlerzeile(text: fehler)
         }
         .task {
-            if Texte.istBild(d.typ), bild == nil, let daten = try? await modell.dateiLaden(n) { bild = UIImage(data: daten) }
+            guard Texte.istBild(d.typ), bild == nil else { return }
+            bildLaedt = true
+            if let daten = try? await modell.dateiLaden(n) { bild = UIImage(data: daten) }
+            bildLaedt = false
         }
         .fileExporter(isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }),
                       document: export, contentType: .data, defaultFilename: d.name) { _ in export = nil }

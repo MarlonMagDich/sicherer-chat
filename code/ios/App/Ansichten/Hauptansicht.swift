@@ -115,6 +115,7 @@ struct ChatlisteAnsicht: View {
         }
         .refreshable { await modell.aktualisieren() }
         .task { await modell.laden() }
+        .ladeAnzeige(modell.istLaden && !modell.geladen)
         .onChange(of: app.chatStand) { _, _ in Task { await modell.laden() } }
         .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
     }

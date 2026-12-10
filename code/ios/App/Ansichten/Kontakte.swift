@@ -55,6 +55,7 @@ struct KontakteAnsicht: View {
         .accessibilityIdentifier("kontakte")
         .refreshable { await modell.laden() }
         .task { await modell.laden() }
+        .ladeAnzeige(modell.istLaden)
         .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
     }
 }
@@ -127,6 +128,7 @@ struct KontaktDetail: View {
             await modell.laden()
             if let k = modell.kontakt(gruppe) { stufe = await modell.stufe(k.name) }
         }
+        .ladeAnzeige(modell.istLaden)
         .confirmationDialog("Kontakt endgültig löschen?", isPresented: $loeschenFragen, titleVisibility: .visible) {
             Button("Endgültig löschen", role: .destructive) {
                 Task {
@@ -200,6 +202,7 @@ struct SicherheitsnummerKarte: View {
         }
         .karte()
         .task { await modell.laden() }
+        .ladeAnzeige(modell.istLaden)
     }
 }
 
@@ -344,6 +347,7 @@ struct AnfragenAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await liste.laden() }
+        .ladeAnzeige(liste.istLaden)
         .onChange(of: app.kontakteStand) { _, _ in Task { await liste.laden() } }
     }
 }

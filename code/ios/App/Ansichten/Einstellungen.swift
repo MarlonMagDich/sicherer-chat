@@ -72,6 +72,7 @@ struct EinstellungenAnsicht: View {
             await modell.laden()
             await modell.einladungenLaden()
         }
+        .ladeAnzeige(modell.istLaden)
     }
 
     @ViewBuilder private var einladungen: some View {

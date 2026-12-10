@@ -30,7 +30,12 @@ public final class KontakteModell {
         }
     }
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         do {
             _ = try? await klient.eingangAbholen()
             kontakte = try await klient.schluesselPruefen().sorted { $0.name < $1.name }
@@ -202,7 +207,12 @@ public final class SicherheitsnummerModell {
         self.name = name
     }
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         do {
             ansicht = try await klient.sicherheitsnummer(gruppe: gruppe)
         } catch {
@@ -275,7 +285,12 @@ public final class GruppeModell {
         return n == 1 ? "1 Mitglied" : "\(n) Mitglieder"
     }
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         do {
             gruppe = try await klient.gruppe(gruppe: id)
         } catch {
@@ -325,7 +340,12 @@ public final class GruppeWahl {
         return t.isEmpty ? kontakte : kontakte.filter { $0.name.lowercased().contains(t) }
     }
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         let mitglieder = Set(bestehend?.mitglieder.map(\.name) ?? [])
         kontakte = ((try? await klient.kontakte()) ?? []).filter { !mitglieder.contains($0.name) }
             .sorted { $0.name < $1.name }

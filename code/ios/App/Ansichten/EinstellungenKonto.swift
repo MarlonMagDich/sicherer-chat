@@ -65,6 +65,7 @@ struct GeraeteAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
+        .ladeAnzeige(modell.istLaden)
         .confirmationDialog("Gerät entfernen?", isPresented: Binding(get: { entfernen != nil }, set: { if !$0 { entfernen = nil } }),
                             titleVisibility: .visible, presenting: entfernen) { g in
             Button("Gerät entfernen", role: .destructive) { Task { await modell.entfernen(g); offen = nil } }

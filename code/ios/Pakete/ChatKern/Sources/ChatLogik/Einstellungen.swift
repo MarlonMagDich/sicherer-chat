@@ -26,7 +26,12 @@ public final class SicherheitsEinstellungen {
         (nil, "Aus"), (5, "Nach 5 Fehlversuchen"), (10, "Nach 10 Fehlversuchen"), (20, "Nach 20 Fehlversuchen"),
     ]
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         name = (try? await klient.benutzername()) ?? ""
         einstellungen = try? await klient.einstellungen()
         notfall = (try? klient.notfallEingerichtet()) ?? false
@@ -132,7 +137,12 @@ public final class GeraeteModell {
 
     public static func name(_ g: GeraetAnsicht) -> String { g.name.isEmpty ? "Unbenanntes Gerät" : g.name }
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         do {
             geraete = try await klient.geraete()
         } catch {
@@ -217,7 +227,12 @@ public final class MeldenModell {
 
     public var zaehler: String { "\(gewaehlt.count) von höchstens 20 ausgewählt" }
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         let k = try? await klient.kontakte().first { $0.gruppe == gruppe }
         istKontakt = k != nil
         if let k { titel = k.name } else { titel = (try? await klient.gruppe(gruppe: gruppe))?.name ?? "" }

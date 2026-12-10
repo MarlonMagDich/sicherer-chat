@@ -200,3 +200,36 @@ struct Fehlerzeile: View {
         }
     }
 }
+
+/// Loading indicator (D-34, AE-18): spinner with text in a small floating capsule. Appears only
+/// after 0.3 s so quick local reloads do not flicker, and never shifts the content.
+struct LadeAnzeige: View {
+    var text = "Wird geladen …"
+    @State private var sichtbar = false
+
+    var body: some View {
+        HStack(spacing: Tokens.Abstand.s) {
+            ProgressView()
+            Text(text).font(.info).foregroundStyle(Color.leise)
+        }
+        .padding(.horizontal, Tokens.Abstand.m)
+        .padding(.vertical, Tokens.Abstand.s)
+        .background(.bar, in: Capsule())
+        .opacity(sichtbar ? 1 : 0)
+        .task {
+            try? await Task.sleep(for: .milliseconds(300))
+            withAnimation { sichtbar = true }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("lade-anzeige")
+    }
+}
+
+extension View {
+    /// `LadeAnzeige` at the top of the screen while `laedt`.
+    func ladeAnzeige(_ laedt: Bool, text: String = "Wird geladen …") -> some View {
+        overlay(alignment: .top) {
+            if laedt { LadeAnzeige(text: text).padding(.top, Tokens.Abstand.s) }
+        }
+    }
+}

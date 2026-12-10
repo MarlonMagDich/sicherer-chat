@@ -272,6 +272,10 @@ final class AblaufTests: XCTestCase {
             eingabe.typeText("Hallo aus dem Simulator")
             app.buttons["senden"].tap()
             XCTAssertTrue(sichtbar("Antwort: Hallo aus dem Simulator").waitForExistence(timeout: 60))
+            // T10: loading indicators end; the send button is back after sending.
+            XCTAssertTrue(app.descendants(matching: .any)["lade-anzeige"].waitForNonExistence(timeout: 15),
+                          "Ladeanzeige bleibt stehen")
+            XCTAssertEqual(app.buttons["senden"].label, "Senden")
             bild("10-chat")
         }
     }

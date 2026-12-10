@@ -13,7 +13,12 @@ public final class Chatliste {
 
     public init(klient: Klient) { self.klient = klient }
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         do {
             chats = try await klient.chats().sorted { $0.aktivitaetMs > $1.aktivitaetMs }
             fehler = nil
@@ -81,7 +86,12 @@ public final class ChatModell {
         return "Selbstlöschung: \(regelText(r: r))" + (regel == nil ? " (Standard)" : "")
     }
 
+    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
+    public private(set) var istLaden = false
+
     public func laden() async {
+        istLaden = true
+        defer { istLaden = false }
         do {
             zeile = try await klient.chats().first { $0.gruppe == gruppe }
             nachrichten = try await klient.nachrichten(gruppe: gruppe)
@@ -100,6 +110,7 @@ public final class ChatModell {
 
     /// Fetch new messages from the server, then reload.
     public func abholen() async {
+        istLaden = true
         try? await klient.abholen(gruppe: gruppe)
         await laden()
     }
