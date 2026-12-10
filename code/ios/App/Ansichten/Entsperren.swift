@@ -49,8 +49,9 @@ struct EntsperrenAnsicht: View {
                 .font(.info).foregroundStyle(Color.leise).padding(.top, Tokens.Abstand.s)
         }
         .task {
-            // Face ID right away when it is set up.
-            if modell.mitGeraet && !modell.wartet() { versuchen(.geraet) } else { feld = true }
+            // AE-17: never scan on launch; Face ID only via „Mit Face ID entsperren“. Without
+            // Face ID the passphrase field gets the focus.
+            if !modell.mitGeraet { feld = true }
         }
         .confirmationDialog("Ohne Passphrase lässt sich nichts wiederherstellen.", isPresented: $vergessen,
                             titleVisibility: .visible) {
