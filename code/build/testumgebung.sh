@@ -15,7 +15,7 @@ cargo build -p server --release --locked -q
 cargo build -p klient --example gegenstelle --release --locked -q
 
 export CHAT_DATEN="$ordner/daten" CHAT_ADRESSE="127.0.0.1:$port" CHAT_ATTESTIERUNG=aus \
-  CHAT_REGISTRIERUNG=einladung CHAT_TOR_STANDARD=aus
+  CHAT_REGISTRIERUNG=einladung
 mkdir -p "$CHAT_DATEN"
 target/release/server >"$ordner/server.log" 2>&1 &
 server=$!

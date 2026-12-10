@@ -164,11 +164,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn app_konfig_meldet_tor_standard() {
+    async fn keine_tor_vorgabe_mehr() {
+        // D-34: Tor is always on in the apps; the BA-20 flag endpoint is gone (old builds
+        // ignore the failed request and stay on Tor).
         let antwort = holen("/api/app").await;
-        assert_eq!(antwort.status(), StatusCode::OK);
-        let body = antwort.into_body().collect().await.unwrap().to_bytes();
-        assert_eq!(&body[..], br#"{"tor_standard":true}"#);
+        assert_eq!(antwort.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test(flavor = "multi_thread")]
