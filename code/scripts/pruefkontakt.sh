@@ -36,6 +36,8 @@ start)
 	lxc 'install -d -m 755 /opt/sicherer-chat-pruefkontakt'
 	scp -q -o BatchMode=yes target/release/examples/pruefkontakt \
 		"root@${HOST}:/opt/sicherer-chat-pruefkontakt/pruefkontakt"
+	# umask 077 makes the built binary 700; the unit runs as a DynamicUser.
+	lxc 'chmod 755 /opt/sicherer-chat-pruefkontakt/pruefkontakt'
 	if lxc 'test -f /var/lib/sicherer-chat-pruefkontakt/konto/tresor.db'; then
 		einladung=""
 	else
