@@ -186,20 +186,28 @@ struct PassphraseKarte: View {
             // without expiry and into Universal Clipboard (D-35).
             Text(vorschlag.text).font(.body.monospaced())
                 .padding(.top, Tokens.Abstand.xs)
-            HStack {
-                Button(kopiert ? "Kopiert" : "Kopieren") {
-                    Zwischenablage.geheimKopieren(vorschlag.text)
-                    kopiert = true
-                }
-                .buttonStyle(.zweit).accessibilityIdentifier("passphrase-kopieren")
-                if let neu {
-                    Button("Neuer Vorschlag") { kopiert = false; neu() }.buttonStyle(.zweit)
-                }
+            // Side by side when both fit on one line each, otherwise stacked (iPhone SE).
+            ViewThatFits(in: .horizontal) {
+                HStack { passphraseKnoepfe }
+                VStack(alignment: .leading) { passphraseKnoepfe }
             }
             Text("Wird nach 60 Sekunden aus der Zwischenablage gelöscht.")
                 .font(.info).foregroundStyle(Color.leise)
         }
         .karte()
+    }
+
+    @ViewBuilder private var passphraseKnoepfe: some View {
+        Button(kopiert ? "Kopiert" : "Kopieren") {
+            Zwischenablage.geheimKopieren(vorschlag.text)
+            kopiert = true
+        }
+        .buttonStyle(.zweit).fixedSize()
+        .transaction { $0.animation = nil }  // no cross-fade ghost of the old label
+        .accessibilityIdentifier("passphrase-kopieren")
+        if let neu {
+            Button("Neuer Vorschlag") { kopiert = false; neu() }.buttonStyle(.zweit).fixedSize()
+        }
     }
 }
 

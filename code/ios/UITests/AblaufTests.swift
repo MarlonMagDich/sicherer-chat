@@ -53,6 +53,7 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(karte.waitForExistence(timeout: 10))
             XCTAssertEqual(app.switches.matching(identifier: "tor").count, 0, "Schalter „Über Tor verbinden“ noch da")
             XCTAssertFalse(app.staticTexts["Über Tor verbinden"].exists)
+            hinscrollen(karte)
             bild("tor-karte")
             // T09: troubleshooting screen also in settings, German help and retry.
             tippen(app.buttons["verbindungsprobleme-oeffnen"])
@@ -60,6 +61,8 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Datum und Uhrzeit")).firstMatch.exists)
             XCTAssertTrue(app.buttons["tor-erneut"].exists)
             bild("verbindungsprobleme")
+            hinscrollen(app.buttons["tor-erneut"])
+            bild("verbindungsprobleme-unten")
         }
     }
 
