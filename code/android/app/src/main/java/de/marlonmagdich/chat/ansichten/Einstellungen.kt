@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.marlonmagdich.chat.dienste.Geraeteeinstellungen
 import de.marlonmagdich.chat.dienste.QrCodeBild
 import de.marlonmagdich.chat.dienste.QrScanner
 import de.marlonmagdich.chat.gestaltung.Abschnitt
@@ -110,6 +111,7 @@ fun EinstellungenAnsicht(app: AppModell, k: Klient) {
                 Einstellungskarte("Entsperren", "Fingerabdruck/Gesicht, Passkey, Passphrase und automatisches Sperren.") {
                     Knopf("Entsperren einstellen", Modifier.testTag("entsperren-einstellen"), Knopfart.ZWEIT) { nav.zu(Ziel.Entsperren) }
                 }
+                BildschirmschutzKarte()
                 TorKarte(app)
                 SicherheitsKarten(modell)
                 Einstellungskarte("Sicherheitsprüfung", "KI-gestützte Sicherheitsprüfung, kein professionelles Audit.") {
@@ -209,6 +211,23 @@ private fun Einladungen(modell: SicherheitsEinstellungen) {
 }
 
 /** Tor card in the settings: always on (D-34), explanation, push note and live status. */
+/** „Bildschirmschutz“ (BA-25 T01): FLAG_SECURE for the whole app, on by default, this device only. */
+@Composable
+fun BildschirmschutzKarte() {
+    val c = LocalContext.current
+    Einstellungskarte(
+        "Bildschirmschutz",
+        "Verhindert Bildschirmfotos und Bildschirmaufnahmen der App und verdeckt sie in der App-Übersicht. Gilt nur für dieses Gerät.",
+    ) {
+        Schalter("Bildschirmschutz", Geraeteeinstellungen.bildschirmschutz, tag = "bildschirmschutz") { an ->
+            Geraeteeinstellungen.bildschirmschutzSetzen(c, an)
+        }
+        if (!Geraeteeinstellungen.bildschirmschutz) {
+            Fliesstext("Ausgeschaltet: Andere Apps und Personen mit Zugriff auf dieses Gerät können Bildschirmfotos deiner Chats machen. Einmal-Nachrichten bleiben trotzdem geschützt.", klein = true)
+        }
+    }
+}
+
 @Composable
 fun TorKarte(app: AppModell) {
     val nav = LokaleNavigation.current
@@ -237,8 +256,7 @@ fun TorKarte(app: AppModell) {
 
 /**
  * Security cards of the settings: emergency passphrase, failed attempts, self-destruct default
- * and changing the passphrase. (Screen protection and the insecure-device setting follow in a
- * later section.)
+ * and changing the passphrase. (Screen protection: [BildschirmschutzKarte].)
  */
 @Composable
 fun SicherheitsKarten(modell: SicherheitsEinstellungen) {
