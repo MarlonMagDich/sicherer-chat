@@ -52,6 +52,7 @@ class Anwendung : Application() {
             }
         })
         Dienste.pushStarten(this)
+        de.marlonmagdich.chat.dienste.Zwischenablage.aufraeumen(this)
     }
 
     companion object {

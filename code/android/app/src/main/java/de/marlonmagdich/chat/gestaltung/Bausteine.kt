@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
@@ -319,5 +322,25 @@ fun MitLadeAnzeige(laedt: Boolean, modifier: Modifier = Modifier, text: String =
     Box(modifier) {
         inhalt()
         LadeAnzeige(laedt, Modifier.align(Alignment.TopCenter), text)
+    }
+}
+
+/** Segmented choice (iOS `.segmented` picker): one of a few options. */
+@Composable
+fun <T> Auswahl(optionen: List<Pair<T, String>>, gewaehlt: T, modifier: Modifier = Modifier, onWahl: (T) -> Unit) {
+    val f = Farbe
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
+        optionen.forEachIndexed { i, (wert, text) ->
+            SegmentedButton(
+                selected = wert == gewaehlt,
+                onClick = { onWahl(wert) },
+                shape = SegmentedButtonDefaults.itemShape(i, optionen.size),
+                icon = {},
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = f.knopf, activeContentColor = f.knopfText, activeBorderColor = f.feldRand,
+                    inactiveContainerColor = f.flaeche, inactiveContentColor = f.text, inactiveBorderColor = f.feldRand,
+                ),
+            ) { Text(text, style = Schrift.info, maxLines = 1) }
+        }
     }
 }

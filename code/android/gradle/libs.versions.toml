@@ -17,6 +17,7 @@ jna = "5.19.1"
 coroutines = "1.11.0"
 zxing = "3.5.4"
 junit = "4.13.2"
+robolectric = "4.18.1"
 androidx-junit = "1.3.0"
 test-runner = "1.7.0"
 
@@ -24,6 +25,7 @@ test-runner = "1.7.0"
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-icons = { module = "androidx.compose.material:material-icons-extended" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
@@ -41,10 +43,12 @@ credentials-play = { module = "androidx.credentials:credentials-play-services-au
 mlkit-barcode = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkit-barcode" }
 play-integrity = { module = "com.google.android.play:integrity", version.ref = "integrity" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebase-messaging" }
-jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+jna-android = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 junit = { module = "junit:junit", version.ref = "junit" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+jna-jvm = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 androidx-junit = { module = "androidx.test.ext:junit", version.ref = "androidx-junit" }
 test-runner = { module = "androidx.test:runner", version.ref = "test-runner" }
 

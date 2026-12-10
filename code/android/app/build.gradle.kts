@@ -62,6 +62,8 @@ android {
 
     testOptions {
         animationsDisabled = true
+        // Robolectric screen tests (BildschirmTest) render the real screens on the JVM.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -73,6 +75,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    implementation(libs.compose.icons)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
@@ -90,12 +93,26 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.coroutines.android)
     implementation(libs.zxing.core)
-    implementation("${libs.jna.get()}@aar")
+    implementation("${libs.jna.android.get()}@aar")
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    // Host JNA (desktop natives) for the host libklient in JVM tests.
+    testImplementation(libs.jna.jvm)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.test.runner)
     debugImplementation(libs.compose.ui.test.manifest)
+}
+
+// JVM tests load the host core library (code/target/release/libklient.so, `cargo build -p klient --release`).
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1536m"
+    systemProperty("jna.library.path", rootProject.file("../target/release").absolutePath)
+    systemProperty("bildschirme", layout.buildDirectory.dir("bildschirme").get().asFile.absolutePath)
+    systemProperty("robolectric.graphicsMode", "NATIVE")
+    systemProperty("robolectric.pixelCopyRenderMode", "hardware")
 }
