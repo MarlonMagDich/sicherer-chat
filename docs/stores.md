@@ -85,7 +85,7 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
 - **DSA (EU Digital Services Act): Trader** – name, address, phone and e-mail exactly as in
   `code/web/impressum.html` (phone and e-mail must be verified in App Store Connect once).
 
-### Export compliance (answered per build: `usesNonExemptEncryption` = true via the API; no Info.plist key, D-31)
+### Export compliance (Info.plist `ITSAppUsesNonExemptEncryption` = NO, D-31)
 | Question in App Store Connect | Answer |
 |---|---|
 | Does your app use encryption? | Yes |
@@ -94,7 +94,7 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
 | Available in France? | No (France excluded, D-29) |
 US EAR: mass-market encryption software (5D992.c, License Exception ENC §740.17(b)(1)); no CCATS needed.
 Apple may still ask for documentation on the first upload; answer it with this table.
-Apple has no documentation path for this case: the API refuses an `appEncryptionDeclaration` unless proprietary crypto or availability in France (409, 10.12.2026), so there is no `ITSEncryptionExportComplianceCode`, and the plist key YES without a code fails upload validation (ITMS-90592). Hence no plist key; after each upload, once the build is processed: `werkzeuge/asc-api.sh PATCH /v1/builds/<id>` with `{"data":{"type":"builds","id":"<id>","attributes":{"usesNonExemptEncryption":true}}}`. Year-end self-classification report to BIS stays due (EAR 740.17(b)(1)).
+Apple has no documentation path for this case: the API refuses an `appEncryptionDeclaration` unless proprietary crypto or availability in France (409, 10.12.2026), so there is no `ITSEncryptionExportComplianceCode`; YES without a code fails upload validation (ITMS-90592), and the build field `usesNonExemptEncryption` = true does not stick without a declaration. Apple defines NO as encryption „exempt from export compliance documentation requirements“, which is this case, so the key is NO (build 7 was set to `false` via the API). The year-end self-classification report to BIS (EAR 740.17(b)(1)) stays due.
 
 ## App Review (T07)
 Guideline checks: account deletion in the app (Einstellungen → Konto → „Konto löschen“, 5.1.1(v)); user-generated

@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Zum Scannen von QR-Codes für Kontakte, Sicherheitsnummern und neue Geräte.</string>
 	<key>NSFaceIDUsageDescription</key>
