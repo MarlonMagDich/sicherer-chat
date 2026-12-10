@@ -116,7 +116,7 @@ on the LXC `docker compose exec -T server /app/server einladung`, then update th
 > It answers every text with „Antwort: <your text>“.
 > Report/block: Kontakte → tap the contact → „Melden“ / „Kontakt blockieren“ (groups: group info → „Melden“). Delete account: Einstellungen → „Konto löschen“.
 > The app requires App Attest (real device); it does not run in the simulator against our server.
-> Connections go through Tor by default (Einstellungen → Tor); the first connection can take up to a minute.
+> Connections always go through Tor (no switch); the first connection can take up to a minute and the app shows the progress. If Tor cannot connect, the app shows „Verbindungsprobleme“ with help and „Erneut versuchen“.
 
 Contact information for App Review: name, phone and e-mail as in the imprint.
 
