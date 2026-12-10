@@ -54,7 +54,12 @@ enum Start {
     /// Screen protection (AE-16): always on; UI tests switch it on with `CHAT_BILDSCHUTZ=1` only, so
     /// the layout and App Store screenshots keep their content.
     static var bildschutz: Bool {
-        !uiTest || ProcessInfo.processInfo.environment["CHAT_BILDSCHUTZ"] == "1"
+        !uiTest || ["1", "sichtbar"].contains(ProcessInfo.processInfo.environment["CHAT_BILDSCHUTZ"] ?? "")
+    }
+
+    /// UI tests only: protection layers in place but not blanked (layout check, AU-10).
+    static var bildschutzSichtbar: Bool {
+        uiTest && ProcessInfo.processInfo.environment["CHAT_BILDSCHUTZ"] == "sichtbar"
     }
 
     static var uiTest: Bool {

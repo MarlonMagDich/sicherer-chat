@@ -49,6 +49,18 @@ final class AblaufTests: XCTestCase {
         bild("bildschutz-an")
     }
 
+    /// AU-10: same protection layers, not blanked – the screenshot `bildschutz-layout` must show
+    /// the screen in place (it was drawn shifted by half a screen).
+    func testBildschutzLayout() throws {
+        app.launchEnvironment["CHAT_BILDSCHUTZ"] = "sichtbar"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["willkommen"].waitForExistence(timeout: 30))
+        bild("bildschutz-layout-1")
+        app.buttons["Konto erstellen"].tap()
+        XCTAssertTrue(sichtbar("Möchtest du Benachrichtigungen?").waitForExistence(timeout: 5))
+        bild("bildschutz-layout-2")
+    }
+
     // MARK: Steps
 
     /// App Store screenshots (BA-23/T09): fresh account, demo partner „lena“ with natural

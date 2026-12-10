@@ -73,21 +73,36 @@ enum Fensterschutz {
     private(set) static var aktiv = false
     private static weak var fenster: UIWindow?
 
+    private static weak var leinwand: CALayer?
+
     static func anwenden(_ w: UIWindow) {
         guard fenster !== w, let oben = w.layer.superlayer else { return }
-        let feld = UITextField()
-        feld.isSecureTextEntry = true
+        let feld = UITextField(frame: .zero)
+        // UI tests (`CHAT_BILDSCHUTZ=sichtbar`): same layer setup, not blanked, so the layout
+        // review sees whether the window is drawn in place.
+        feld.isSecureTextEntry = !Start.bildschutzSichtbar
         feld.isUserInteractionEnabled = false
-        feld.translatesAutoresizingMaskIntoConstraints = false
         w.addSubview(feld)
-        NSLayoutConstraint.activate([feld.centerXAnchor.constraint(equalTo: w.centerXAnchor),
-                                     feld.centerYAnchor.constraint(equalTo: w.centerYAnchor)])
+        feld.layoutIfNeeded()
         oben.addSublayer(feld.layer)
         // iOS 17+: the secure canvas is the last sublayer (before: the first).
-        guard let leinwand = feld.layer.sublayers?.last else { return }
-        leinwand.addSublayer(w.layer)
+        guard let l = feld.layer.sublayers?.last else { return }
+        l.addSublayer(w.layer)
         fenster = w
+        leinwand = l
         aktiv = true
+        ausrichten()
+    }
+
+    /// The canvas does not sit at the screen origin (the field centres its text), so the window
+    /// would be drawn shifted (AU-10). Cancel the offset with a sublayer transform; view frames
+    /// and hit testing stay untouched. Called again on every layout pass of the probe.
+    static func ausrichten() {
+        guard let l = leinwand, let w = fenster, let oben = l.superlayer?.superlayer else { return }
+        l.sublayerTransform = CATransform3DIdentity
+        let p = oben.convert(CGPoint.zero, from: l)
+        let soll = w.frame.origin
+        l.sublayerTransform = CATransform3DMakeTranslation(soll.x - p.x, soll.y - p.y, 0)
     }
 }
 
@@ -97,6 +112,10 @@ private struct FensterSonde: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if let w = window { Fensterschutz.anwenden(w) }
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            Fensterschutz.ausrichten()
         }
     }
     func makeUIView(context: Context) -> Sonde { Sonde() }
