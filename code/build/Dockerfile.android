@@ -55,6 +55,7 @@ RUN curl -fsSL -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/
  && rm -rf $CARGO_HOME/registry $CARGO_HOME/git
 
 # Writable for any uid (docker run --user), nothing secret inside.
-RUN chmod -R a+rwX /opt/cargo /opt/rustup && mkdir -p /opt/gradle && chmod a+rwX /opt/gradle
+RUN chmod -R a+rwX /opt/cargo /opt/rustup && chmod -R a+rX /opt/android-sdk /opt/jdk \
+ && mkdir -p /opt/gradle && chmod a+rwX /opt/gradle
 
 WORKDIR /src/code
