@@ -24,6 +24,8 @@ ablauf:
   auto_weiter: true
   parallel_worktrees: true
   max_parallel: 2
+  fehler_abnahme: false
+  selbst_ausrollen: true
   # modell_wahl: auto        # BA-20; fest | auto; missing = Werkstatt default (off = fest)
 
 sprache: {} # BA-13; missing = Werkstatt default (Werkstatt settings)
@@ -42,9 +44,10 @@ secrets: [] # names only; values in the vault under kv/werkstatt/sicherer-chat/�
 # approval table of the steering service (web page „Zugänge“ / project settings). An older list
 # here was transferred into that table once (durch: projekt.yaml); later additions have no effect.
 
-ziele: # target systems (BA-11)
+ziele:
+  # target systems (BA-11)
   - name: produktiv
-    host: 192.168.2.242          # LXC 114 sicherer-chat
+    host: 192.168.2.242 # LXC 114 sicherer-chat
     ssh_user: root
     pfad: /opt/sicherer-chat
     ssh_schluessel: ssh-deploy
