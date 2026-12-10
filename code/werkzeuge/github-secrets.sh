@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies vault values into GitHub Actions secrets (D-21, BA-14 T07). Values go from
+# Copies vault values into GitHub Actions secrets (D-21, BA-14 T07, BA-25 T07). Values go from
 # `werkstatt-zugang wert` straight into `gh secret set` via stdin: never printed, never on disk,
 # never in argv. Missing vault entries are skipped with a notice (the workflow then skips the
 # step that needs them).
@@ -15,10 +15,18 @@ done
 
 # GitHub secret  ←  vault entry  field
 ZUORDNUNG=(
+	# Android (BA-25/T07): upload key (PKCS12, alias in field benutzer), Play upload service
+	# account, Firebase client values and the Play Integrity project number (built into the app,
+	# not secret – they are readable in every APK – but kept with their entries).
 	"ANDROID_KEYSTORE_B64 android-upload-schluessel keystore"
 	"ANDROID_KEYSTORE_PASSWORT android-upload-schluessel passwort"
-	"GOOGLE_SERVICES_JSON fcm-google-services json"
-	"PLAY_DIENSTKONTO_JSON play-dienstkonto json"
+	"ANDROID_KEY_ALIAS android-upload-schluessel benutzer"
+	"PLAY_DIENSTKONTO_JSON google-play-dienstkonto json"
+	"FCM_PROJEKT fcm-dienstkonto projekt"
+	"FCM_APP_ID fcm-dienstkonto app_id"
+	"FCM_API_KEY fcm-dienstkonto api_key"
+	"FCM_ABSENDER fcm-dienstkonto absender"
+	"INTEGRITY_PROJEKT play-integrity projekt_nummer"
 	# iOS (BA-23/T08): shared entries (admin, 09.12.2026); App Store Connect team key + team id;
 	# p8 is stored on one line and rebuilt to PEM (pem_neu) on the way.
 	"APPLE_TEAM_ID gemeinsam/apple-team team_id"
@@ -59,6 +67,10 @@ for z in "${ZUORDNUNG[@]}"; do
 	read -r name eintrag feld <<<"$z"
 	if ! grep -qE "(^|/)${eintrag} " <<<"$vorhanden"; then
 		echo "skipped $name: vault entry $eintrag missing"
+		continue
+	fi
+	if ! grep -E "(^|/)${eintrag} " <<<"$vorhanden" | grep -qE "Felder:.*[ ,]${feld}\*?(,|$)"; then
+		echo "skipped $name: field $feld missing in $eintrag"
 		continue
 	fi
 	if [[ "$feld" == p8 ]]; then

@@ -1,0 +1,2 @@
+# Google Play (BA-25/T07). The service account JSON comes from the secret PLAY_DIENSTKONTO_JSON.
+package_name("de.marlonmagdich.chat")

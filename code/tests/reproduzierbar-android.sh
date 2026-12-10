@@ -9,7 +9,8 @@ docker=0
 if [ "${1:-}" = "--docker" ]; then docker=1; shift; fi
 ref="$(git rev-parse "${1:-HEAD}")"
 wurzel="$(git rev-parse --show-toplevel)"
-arbeit="$(mktemp -d "${TMPDIR:-/tmp}/repro-android.XXXXXX")"
+# On disk, not in /tmp (often a small tmpfs): each build needs several GB of Rust and Gradle output.
+arbeit="$(mktemp -d "${REPRO_ORDNER:-/var/tmp}/repro-android.XXXXXX")"
 aufraeumen() {
   for d in a bb; do git -C "$wurzel" worktree remove --force "$arbeit/$d" 2>/dev/null || true; done
   rm -rf "$arbeit"

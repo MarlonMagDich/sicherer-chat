@@ -1,0 +1,37 @@
+# Android release lanes (BA-25/T07, D-21). Called by .github/workflows/android.yml.
+#   PLAY_DIENSTKONTO_JSON  service account with „Releases verwalten“ (secret)
+#   AAB                    signed bundle to upload
+#   PLAY_SPUR              internal (default) | alpha (closed test, T09) | production
+#   PLAY_STATUS            draft (until the app was published once) | completed
+#   PLAY_EINTRAG           "true": also upload listing texts and images (metadata/android/de-DE)
+default_platform(:android)
+
+platform :android do
+  lane :hochladen do
+    eintrag = ENV["PLAY_EINTRAG"] == "true"
+    upload_to_play_store(
+      json_key_data: ENV.fetch("PLAY_DIENSTKONTO_JSON"),
+      aab: ENV.fetch("AAB"),
+      track: ENV.fetch("PLAY_SPUR", "internal"),
+      release_status: ENV.fetch("PLAY_STATUS", "draft"),
+      metadata_path: "fastlane/metadata/android",
+      skip_upload_metadata: !eintrag,
+      skip_upload_changelogs: !eintrag,
+      skip_upload_images: !eintrag,
+      skip_upload_screenshots: !eintrag,
+      skip_upload_apk: true
+    )
+  end
+
+  # Moves the release of a track to another one (e.g. alpha → production after acceptance).
+  lane :befoerdern do
+    upload_to_play_store(
+      json_key_data: ENV.fetch("PLAY_DIENSTKONTO_JSON"),
+      track: ENV.fetch("PLAY_SPUR"),
+      track_promote_to: ENV.fetch("PLAY_ZIEL"),
+      release_status: ENV.fetch("PLAY_STATUS", "completed"),
+      skip_upload_aab: true, skip_upload_apk: true, skip_upload_metadata: true,
+      skip_upload_changelogs: true, skip_upload_images: true, skip_upload_screenshots: true
+    )
+  end
+end

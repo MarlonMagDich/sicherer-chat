@@ -1,0 +1,145 @@
+# Android release (BA-25/T07, D-21): reproducible build in the pinned image (code/build/Dockerfile.android),
+# checksums of the unsigned APK/AAB, signing of the AAB with the upload key and upload to Google Play
+# with fastlane `supply` (internal track as draft by default). Each uploaded version gets a GitHub
+# release `android-<versionName>-<versionCode>` with pruefsummen.txt and the unsigned APK/AAB.
+# Secrets come from the vault via code/werkzeuge/github-secrets.sh: ANDROID_KEYSTORE_B64,
+# ANDROID_KEYSTORE_PASSWORT, ANDROID_KEY_ALIAS, PLAY_DIENSTKONTO_JSON, FCM_*, INTEGRITY_PROJEKT.
+# Without the upload secrets the job builds and publishes the checksums as an artifact only.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "code/android/**"
+      - "code/crates/**"
+      - "code/Cargo.lock"
+      - "code/rust-toolchain.toml"
+      - "code/build/android.sh"
+      - "code/build/android_release.sh"
+      - "code/build/bindings.sh"
+      - "code/build/Dockerfile.android"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+    inputs:
+      spur:
+        description: "Play track"
+        type: choice
+        options: [internal, alpha, production]
+        default: internal
+      status:
+        description: "Release status (draft until the app was published once)"
+        type: choice
+        options: [draft, completed]
+        default: draft
+      eintrag:
+        description: "Also upload listing texts and images (fastlane supply metadata)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # GitHub release with the checksums
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      ANDROID_KEYSTORE_PASSWORT: ${{ secrets.ANDROID_KEYSTORE_PASSWORT }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      PLAY_DIENSTKONTO_JSON: ${{ secrets.PLAY_DIENSTKONTO_JSON }}
+      FCM_PROJEKT: ${{ secrets.FCM_PROJEKT }}
+      FCM_APP_ID: ${{ secrets.FCM_APP_ID }}
+      FCM_API_KEY: ${{ secrets.FCM_API_KEY }}
+      FCM_ABSENDER: ${{ secrets.FCM_ABSENDER }}
+      INTEGRITY_PROJEKT: ${{ secrets.INTEGRITY_PROJEKT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # versionCode = number of commits
+
+      - name: Secrets present?
+        id: zugang
+        run: |
+          schluessel=false; play=false
+          if [ -n "$ANDROID_KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORT" ]; then schluessel=true; fi
+          if [ "$schluessel" = true ] && [ -n "$PLAY_DIENSTKONTO_JSON" ]; then play=true; fi
+          [ "$schluessel" = true ] || echo "::notice::Upload key missing – build and checksums only (code/werkzeuge/github-secrets.sh)"
+          [ "$play" = true ] || echo "::notice::Play service account missing – no upload to Google Play (code/werkzeuge/github-secrets.sh)"
+          echo "schluessel=$schluessel" >> "$GITHUB_OUTPUT"
+          echo "da=$play" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Pinned build image
+        uses: docker/build-push-action@v6
+        with:
+          context: code/build
+          file: code/build/Dockerfile.android
+          tags: sicherer-chat-android
+          load: true
+          cache-from: type=gha,scope=android-image
+          cache-to: type=gha,scope=android-image,mode=max
+
+      - name: Reproducible release build (unsigned APK + AAB, checksums)
+        run: |
+          mkdir -p "$RUNNER_TEMP/aus"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e FCM_PROJEKT -e FCM_APP_ID -e FCM_API_KEY -e FCM_ABSENDER -e INTEGRITY_PROJEKT \
+            -v "$GITHUB_WORKSPACE:/src" -v "$RUNNER_TEMP/aus:/aus" -w /src/code sicherer-chat-android \
+            bash -c 'git config --global --add safe.directory /src && bash build/android_release.sh /aus'
+          grep -v '^# FCM_API_KEY' "$RUNNER_TEMP/aus/pruefsummen.txt" >> "$GITHUB_STEP_SUMMARY"
+          name="$(sed -n 's/^# Sicherer Chat Android \([^ ]*\) (versionCode \([0-9]*\)).*/\1-\2/p' "$RUNNER_TEMP/aus/pruefsummen.txt")"
+          echo "VERSION=$name" >> "$GITHUB_ENV"
+
+      - name: Unsigned build and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ env.VERSION }}
+          path: ${{ runner.temp }}/aus
+          retention-days: 90
+
+      - name: Sign the AAB with the upload key
+        if: steps.zugang.outputs.schluessel == 'true'
+        run: |
+          ks="$RUNNER_TEMP/upload.p12"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$ks"
+          cp "$RUNNER_TEMP"/aus/*-unsigned.aab "$RUNNER_TEMP/signiert.aab"
+          jarsigner -storetype PKCS12 -keystore "$ks" -storepass:env ANDROID_KEYSTORE_PASSWORT \
+            -keypass:env ANDROID_KEYSTORE_PASSWORT -sigalg SHA256withRSA -digestalg SHA-256 \
+            "$RUNNER_TEMP/signiert.aab" "${ANDROID_KEY_ALIAS:-upload}" >/dev/null
+          rm -f "$ks"
+          jarsigner -verify "$RUNNER_TEMP/signiert.aab" >/dev/null
+          echo "AAB=$RUNNER_TEMP/signiert.aab" >> "$GITHUB_ENV"
+
+      - name: fastlane
+        if: steps.zugang.outputs.da == 'true'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: code/android
+
+      - name: Upload to Google Play
+        if: steps.zugang.outputs.da == 'true'
+        working-directory: code/android
+        env:
+          PLAY_SPUR: ${{ inputs.spur || 'internal' }}
+          PLAY_STATUS: ${{ inputs.status || 'draft' }}
+          PLAY_EINTRAG: ${{ inputs.eintrag && 'true' || 'false' }}
+        run: bundle exec fastlane android hochladen
+
+      - name: Publish checksums (GitHub release)
+        if: steps.zugang.outputs.da == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -v '^# FCM_API_KEY' "$RUNNER_TEMP/aus/pruefsummen.txt" > "$RUNNER_TEMP/notiz.md"
+          gh release create "android-$VERSION" --prerelease --target "$GITHUB_SHA" \
+            --title "Android $VERSION" --notes-file "$RUNNER_TEMP/notiz.md" \
+            "$RUNNER_TEMP"/aus/pruefsummen.txt "$RUNNER_TEMP"/aus/*-unsigned.apk "$RUNNER_TEMP"/aus/*-unsigned.aab
