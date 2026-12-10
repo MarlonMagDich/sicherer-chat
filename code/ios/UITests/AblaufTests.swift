@@ -177,6 +177,10 @@ final class AblaufTests: XCTestCase {
             let text = (pass.value as? String) ?? ""
             let teile = text.split(separator: " ").map(String.init)
             XCTAssertEqual(teile.count, 13, "12 Wörter und eine Zahl")
+            // AE-17/D-35: copy button with the 60-second hint.
+            XCTAssertTrue(sichtbar("Wird nach 60 Sekunden aus der Zwischenablage gelöscht.").exists)
+            tippen(app.buttons["passphrase-kopieren"])
+            XCTAssertEqual(app.buttons["passphrase-kopieren"].label, "Kopiert")
             bild("04-formular")
             schalterAn(app.switches["verstanden"])
             tippen(app.buttons["weiter"])

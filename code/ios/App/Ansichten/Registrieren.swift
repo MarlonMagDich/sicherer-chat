@@ -1,6 +1,7 @@
 import ChatLogik
 import Klient
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Account creation in guided steps (port of Registrieren.svelte, BA-16 content).
 struct RegistrierenAnsicht: View {
@@ -139,6 +140,7 @@ struct Punkt: View {
 struct PassphraseKarte: View {
     let vorschlag: Vorschlag
     var neu: (() -> Void)?
+    @State private var kopiert = false
 
     private var teile: [(text: String, nummer: Int?)] {
         var n = 0
@@ -179,11 +181,22 @@ struct PassphraseKarte: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("passphrase")
             .accessibilityValue(vorschlag.text)
-            Text(vorschlag.text).font(.body.monospaced()).textSelection(.enabled)
+            // No text selection: the system copy menu would put it on the general pasteboard
+            // without expiry and into Universal Clipboard (D-35).
+            Text(vorschlag.text).font(.body.monospaced())
                 .padding(.top, Tokens.Abstand.xs)
-            if let neu {
-                Button("Neuer Vorschlag", action: neu).buttonStyle(.zweit)
+            HStack {
+                Button(kopiert ? "Kopiert" : "Kopieren") {
+                    Zwischenablage.geheimKopieren(vorschlag.text)
+                    kopiert = true
+                }
+                .buttonStyle(.zweit).accessibilityIdentifier("passphrase-kopieren")
+                if let neu {
+                    Button("Neuer Vorschlag") { kopiert = false; neu() }.buttonStyle(.zweit)
+                }
             }
+            Text("Wird nach 60 Sekunden aus der Zwischenablage gelöscht.")
+                .font(.info).foregroundStyle(Color.leise)
         }
         .karte()
     }
@@ -212,5 +225,18 @@ extension Ton {
         case .gut: return .gut
         case .schlecht: return .gefahr
         }
+    }
+}
+
+/// Clipboard for secrets (D-35): only on this device (no Universal Clipboard / Handoff) and
+/// removed by the system after 60 seconds.
+enum Zwischenablage {
+    static let frist: TimeInterval = 60
+
+    static func geheimKopieren(_ text: String) {
+        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]], options: [
+            .localOnly: true,
+            .expirationDate: Date().addingTimeInterval(frist),
+        ])
     }
 }
