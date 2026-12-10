@@ -99,6 +99,8 @@ pub struct TorTexte {
     pub einstellung: String,
     /// Explanation under the switch.
     pub erklaerung: String,
+    /// Short note in the intro and the usage notes before registration (AE-17).
+    pub hinweis: String,
     /// Push note (AE-13): always shown with the switch, push bypasses Tor.
     pub push_hinweis: String,
     /// Title of the dialog after a Tor failure.
@@ -119,6 +121,7 @@ pub fn tor_texte() -> TorTexte {
                      Netzbetreiber sieht dann nicht, dass du diesen Chat nutzt, und der Server \
                      erfährt deine IP-Adresse nicht. Die Verbindung kann etwas langsamer sein."
             .into(),
+        hinweis: "Die App verbindet sich über Tor – dadurch etwas langsamer, aber sicherer.".into(),
         push_hinweis: "Wichtig: Benachrichtigungen laufen auch mit Tor über Apple bzw. Google, \
                        nicht über Tor. Apple bzw. Google sehen dadurch, wann eine Nachricht für \
                        dich ankommt, aber nicht von wem und nicht den Inhalt. Wenn du das nicht \

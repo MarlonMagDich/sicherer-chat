@@ -163,6 +163,7 @@ final class AblaufTests: XCTestCase {
             app.buttons["Nein, danke"].tap()
             XCTAssertTrue(sichtbar("Gut zu wissen").waitForExistence(timeout: 5))
             bild("03-hinweise")
+            XCTAssertTrue(app.descendants(matching: .any)["tor-hinweis"].exists, "Tor-Hinweis fehlt")
             app.buttons["Verstanden, weiter"].tap()
 
             let feld = app.textFields["einladung"]

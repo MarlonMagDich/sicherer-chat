@@ -43,3 +43,12 @@ struct TorKarte: View {
         .karte()
     }
 }
+
+/// „Die App verbindet sich über Tor …“ in the usage notes and the intro (AE-17).
+struct TorHinweis: View {
+    var body: some View {
+        Label(torTexte().hinweis, systemImage: "network.badge.shield.half.filled")
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("tor-hinweis")
+    }
+}

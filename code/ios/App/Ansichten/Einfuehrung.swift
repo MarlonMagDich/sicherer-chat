@@ -15,6 +15,7 @@ struct Einfuehrung: View {
             case 1:
                 Text(name.isEmpty ? "Willkommen!" : "Willkommen, \(name)!").titel()
                 Text("Dein Konto ist fertig. In zwei kurzen Schritten zeigen wir dir, wie du Leute hinzufügst und schreibst.")
+                TorHinweis()
                 if let k = app.klient, Geraeteschluessel.verfuegbar {
                     FaceIdAngebot(modell: Entsperrwege(klient: k))
                 }

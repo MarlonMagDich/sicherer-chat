@@ -50,6 +50,7 @@ struct RegistrierenAnsicht: View {
             Punkt("Nur auf diesem Gerät.", "Konto, Kontakte und Nachrichten liegen verschlüsselt auf diesem iPhone – nicht in der iCloud und nicht im Backup. Löschst du die App, sind sie hier weg.")
             Punkt("Neues Handy?", "Verbinde es mit deinem Konto: auf dem alten Gerät unter Einstellungen → Geräte → „Gerät hinzufügen“, auf dem neuen „Mit bestehendem Konto verbinden“.")
             Punkt("Mehrere Geräte.", "Auf dieselbe Weise nutzt du den Chat gleichzeitig auf Handy und Tablet.")
+            TorHinweis()
             Punkt("Verschlüsselt auf dem Gerät.", "Was auf deinem Gerät gespeichert ist, ist mit AES-256 verschlüsselt; den Schlüssel leitet Argon2id aus deiner Passphrase ab. Symmetrische Verschlüsselung mit 256 Bit gilt nach heutigem Stand auch gegen Quantencomputer als sicher – so gut wie deine Passphrase und wie sicher du sie aufbewahrst.")
             Button("Verstanden, weiter") { modell.schritt = .formular }.buttonStyle(.haupt)
             Button("Zurück") { modell.schritt = .frage }.buttonStyle(.zweit)
