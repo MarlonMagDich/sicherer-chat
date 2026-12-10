@@ -13,6 +13,7 @@ fun wert(name: String): String =
 android {
     namespace = "de.marlonmagdich.chat"
     ndkVersion = "30.0.16248370" // strips libklient.so; same NDK as build/android.sh in CI
+    buildToolsVersion = "36.1.0" // pinned for the reproducible build (build/Dockerfile.android)
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -21,7 +22,8 @@ android {
         applicationId = "de.marlonmagdich.chat"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
+        // Release builds: number of commits (build/android_release.sh), reproducible from the source.
+        versionCode = wert("VERSION_CODE").ifEmpty { "1" }.toInt()
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -43,7 +45,16 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("String", "TESTSERVER", "\"\"")
+            // Reproducible build (BA-25 T06): no VCS file with checkout details in the APK.
+            vcsInfo.include = false
         }
+    }
+
+    // The dependency block is encrypted with a Google key per build and would break the
+    // byte-identical rebuild (BA-25 T06).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     buildFeatures {

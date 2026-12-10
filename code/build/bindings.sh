@@ -10,8 +10,8 @@ ziel="${1:-build/bindungen}"
 
 cargo build -p klient --release --locked -q
 case "$(uname -s)" in
-  Darwin) bibliothek=target/release/libklient.dylib ;;
-  *) bibliothek=target/release/libklient.so ;;
+  Darwin) bibliothek="${CARGO_TARGET_DIR:-target}/release/libklient.dylib" ;;
+  *) bibliothek="${CARGO_TARGET_DIR:-target}/release/libklient.so" ;;
 esac
 
 for sprache in swift kotlin; do

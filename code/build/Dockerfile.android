@@ -1,0 +1,60 @@
+# Pinned toolchain for the reproducible Android release build (BA-25 T06).
+# Every input is fixed by version and checksum: base image digest, JDK, Android command-line tools
+# (sdkmanager then verifies platform, build tools and NDK itself), rustup + rust-toolchain.toml,
+# cargo-ndk (--locked), Gradle (wrapper with distributionSha256Sum), Maven/crates via lock files.
+#
+#   docker build -t sicherer-chat-android -f code/build/Dockerfile.android code/build
+#   docker run --rm -v "$PWD:/src" -w /src/code sicherer-chat-android bash build/android_release.sh
+#
+# The source is always mounted at /src, so no build path differs between builders.
+FROM docker.io/library/debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+ARG JDK_URL=https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz
+ARG JDK_SHA256=bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+ARG SDK_TOOLS_URL=https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
+ARG SDK_TOOLS_SHA256=c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3
+ARG RUSTUP_VERSION=1.29.3
+ARG RUSTUP_SHA256=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+ARG RUST_VERSION=1.100.1
+ARG CARGO_NDK_VERSION=4.1.2
+ARG NDK_VERSION=30.0.16248370
+ARG BUILD_TOOLS=36.1.0
+ARG PLATFORM=android-37.2
+
+# Debian packages from the snapshot of the base image date (same versions for every builder).
+RUN printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20261123T000000Z trixie main\n' >/etc/apt/sources.list \
+ && rm -f /etc/apt/sources.list.d/debian.sources \
+ && apt-get update -o Acquire::Check-Valid-Until=false \
+ && apt-get install -y --no-install-recommends ca-certificates curl unzip git python3 build-essential \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV JAVA_HOME=/opt/jdk ANDROID_HOME=/opt/android-sdk CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup \
+    GRADLE_USER_HOME=/opt/gradle LANG=C.UTF-8 TZ=UTC
+ENV ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION \
+    PATH=/opt/jdk/bin:/opt/cargo/bin:/opt/android-sdk/cmdline-tools/latest/bin:$PATH
+
+RUN curl -fsSL -o /tmp/jdk.tgz "$JDK_URL" \
+ && echo "$JDK_SHA256  /tmp/jdk.tgz" | sha256sum -c - \
+ && mkdir -p /opt/jdk && tar -xzf /tmp/jdk.tgz -C /opt/jdk --strip-components=1 && rm /tmp/jdk.tgz
+
+RUN curl -fsSL -o /tmp/tools.zip "$SDK_TOOLS_URL" \
+ && echo "$SDK_TOOLS_SHA256  /tmp/tools.zip" | sha256sum -c - \
+ && mkdir -p $ANDROID_HOME/cmdline-tools && unzip -q /tmp/tools.zip -d /tmp/t && mv /tmp/t/cmdline-tools $ANDROID_HOME/cmdline-tools/latest \
+ && rm -rf /tmp/tools.zip /tmp/t \
+ && yes | sdkmanager --licenses >/dev/null \
+ && sdkmanager "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS" "ndk;$NDK_VERSION" >/dev/null
+
+RUN curl -fsSL -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/x86_64-unknown-linux-gnu/rustup-init" \
+ && echo "$RUSTUP_SHA256  /tmp/rustup-init" | sha256sum -c - \
+ && chmod +x /tmp/rustup-init \
+ && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$RUST_VERSION" \
+      --target aarch64-linux-android --target x86_64-linux-android --target wasm32-unknown-unknown \
+      --component clippy --component rustfmt \
+ && rm /tmp/rustup-init \
+ && cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked \
+ && rm -rf $CARGO_HOME/registry $CARGO_HOME/git
+
+# Writable for any uid (docker run --user), nothing secret inside.
+RUN chmod -R a+rwX /opt/cargo /opt/rustup && mkdir -p /opt/gradle && chmod a+rwX /opt/gradle
+
+WORKDIR /src/code
