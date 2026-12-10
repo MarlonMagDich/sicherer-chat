@@ -32,7 +32,8 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
         val programm = File(System.getProperty("jna.library.path"), "examples/gegenstelle")
         val p = ProcessBuilder(programm.path, umgebung!!.getValue("CHAT_SERVER"), neueEinladung(), code.path)
             .apply {
-                environment()["GEGENSTELLE_NAME"] = "g" + UUID.randomUUID().toString().take(8)
+                environment()["GEGENSTELLE_NAME"] = if (vorfuehrung) "jonas" else "g" + UUID.randomUUID().toString().take(8)
+                if (vorfuehrung) environment()["GEGENSTELLE_VORFUEHRUNG"] = "1"
                 redirectErrorStream(true)
                 redirectOutput(log)
             }
@@ -68,7 +69,8 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
 
     @Test
     fun hauptansicht() {
-        konto()
+        nurVorfuehrungsgeraet()
+        if (vorfuehrung) konto("max") else konto()
         val k = app.klient!!
         val (partner, code) = gegenstelle()
         try {
@@ -90,11 +92,11 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
             // Chat: send „Hallo“, wait for the reply and the partner's one-time message.
             klickOhneScroll("chat-${kontakt.name}")
             regel.waitUntil(30_000) { da("eingabe") }
-            regel.onNodeWithTag("eingabe").performTextInput("Hallo")
+            regel.onNodeWithTag("eingabe").performTextInput(if (vorfuehrung) "Klar, bin dabei!" else "Hallo")
             klickOhneScroll("senden")
             regel.waitUntil(60_000) {
                 abholen()
-                textDa("Antwort: Hallo") && textDa("Einmal-Nachricht – antippen zum Öffnen") &&
+                textDa(if (vorfuehrung) "Super, dann bis Samstag!" else "Antwort: Hallo") && textDa("Einmal-Nachricht – antippen zum Öffnen") &&
                     regel.onAllNodes(hasContentDescription("Senden")).fetchSemanticsNodes().isNotEmpty()
             }
             bildRuhig("chat")

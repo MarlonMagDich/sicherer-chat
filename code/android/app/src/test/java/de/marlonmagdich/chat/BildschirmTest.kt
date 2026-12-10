@@ -31,6 +31,16 @@ abstract class BildschirmTest(private val geraet: String, private val qualifier:
     @get:Rule val regel = createComposeRule()
 
     lateinit var verzeichnis: File
+
+    /**
+     * Demo mode for the store screenshots (BA-25 T08, `CHAT_VORFUEHRUNG=1`): natural names and
+     * texts, only the large dark device (build/android_eintragsbilder.sh).
+     */
+    val vorfuehrung: Boolean = System.getenv("CHAT_VORFUEHRUNG") == "1"
+
+    fun nurVorfuehrungsgeraet() {
+        if (vorfuehrung) org.junit.Assume.assumeTrue("Vorführung nur gross/dunkel", geraet == "gross" && dunkel)
+    }
     lateinit var app: AppModell
 
     companion object {

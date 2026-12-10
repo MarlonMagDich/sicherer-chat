@@ -72,7 +72,7 @@ class EintragsbilderTest {
         // Phone screenshots from the dark „gross“ screen tests (app/build/bildschirme), padded to
         // at most 2:1 with the background colour (Play rejects longer images).
         val quelle = File(System.getenv("CHAT_BILDSCHIRME") ?: "build/bildschirme")
-        val bildschirme = listOf("chatliste", "chat", "einmal", "kontakt-qr", "sicherheit", "einstellungen")
+        val bildschirme = listOf("chatliste", "chat", "sicherheitsnummer", "kontakt-qr", "sicherheit", "einstellungen")
         val telefon = File(ziel, "phoneScreenshots").apply { deleteRecursively(); mkdirs() }
         bildschirme.forEachIndexed { i, name ->
             val datei = File(quelle, "$name-gross.png")
