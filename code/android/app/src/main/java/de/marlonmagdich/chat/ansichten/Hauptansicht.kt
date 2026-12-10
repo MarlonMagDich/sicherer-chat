@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -115,6 +118,7 @@ fun Kopfzeile(titel: String, modifier: Modifier = Modifier, aktionen: @Composabl
 }
 
 /** Unlocked app: Chats, Kontakte, Einstellungen, each with its own back stack. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Hauptansicht(app: AppModell) {
     val k = app.klient ?: return
@@ -136,8 +140,10 @@ fun Hauptansicht(app: AppModell) {
                     }
                 }
             }
-            HorizontalDivider(color = Farbe.rand)
-            NavigationBar(containerColor = Farbe.hintergrund, tonalElevation = 0.dp) {
+            // The root pads for the keyboard (safeDrawing); hide the tab bar while typing so the
+            // composer sits directly above the keyboard instead of above the tab bar (small phones).
+            if (!WindowInsets.isImeVisible) HorizontalDivider(color = Farbe.rand)
+            if (!WindowInsets.isImeVisible) NavigationBar(containerColor = Farbe.hintergrund, tonalElevation = 0.dp) {
                 val farben = NavigationBarItemDefaults.colors(
                     selectedIconColor = Farbe.text, selectedTextColor = Farbe.text, indicatorColor = Farbe.rand,
                     unselectedIconColor = Farbe.leise, unselectedTextColor = Farbe.leise,
