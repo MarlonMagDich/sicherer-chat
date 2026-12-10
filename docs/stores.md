@@ -1,27 +1,40 @@
-# Store entries (BA-14 Android; BA-15 adds iOS)
+# Store entries (Android BA-25, native app; iOS BA-23)
 
-Listing texts live in `code/app/fastlane/metadata/android/de-DE/` (uploaded by fastlane `supply`);
-screenshots come from the emulator in CI (`tests/app_rauchtest.mjs`). Privacy policy URL:
-`https://chat.marlonmagdich.de/datenschutz.html` (`/datenschutz` redirects).
+Android listing (BA-25/T08) lives in `code/android/fastlane/metadata/android/de-DE/` (title, short and full
+description, `changelogs/`, `images/`), uploaded by fastlane `supply` when the workflow `Android` is dispatched
+with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screenshots (dark screen tests, padded to
+2:1) come from `code/build/android_eintragsbilder.sh`. Privacy policy URL:
+`https://chat.marlonmagdich.de/datenschutz` (`/datenschutz.html` redirects).
 
 ## Play Console – app setup
-- App name „Sicherer Chat“, package `de.marlonmagdich.chat`, default language de-DE, app (not game), free.
+- New private developer account (AU-15). App name „Sicherer Chat“ (store title in `title.txt`; changes with the
+  decision AU-14), package `de.marlonmagdich.chat`, default language de-DE, app (not game), free.
+- Countries: Germany, Austria, Switzerland only (admin, AU-11: „nimm mal bitte alle Länder außer Deutschland ,
+  Schweiz und Österreich raus.“).
 - Category: Kommunikation. Contact e-mail: the admin's developer e-mail. Website: https://chat.marlonmagdich.de
-- Play App Signing on; upload key = access entry `android-upload-schluessel` (cert SHA-256 in field `sha256`).
+- Play App Signing on; upload key = access entry `android-upload-schluessel` (PKCS12 base64 in `keystore`, alias in
+  `benutzer`, cert SHA-256 in field `sha256`). After the first upload, copy the **app signing** certificate SHA-256
+  from Play Console → „App-Integrität“ into `assetlinks.json` before passkeys are switched on (`CHAT_PASSKEYS`).
+- Account deletion (Play „Datensicherheit“ → „Kontolöschung“): in-app „Einstellungen → Konto löschen“; web link
+  `https://chat.marlonmagdich.de/datenschutz#loeschen` (steps, deleted and retained data).
+- Play Integrity: link the Google Cloud project under „App-Integrität“ (AU-18); the server checks the verdict
+  (`play-integrity` entry), the app adds its own root checks as `warnung`.
 - Ads: none. Target audience: 18+ (not designed for children). News app: no. Government app: no.
-- App access: registration needs an invite → reviewers get one: create with `server einladung` on the LXC
-  (see `code/README.md` „Operations“) and enter it under „App-Zugriff“ with the steps
-  „Konto erstellen → Einladungscode eingeben → Benutzername + Passphrase“.
+- App access („App-Zugriff“, review account): registration needs an invite. Create a fresh single-use invite
+  with `server einladung` on the LXC (see `code/README.md` „Operations“) right before submitting, store it as access
+  entry `play-review-zugang` (field `code`) and enter it in Play Console with the steps „Konto erstellen →
+  Einladungscode eingeben → Benutzername + Passphrase“. For a chat partner the reviewer adds the contact
+  `pruefkontakt` by name (bot: `code/scripts/pruefkontakt.sh`, D-30), as for App Review.
 
 ## Data safety (Datensicherheit)
 | Question | Answer | Reason |
 |---|---|---|
 | Collects or shares user data? | Yes, collects; no sharing | account name, device keys, push token reach the server |
-| Encrypted in transit? | Yes | TLS; content additionally E2E (MLS) |
+| Encrypted in transit? | Yes | Tor (onion service) or TLS; content additionally E2E (MLS) |
 | Users can request deletion? | Yes | in-app „Konto löschen“ deletes all server data |
 | Personal info → Name / user IDs | User IDs: collected, required, purpose „App-Funktionalität“, „Kontoverwaltung“ | username (pseudonym) |
 | Messages, photos, files | Not collected | end-to-end encrypted, the operator cannot read them; Play's definition excludes data that only the user and recipients can access |
-| Device or other IDs | Collected, optional, App-Funktionalität | FCM token, only with notifications on |
+| Device or other IDs | Collected, optional, App-Funktionalität | FCM token, only with notifications on; device level from Play Integrity (passed/warning), required, „Betrugsprävention, Sicherheit und Compliance“ |
 | App activity, location, contacts, financial, health, audio, web history, diagnostics | Not collected | no analytics, no crash reporting |
 | Reports (Melden) | Messages → Other in-app messages: collected, optional, purpose „Betrugsprävention, Sicherheit und Compliance“ | user-chosen messages sealed to the operator |
 | Data shared with third parties | No | Cloudflare and Google act as service providers (processing on our behalf, not „sharing“ per Play definition) |
@@ -34,11 +47,16 @@ screenshots come from the emulator in CI (`tests/app_rauchtest.mjs`). Privacy po
 - Expected result: USK „ab 12“ / PEGI 12 class with „Nutzerinteraktion“ notice (typical for messengers).
 
 ## Release
-- CI (`.github/workflows/android.yml`) uploads every main build whose web part matches the signed release to
-  the internal track (`draft` until the app was published once; dispatch with `status: completed` after that).
-- Promotion internal → production by the admin in Play Console after acceptance (or `supply --track_promote_to`).
-- Personal developer accounts created after 2023-11-13 need a closed test with ≥ 12 testers for 14 days before
-  production access.
+- CI (`.github/workflows/android.yml`) builds every main push in the pinned image (`code/build/Dockerfile.android`),
+  publishes the checksums (artifact; with upload secrets also a GitHub release `android-<version>-<code>`), signs the
+  AAB with the upload key and uploads it to the internal track (`draft` until the app was published once; dispatch
+  with `status: completed` after that). Dispatch inputs: `spur` internal | alpha (closed test) | production, `eintrag`.
+- Secrets: `code/werkzeuge/github-secrets.sh` (entries `android-upload-schluessel`, `google-play-dienstkonto`,
+  `fcm-dienstkonto`, `play-integrity`).
+- Personal developer accounts created after 2023-11-13 need a closed test (track „alpha“) with ≥ 12 testers who stay
+  opted in for 14 days before production access (T09; tester list: admin decision).
+- Production after admin acceptance: dispatch with `spur: production`, or promote in Play Console. Rollback: halt
+  the rollout in Play Console.
 
 # App Store (iOS, BA-23)
 
