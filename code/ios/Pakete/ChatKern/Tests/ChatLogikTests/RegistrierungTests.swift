@@ -71,6 +71,21 @@ final class RegistrierungTests: XCTestCase {
         XCTAssertNotNil(a.klient)
     }
 
+    /// AE-17: the biometric permission is asked before the device key is created; a refusal
+    /// shows the text, a cancel shows nothing, and neither sets anything up.
+    @MainActor func testFaceIdFreigabeVorDemEinrichten() async {
+        let a = app()
+        a.starten()
+        let w = Entsperrwege(klient: a.klient!)
+        await w.geraetEinrichten(freigabe: { "Face ID ist für Sicherer Chat nicht erlaubt." })
+        XCTAssertEqual(w.fehler, "Face ID ist für Sicherer Chat nicht erlaubt.")
+        XCTAssertFalse(w.laeuft)
+        XCTAssertFalse(w.mitGeraet)
+        await w.geraetEinrichten(freigabe: { "" })
+        XCTAssertNil(w.fehler)
+        XCTAssertNil(w.meldung)
+    }
+
     @MainActor func testFormularRegeln() async throws {
         let a = app()
         a.starten()

@@ -32,6 +32,30 @@ final class Geraeteschluessel: Plattformschluessel, @unchecked Sendable {
         }
     }
 
+    /// Asks for biometry right when the user sets it up (AE-17): the system permission prompt
+    /// („Darf … Face ID verwenden?“) and a first scan happen here, not at the first unlock.
+    /// nil = granted, "" = cancelled, otherwise a German error text.
+    static func freigeben() async -> String? {
+        let k = LAContext()
+        k.localizedCancelTitle = "Abbrechen"
+        var fehler: NSError?
+        guard k.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &fehler) else {
+            if fehler?.code == LAError.biometryNotAvailable.rawValue {
+                return "\(biometrieName) ist für Sicherer Chat nicht erlaubt. Du kannst es in den iOS-Einstellungen unter „Sicherer Chat“ erlauben."
+            }
+            return "Auf diesem iPhone ist kein \(biometrieName) eingerichtet."
+        }
+        do {
+            _ = try await k.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
+                                           localizedReason: "\(biometrieName) zum Entsperren von Sicherer Chat einrichten")
+            return nil
+        } catch let e as LAError where [.userCancel, .systemCancel, .appCancel, .userFallback].contains(e.code) {
+            return ""
+        } catch {
+            return "\(biometrieName) hat nicht geklappt. Bitte versuche es noch einmal."
+        }
+    }
+
     /// Attributes of the private key; exposed for the review check (not synced, no backup).
     static func schluesselAttribute() throws -> [String: Any] {
         guard let zugriff = Schluesselattribute.zugriff() else {

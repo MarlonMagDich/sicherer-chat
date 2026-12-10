@@ -56,7 +56,7 @@ struct FaceIdAngebot: View {
             if modell.mitGeraet {
                 Marke(text: "Eingerichtet", ton: .gut)
             } else {
-                Button("\(Geraeteschluessel.biometrieName) einrichten") { Task { await modell.geraetEinrichten() } }
+                Button("\(Geraeteschluessel.biometrieName) einrichten") { Task { await modell.geraetEinrichten(freigabe: Geraeteschluessel.freigeben) } }
                     .buttonStyle(.haupt).disabled(modell.laeuft)
             }
             Fehlerzeile(text: modell.fehler)

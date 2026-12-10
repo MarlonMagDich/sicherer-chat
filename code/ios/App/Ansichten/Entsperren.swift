@@ -80,7 +80,7 @@ struct EntsperrEinstellungen: View {
                 if modell.mitGeraet {
                     Marke(text: "Eingerichtet", ton: .gut)
                 } else if Geraeteschluessel.verfuegbar {
-                    Button("\(Geraeteschluessel.biometrieName) einrichten") { Task { await modell.geraetEinrichten() } }
+                    Button("\(Geraeteschluessel.biometrieName) einrichten") { Task { await modell.geraetEinrichten(freigabe: Geraeteschluessel.freigeben) } }
                         .buttonStyle(.haupt).disabled(modell.laeuft)
                 } else {
                     Text("Auf diesem Gerät ist \(Geraeteschluessel.biometrieName) nicht eingerichtet.").font(.info)

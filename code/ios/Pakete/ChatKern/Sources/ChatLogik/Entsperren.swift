@@ -107,7 +107,20 @@ public final class Entsperrwege {
         }
     }
 
-    public func geraetEinrichten() async {
+    /// `freigabe` asks the system for biometry first (AE-17: permission prompt and a first scan
+    /// at setup, not at the first unlock); it returns nil when granted, "" when cancelled and a
+    /// German error text otherwise.
+    public func geraetEinrichten(freigabe: () async -> String? = { nil }) async {
+        guard !laeuft else { return }
+        fehler = nil
+        meldung = nil
+        laeuft = true
+        let antwort = await freigabe()
+        laeuft = false
+        if let antwort {
+            fehler = antwort.isEmpty ? nil : antwort
+            return
+        }
         await ausfuehren("Entsperren mit Face ID ist eingerichtet.") { try await self.klient.geraetEinrichten() }
     }
 
