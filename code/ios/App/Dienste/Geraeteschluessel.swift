@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import ChatLogik
 import Klient
 import LocalAuthentication
 import Security
@@ -33,22 +34,10 @@ final class Geraeteschluessel: Plattformschluessel, @unchecked Sendable {
 
     /// Attributes of the private key; exposed for the review check (not synced, no backup).
     static func schluesselAttribute() throws -> [String: Any] {
-        var fehler: Unmanaged<CFError>?
-        guard let zugriff = SecAccessControlCreateWithFlags(
-            nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            [.privateKeyUsage, .biometryCurrentSet], &fehler
-        ) else { throw Geraeteschluessel.fehler("Der Geräteschlüssel ließ sich nicht anlegen.") }
-        return [
-            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrKeySizeInBits as String: 256,
-            kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
-            kSecAttrSynchronizable as String: false,
-            kSecPrivateKeyAttrs as String: [
-                kSecAttrIsPermanent as String: true,
-                kSecAttrApplicationTag as String: kennung,
-                kSecAttrAccessControl as String: zugriff,
-            ] as [String: Any],
-        ]
+        guard let zugriff = Schluesselattribute.zugriff() else {
+            throw Geraeteschluessel.fehler("Der Geräteschlüssel ließ sich nicht anlegen.")
+        }
+        return Schluesselattribute.geraeteschluessel(kennung: kennung, zugriff: zugriff)
     }
 
     func verpacken(daten: Data) throws -> Data {

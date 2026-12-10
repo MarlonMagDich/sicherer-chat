@@ -84,12 +84,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO -quiet
 
       # The backup-exclusion flag exists only on Apple platforms; the Linux `swift test` skips it (BA-23).
-      - name: Storage test on the iOS simulator (backup flag)
+      - name: Storage and key-attribute tests on the iOS simulator (backup flag, ThisDeviceOnly)
         working-directory: code/ios/Pakete/ChatKern
         run: |
           sim="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')"
           xcodebuild test -scheme ChatKern-Package -destination "id=$sim" \
-            -only-testing:ChatLogikTests/SpeicherortTests -quiet
+            -only-testing:ChatLogikTests/SpeicherortTests -only-testing:ChatLogikTests/SchluesselattributeTests -quiet
 
       - name: UI tests (iPhone SE, 6.9″)
         timeout-minutes: 40
