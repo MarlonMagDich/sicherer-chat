@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.marlonmagdich.chat.dienste.Geraeteeinstellungen
+import de.marlonmagdich.chat.dienste.Geraetewarnung
+import de.marlonmagdich.chat.dienste.UnsicheresGeraet
 import de.marlonmagdich.chat.dienste.QrCodeBild
 import de.marlonmagdich.chat.dienste.QrScanner
 import de.marlonmagdich.chat.gestaltung.Abschnitt
@@ -50,6 +52,7 @@ import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Titel
 import de.marlonmagdich.chat.gestaltung.Tokens
+import de.marlonmagdich.chat.gestaltung.Warnkasten
 import de.marlonmagdich.chat.logik.Adressen
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.GeraeteModell
@@ -112,6 +115,7 @@ fun EinstellungenAnsicht(app: AppModell, k: Klient) {
                     Knopf("Entsperren einstellen", Modifier.testTag("entsperren-einstellen"), Knopfart.ZWEIT) { nav.zu(Ziel.Entsperren) }
                 }
                 BildschirmschutzKarte()
+                UnsicherKarte()
                 TorKarte(app)
                 SicherheitsKarten(modell)
                 Einstellungskarte("Sicherheitsprüfung", "KI-gestützte Sicherheitsprüfung, kein professionelles Audit.") {
@@ -225,6 +229,25 @@ fun BildschirmschutzKarte() {
         if (!Geraeteeinstellungen.bildschirmschutz) {
             Fliesstext("Ausgeschaltet: Andere Apps und Personen mit Zugriff auf dieses Gerät können Bildschirmfotos deiner Chats machen. Einmal-Nachrichten bleiben trotzdem geschützt.", klein = true)
         }
+    }
+}
+
+/** Root check result and „Auf unsicheren Geräten nicht entsperren“ (BA-25 T04), this device only. */
+@Composable
+fun UnsicherKarte() {
+    val c = LocalContext.current
+    Karte(Modifier.testTag("unsicher-karte")) {
+        if (Geraeteeinstellungen.verdacht) {
+            Warnkasten(Geraetewarnung.BEFUND, Modifier.testTag("geraet-verdacht"))
+        } else {
+            Fliesstext(Geraetewarnung.OHNE_BEFUND, leise = true, klein = true)
+        }
+        Schalter(Geraetewarnung.EINSTELLUNG, Geraeteeinstellungen.unsicher == UnsicheresGeraet.SPERREN, tag = "unsicher-sperren") { an ->
+            Geraeteeinstellungen.unsicherSetzen(c, if (an) UnsicheresGeraet.SPERREN else UnsicheresGeraet.WARNEN)
+        }
+        Fliesstext(Geraetewarnung.EINSTELLUNG_TEXT, leise = true, klein = true)
+        Fliesstext(Geraetewarnung.GRUNDSATZ, leise = true, klein = true)
+        Fliesstext(Geraetewarnung.PRUEFUNG, leise = true, klein = true)
     }
 }
 

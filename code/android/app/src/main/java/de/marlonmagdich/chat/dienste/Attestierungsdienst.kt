@@ -14,11 +14,11 @@ import java.util.concurrent.TimeUnit
 /**
  * Play Integrity client (`Attestierung`, D-27): standard request with `requestHash` = base64url
  * (no padding) of the SHA-256 the core passes; the server verifies the token with Google and
- * stores only the device level („App (geprüft)“ / „Gerät mit Warnung“). `warnung`: own root
- * checks come with BA-25 (T04); until then false. Without a cloud project number (debug/CI
+ * stores only the device level („App (geprüft)“ / „Gerät mit Warnung“). `warnung`: result of
+ * the own root checks ([Geraetepruefung], BA-25 T04). Without a cloud project number (debug/CI
  * builds) attestation fails and the server records a warning, as on the iOS simulator.
  */
-class Attestierungsdienst(kontext: Context) : Attestierung {
+class Attestierungsdienst(private val kontext: Context) : Attestierung {
     private val manager = IntegrityManagerFactory.createStandard(kontext.applicationContext)
     @Volatile private var anbieter: StandardIntegrityManager.StandardIntegrityTokenProvider? = null
 
@@ -40,7 +40,7 @@ class Attestierungsdienst(kontext: Context) : Attestierung {
         return try {
             val anfrage = StandardIntegrityManager.StandardIntegrityTokenRequest.builder().setRequestHash(hash).build()
             val token = Tasks.await(anbieter().request(anfrage), 60, TimeUnit.SECONDS)
-            AttestNachweis("google", token.token(), false)
+            AttestNachweis("google", token.token(), Geraetepruefung.verdacht(kontext))
         } catch (e: Exception) {
             anbieter = null // a stale provider must be prepared again
             throw PlattformFehler.Fehlgeschlagen("Play Integrity: ${e.javaClass.simpleName}")

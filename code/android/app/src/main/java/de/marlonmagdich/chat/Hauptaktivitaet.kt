@@ -14,7 +14,7 @@ import de.marlonmagdich.chat.gestaltung.TastaturOhneLernen
 class Hauptaktivitaet : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Screen protection before the first frame, so not even the first frame can be captured.
-        Geraeteeinstellungen.laden(this)
+        Geraeteeinstellungen.laden(this, pruefen = BuildConfig.TESTSERVER.isEmpty())
         Geraeteeinstellungen.anwenden(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
