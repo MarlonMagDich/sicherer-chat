@@ -38,6 +38,17 @@ final class AblaufTests: XCTestCase {
         einmal()
     }
 
+    /// AE-16: with the window-level screen protection on, taps still work; the screenshot
+    /// `bildschutz-an` must show no content (checked in the layout review).
+    func testBildschutzAn() throws {
+        app.launchEnvironment["CHAT_BILDSCHUTZ"] = "1"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["willkommen"].waitForExistence(timeout: 30))
+        app.buttons["Konto erstellen"].tap()
+        XCTAssertTrue(sichtbar("Möchtest du Benachrichtigungen?").waitForExistence(timeout: 5))
+        bild("bildschutz-an")
+    }
+
     // MARK: Steps
 
     /// App Store screenshots (BA-23/T09): fresh account, demo partner „lena“ with natural

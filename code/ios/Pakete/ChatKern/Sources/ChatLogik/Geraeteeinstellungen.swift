@@ -1,23 +1,16 @@
 import Foundation
 import Observation
 
-/// Settings that belong to this device only (not synced with the account): screen protection
-/// and the policy for insecure (jailbroken) devices. Kept in UserDefaults; nothing secret.
+/// Settings that belong to this device only (not synced with the account): the policy for
+/// insecure (jailbroken) devices. Screen protection is always on (AE-16), not a setting. Kept in UserDefaults; nothing secret.
 @MainActor
 @Observable
 public final class Geraeteeinstellungen {
     enum Schluessel {
-        static let bildschutz = "geraet.bildschutz"
         static let unsicher = "geraet.unsicher"
     }
 
     private let speicher: UserDefaults
-
-    /// Cover the content in the app switcher and while the screen is recorded or mirrored.
-    /// Default: on.
-    public var bildschutz: Bool {
-        didSet { speicher.set(bildschutz, forKey: Schluessel.bildschutz) }
-    }
 
     /// What happens on a device with signs of a jailbreak. Default: warn.
     public var unsicher: UnsicheresGeraet {
@@ -33,7 +26,7 @@ public final class Geraeteeinstellungen {
     public init(speicher: UserDefaults = .standard, verdacht: Bool = false) {
         self.speicher = speicher
         self.verdacht = verdacht
-        bildschutz = speicher.object(forKey: Schluessel.bildschutz) as? Bool ?? true
+        speicher.removeObject(forKey: "geraet.bildschutz") // former setting (BA-23/T01)
         unsicher = speicher.string(forKey: Schluessel.unsicher).flatMap(UnsicheresGeraet.init(rawValue:)) ?? .warnen
     }
 
@@ -79,5 +72,10 @@ public enum Bildschutz {
     }
 
     public static let aufnahmeText = "Der Bildschirm wird aufgenommen oder geteilt. Solange das läuft, verdeckt Sicherer Chat deine Nachrichten."
-    public static let bildschirmfotoText = "Bildschirmfoto erkannt. Es liegt jetzt unverschlüsselt in deiner Fotomediathek – Sicherer Chat kann das nicht verhindern."
+    /// Notice after a screenshot; honest if this iOS version offers no protected layer.
+    public static func bildschirmfotoText(geschuetzt: Bool) -> String {
+        geschuetzt
+            ? "Bildschirmfoto erkannt. Deine Nachrichten sind darauf nicht zu sehen. Ein Foto mit einem anderen Gerät kann Sicherer Chat aber nicht verhindern."
+            : "Bildschirmfoto erkannt. Auf diesem iPhone kann Sicherer Chat Bildschirmfotos nicht blockieren – es liegt jetzt unverschlüsselt in deiner Fotomediathek."
+    }
 }

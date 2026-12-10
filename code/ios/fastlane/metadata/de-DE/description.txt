@@ -21,11 +21,11 @@ WAS DU SONST NOCH BEKOMMST
 • Bilder und Dateien, ebenfalls Ende-zu-Ende verschlüsselt
 • Selbstlöschende Nachrichten und Einmal-Nachrichten
 • Mehrere Geräte pro Konto
-• Bildschirmschutz in der App-Übersicht und bei Bildschirmaufnahmen
+• Bildschirmschutz: Chats erscheinen nicht auf Bildschirmfotos und Aufnahmen und sind in der App-Übersicht verdeckt
 • Notfall-Passphrase und Löschen nach Fehlversuchen
 • Melden und Blockieren
 
 EHRLICH GESAGT
-Auf gejailbreakten oder gerooteten Geräten kann die Verschlüsselung umgangen werden; die App warnt dich, wenn sie Hinweise darauf findet. Bildschirmfotos kann iOS nicht verhindern. Die Sicherheitsprüfung wurde KI-gestützt durchgeführt und ersetzt kein professionelles Audit.
+Auf gejailbreakten oder gerooteten Geräten kann die Verschlüsselung umgangen werden; die App warnt dich, wenn sie Hinweise darauf findet. Ein Foto des Bildschirms mit einem anderen Gerät lässt sich nicht verhindern. Die Sicherheitsprüfung wurde KI-gestützt durchgeführt und ersetzt kein professionelles Audit.
 
 Der Quellcode ist öffentlich (Apache-2.0).

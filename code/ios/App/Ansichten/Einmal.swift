@@ -50,11 +50,13 @@ struct EinmalAnsicht: View {
             Blatt {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Nur jetzt sichtbar").font(.footnote.weight(.semibold))
-                    Text("Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Bildschirmfotos kann Sicherer Chat nicht verhindern, und der Absender erfährt davon nichts.")
+                    Text(Fensterschutz.aktiv
+                         ? "Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Auf Bildschirmfotos ist sie nicht zu sehen; ein Foto mit einem anderen Gerät kann Sicherer Chat nicht verhindern."
+                         : "Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Bildschirmfotos kann Sicherer Chat nicht verhindern, und der Absender erfährt davon nichts.")
                         .font(.footnote).foregroundStyle(Color.leise)
                 }
                 if bildschirmfoto {
-                    Text("Du hast ein Bildschirmfoto gemacht. Es liegt jetzt unverschlüsselt in deiner Fotomediathek.")
+                    Text(Bildschutz.bildschirmfotoText(geschuetzt: Fensterschutz.aktiv))
                         .font(.info).warnkasten()
                 }
                 if let d = inhalt.datei {

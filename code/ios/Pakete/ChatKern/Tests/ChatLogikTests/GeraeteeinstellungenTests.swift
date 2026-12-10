@@ -9,12 +9,12 @@ final class GeraeteeinstellungenTests: XCTestCase {
         return UserDefaults(suiteName: name)!
     }
 
-    func testBildschutzStandardAnUndGespeichert() async {
+    func testBildschutzKeineEinstellungMehr() async {
         let s = leer()
-        let e = Geraeteeinstellungen(speicher: s)
-        XCTAssertTrue(e.bildschutz)
-        e.bildschutz = false
-        XCTAssertFalse(Geraeteeinstellungen(speicher: s).bildschutz)
+        s.set(false, forKey: "geraet.bildschutz")
+        _ = Geraeteeinstellungen(speicher: s)
+        XCTAssertNil(s.object(forKey: "geraet.bildschutz"))
+        XCTAssertNotEqual(Bildschutz.bildschirmfotoText(geschuetzt: true), Bildschutz.bildschirmfotoText(geschuetzt: false))
     }
 
     func testBildschutzZustand() async {

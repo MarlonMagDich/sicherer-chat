@@ -142,11 +142,10 @@ struct EinstellungenAnsicht: View {
     }
 
     @ViewBuilder private var bildschutzKarte: some View {
-        @Bindable var g = geraet
         VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-            Toggle("Bildschirminhalt schützen", isOn: $g.bildschutz)
+            Label("Bildschirmschutz ist immer an", systemImage: "eye.slash")
                 .font(.kartentitel).accessibilityIdentifier("bildschutz")
-            Text("Verdeckt deine Chats in der App-Übersicht und während der Bildschirm aufgenommen oder geteilt wird. Nach einem Bildschirmfoto erscheint ein Hinweis – verhindern kann iOS Bildschirmfotos nicht.")
+            Text("Auf Bildschirmfotos, Bildschirmaufnahmen und beim Teilen des Bildschirms sind deine Chats nicht zu sehen. In der App-Übersicht werden sie verdeckt. Ein Foto mit einem anderen Gerät lässt sich nicht verhindern.")
                 .font(.info).foregroundStyle(Color.leise)
         }
         .karte()

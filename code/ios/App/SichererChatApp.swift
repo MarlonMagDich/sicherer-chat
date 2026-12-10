@@ -51,6 +51,12 @@ enum Start {
                            attestierung: Attestierungsdienst())
     }
 
+    /// Screen protection (AE-16): always on; UI tests switch it on with `CHAT_BILDSCHUTZ=1` only, so
+    /// the layout and App Store screenshots keep their content.
+    static var bildschutz: Bool {
+        !uiTest || ProcessInfo.processInfo.environment["CHAT_BILDSCHUTZ"] == "1"
+    }
+
     static var uiTest: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.environment["CHAT_SERVER"] != nil
