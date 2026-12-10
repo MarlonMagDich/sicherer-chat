@@ -61,6 +61,27 @@ final class AblaufTests: XCTestCase {
         bild("bildschutz-layout-2")
     }
 
+    /// FE-01: with screen protection on, the app crashed when it was closed. Background and
+    /// foreground twice: the app must keep running (no relaunch, same screen).
+    func testBildschutzHintergrund() throws {
+        app.launchEnvironment["CHAT_BILDSCHUTZ"] = "1"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["willkommen"].waitForExistence(timeout: 30))
+        app.buttons["Konto erstellen"].tap()
+        XCTAssertTrue(sichtbar("Möchtest du Benachrichtigungen?").waitForExistence(timeout: 5))
+        for _ in 0..<2 {
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended,
+                          "App nicht im Hintergrund (abgestürzt?): \(app.state.rawValue)")
+            sleep(3)
+            XCTAssertNotEqual(app.state, .notRunning, "App im Hintergrund abgestürzt")
+            app.activate()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+            XCTAssertTrue(sichtbar("Möchtest du Benachrichtigungen?").waitForExistence(timeout: 5),
+                          "App wurde neu gestartet statt fortgesetzt")
+        }
+    }
+
     // MARK: Steps
 
     /// App Store screenshots (BA-23/T09): fresh account, demo partner „lena“ with natural
