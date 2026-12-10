@@ -42,6 +42,12 @@ final class AblaufTests: XCTestCase {
     /// D-34: Tor is always on – the settings show the card without a switch.
     private func torOhneSchalter() {
         XCTContext.runActivity(named: "Tor ohne Schalter") { _ in
+            // The multi-line chat input keeps the keyboard (return adds a line) and it covers the
+            // tab bar: leave the chat via the back button first.
+            if app.keyboards.count > 0, app.navigationBars.buttons.firstMatch.exists {
+                app.navigationBars.buttons.firstMatch.tap()
+                _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
+            }
             tab("Einstellungen")
             let karte = app.descendants(matching: .any)["tor"]
             XCTAssertTrue(karte.waitForExistence(timeout: 10))
