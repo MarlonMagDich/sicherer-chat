@@ -63,6 +63,9 @@ echo "daten/ ready on ${HOST}:${ZIEL} (owner 10001:10001, mode 700)."
 	fi
 	if werkstatt-zugang liste 2>/dev/null | grep -q '/app-attest '; then
 		printf 'CHAT_APPLE_APPS=%s\n' "$(werkstatt-zugang wert app-attest apps)"
+	else
+		# App Attest app id = <team id>.<bundle id> (shared entry gemeinsam/apple-team, BA-23).
+		printf 'CHAT_APPLE_APPS=%s.de.marlonmagdich.chat\n' "$(werkstatt-zugang wert gemeinsam/apple-team team_id)"
 	fi
 	# APNs: shared team key gemeinsam/apns-schluessel (admin, 09.12.2026); p8 is stored on one line,
 	# the server strips the PEM markers itself. Topic = bundle id (ios/project.yml), not in the entry.
