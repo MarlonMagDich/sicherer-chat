@@ -269,6 +269,7 @@ mod tests {
             ("/", "gibt es bald als App für iPhone und Android"),
             ("/impressum", "Angaben gemäß § 5 DDG"),
             ("/datenschutz", "Datenschutz"),
+            ("/nutzungsbedingungen", "Null Toleranz"),
         ] {
             let a = holen(pfad).await;
             assert_eq!(a.status(), StatusCode::OK, "{pfad}");

@@ -271,13 +271,32 @@ async fn name_frei(
 }
 
 async fn loeschen(State(z): State<Zustand>, s: Sitzung) -> Result<StatusCode, Fehler> {
-    let mut conn = z.db();
+    konto_entfernen(&mut z.db(), s.konto)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes an account with its devices and mailboxes (in-app deletion and operator removal).
+fn konto_entfernen(conn: &mut rusqlite::Connection, konto: i64) -> Result<(), Fehler> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Mailbox items are keyed by inbox address / account id, not linked by foreign key (PB-09).
-    postfaecher::postfaecher_entfernen(&tx, s.konto, None)?;
-    tx.execute("DELETE FROM konten WHERE id = ?1", [s.konto])?;
+    postfaecher::postfaecher_entfernen(&tx, konto, None)?;
+    tx.execute("DELETE FROM konten WHERE id = ?1", [konto])?;
     tx.commit()?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
+}
+
+/// Operator removal after a report (terms of use, BA-23/T12): `server konto entfernen <name>`.
+/// `false` if no account has that name.
+pub fn entfernen_nach_name(conn: &mut rusqlite::Connection, name: &str) -> Result<bool, Fehler> {
+    let id: Option<i64> = conn
+        .query_row("SELECT id FROM konten WHERE name = ?1", [name], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    match id {
+        Some(id) => konto_entfernen(conn, id).map(|_| true),
+        None => Ok(false),
+    }
 }
 
 #[derive(Deserialize)]

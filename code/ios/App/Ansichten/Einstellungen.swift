@@ -51,11 +51,12 @@ struct EinstellungenAnsicht: View {
             karte("Sicherheitsprüfung", "KI-gestützte Sicherheitsprüfung, kein professionelles Audit.") {
                 NavigationLink("Mehr zur Sicherheit", value: Ziel.sicherheit).buttonStyle(.zweit)
             }
-            karte("Datenschutz und Impressum", "Was der Server speichert, welche Dienstleister beteiligt sind und wie du alles löschst.") {
+            karte("Rechtliches", "Was der Server speichert, welche Dienstleister beteiligt sind, wie du alles löschst und welche Regeln im Chat gelten.") {
                 HStack {
                     Link("Datenschutzerklärung", destination: URL(string: Adressen.datenschutz)!).buttonStyle(.zweit)
                     Link("Impressum", destination: URL(string: Adressen.impressum)!).buttonStyle(.zweit)
                 }
+                Link("Nutzungsbedingungen", destination: URL(string: Adressen.nutzungsbedingungen)!).buttonStyle(.zweit)
             }
             karte("Hilfe und Kontakt", "Fragen, Fehler oder Missbrauch melden: Schreib uns eine E-Mail. Nachrichten aus Chats meldest du direkt im Chat über „Melden“.") {
                 Link("E-Mail an den Support", destination: URL(string: Adressen.support)!).buttonStyle(.zweit)

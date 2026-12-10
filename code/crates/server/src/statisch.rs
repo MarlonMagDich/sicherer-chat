@@ -23,6 +23,7 @@ pub const STIL_PFAD: &str = "/seiten_1.css";
 const START: &str = include_str!("../seiten/start.html");
 const IMPRESSUM: &str = include_str!("../seiten/impressum.html");
 const DATENSCHUTZ: &str = include_str!("../seiten/datenschutz.html");
+const NUTZUNGSBEDINGUNGEN: &str = include_str!("../seiten/nutzungsbedingungen.html");
 const STIL: &str = include_str!("../seiten/seiten_1.css");
 
 /// Cache-Control for content-hashed assets, API answers and everything else.
@@ -67,6 +68,10 @@ pub fn router() -> Router {
         .route("/", get(|| async { html(START) }))
         .route("/impressum", get(|| async { html(IMPRESSUM) }))
         .route("/datenschutz", get(|| async { html(DATENSCHUTZ) }))
+        .route(
+            "/nutzungsbedingungen",
+            get(|| async { html(NUTZUNGSBEDINGUNGEN) }),
+        )
         .route(
             "/impressum.html",
             get(|| async { Redirect::permanent("/impressum") }),

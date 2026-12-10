@@ -223,6 +223,8 @@ public enum Adressen {
     public static let webseite = "https://chat.marlonmagdich.de"
     public static let datenschutz = webseite + "/datenschutz.html"
     public static let impressum = webseite + "/impressum.html"
+    /// Terms of use with zero tolerance and the report/block path (BA-23/T12, guideline 1.2).
+    public static let nutzungsbedingungen = webseite + "/nutzungsbedingungen"
     /// Support contact from the imprint (App Review guideline 1.2: users can reach the developer).
     public static let support = "mailto:support@wannwosaufen.de?subject=Sicherer%20Chat"
 }

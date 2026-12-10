@@ -105,6 +105,10 @@ struct RegistrierenAnsicht: View {
                 }
             }
             Fehlerzeile(text: modell.fehler)
+            Text((try? AttributedString(markdown: "Mit dem Erstellen des Kontos stimmst du den [Nutzungsbedingungen](" + Adressen.nutzungsbedingungen + ") zu. Anstößige oder rechtswidrige Inhalte dulden wir nicht."))
+                 ?? AttributedString("Mit dem Erstellen des Kontos stimmst du den Nutzungsbedingungen zu."))
+                .font(.info).foregroundStyle(Color.leise)
+                .accessibilityIdentifier("zustimmung")
             Button(modell.laeuft ? "Konto wird erstellt …" : "Prüfen und Konto erstellen") {
                 Task {
                     if await modell.pruefenUndErstellen() { await app.entsperrt() }

@@ -16,6 +16,7 @@ pub const HILFE: &str = "usage: server                                 run the s
        server einladung zurueckziehen <code>  revoke an unused invite (code or id)
        server registrierung [offen|einladung] show or set the registration mode
        server meldungen [loeschen <id>]       list sealed reports or delete one
+       server konto entfernen <benutzername>  remove an account after a report (terms of use)
        server geraeteschluessel               public device-confirmation key (base64)";
 
 /// Runs a subcommand; `None` if `argumente` names none (then the server starts).
@@ -43,6 +44,12 @@ fn befehl(z: &Zustand, befehl: &str, rest: &[String]) -> Result<String, String> 
             {
                 true => Ok("einladung zurueckgezogen".into()),
                 false => Err("einladung nicht gefunden".into()),
+            }
+        }
+        ("konto", [e, name]) if e == "entfernen" => {
+            match konto::entfernen_nach_name(&mut z.db(), name).map_err(|e| format!("{e:?}"))? {
+                true => Ok("konto entfernt".into()),
+                false => Err("konto nicht gefunden".into()),
             }
         }
         ("registrierung", []) => konto::registrierung(z)
@@ -114,5 +121,26 @@ mod tests {
                 .is_err()
         );
         assert!(ausfuehren(&args(&["unbekannt"]), &k).unwrap().is_err());
+        assert_eq!(
+            ausfuehren(&args(&["konto", "entfernen", "niemand"]), &k).unwrap(),
+            Err("konto nicht gefunden".into())
+        );
+        let z = Zustand::oeffnen(k.clone(), std::sync::Arc::new(SystemUhr)).unwrap();
+        z.db()
+            .execute("INSERT INTO konten (name, tag) VALUES ('boese', 0)", [])
+            .unwrap();
+        assert_eq!(
+            ausfuehren(&args(&["konto", "entfernen", "boese"]), &k).unwrap(),
+            Ok("konto entfernt".into())
+        );
+        let rest: i64 = z
+            .db()
+            .query_row(
+                "SELECT count(*) FROM konten WHERE name = 'boese'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rest, 0);
     }
 }

@@ -102,6 +102,8 @@ struct Willkommen: View {
                 Link("Datenschutz", destination: URL(string: Adressen.datenschutz)!)
                 Text("·").foregroundStyle(Color.leise)
                 Link("Impressum", destination: URL(string: Adressen.impressum)!)
+                Text("·").foregroundStyle(Color.leise)
+                Link("Nutzungsbedingungen", destination: URL(string: Adressen.nutzungsbedingungen)!)
             }
             .font(.info)
         }
