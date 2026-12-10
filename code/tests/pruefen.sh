@@ -30,6 +30,7 @@ schritt "wasm-pack nodejs" wasm-pack build crates/kern --release --target nodejs
 schritt "kern wasm (node)" node crates/kern/tests/kern_node.mjs "$knotenpaket"
 schritt "uniffi swift+kotlin" bash build/bindungen_pruefen.sh
 schritt "ios logik + syntax" bash build/ios_pruefen.sh
+schritt "android logik + bildschirme" bash build/android_pruefen.sh
 # BA-17: the web client is off – no npm/Vite build, web tests or CSP dist check any more;
 # web/ stays read-only as port reference until BA-19 ends (README).
 # Supply chain (BA-13): RUSTSEC advisories, licenses/sources (deny.toml).

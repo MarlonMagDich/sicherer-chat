@@ -1,0 +1,145 @@
+# Android app (BA-24/T10): Rust core via cargo-ndk, Gradle build, JVM/Robolectric screen tests
+# and Compose UI tests on an emulator (registration, message, one-time view) against a local
+# test server (code/build/testumgebung.sh). The emulator reaches it on its own 127.0.0.1 through
+# `adb reverse` (the core accepts a direct server only on loopback, D-34). No secrets needed.
+name: Android-Tests
+
+on:
+  push:
+    paths:
+      - "code/android/**"
+      - "code/crates/**"
+      - "code/Cargo.lock"
+      - "code/build/android.sh"
+      - "code/build/bindings.sh"
+      - "code/build/testumgebung.sh"
+      - "code/web/src/stil/tokens.css"
+      - ".github/workflows/android-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: "30.0.16248370"
+  PORT: "18090"
+
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: code
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache cargo (restore)
+        id: cargo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-ndk
+            code/target
+          key: android-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
+          restore-keys: |
+            android-${{ runner.os }}-
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK parts (NDK, platform 37.2)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "ndk;$NDK_VERSION" "platforms;android-37.2" "build-tools;36.1.0" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+
+      - name: Rust targets and cargo-ndk
+        run: |
+          rustup show active-toolchain
+          rustup target add x86_64-linux-android
+          command -v cargo-ndk || cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Rust core for Android (x86_64 for the emulator) + Kotlin bindings
+        run: ANDROID_ABIS=x86_64 bash build/android.sh
+
+      - name: Test server and partner (release build)
+        run: |
+          cargo build -p server --release --locked
+          cargo build -p klient --example gegenstelle --release --locked
+
+      # Saved right after the Rust build, also when a later step fails.
+      - name: Cache cargo (save)
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-ndk
+            code/target
+          key: android-${{ runner.os }}-${{ hashFiles('code/Cargo.lock', 'code/rust-toolchain.toml') }}
+
+      - name: Start test environment
+        run: |
+          bash build/testumgebung.sh "$RUNNER_TEMP/umgebung" "$PORT"
+          echo "CHAT_UMGEBUNG=$RUNNER_TEMP/umgebung" >> "$GITHUB_ENV"
+
+      # Without CHAT_UMGEBUNG: the server allows 10 registrations/h per IP; keep them for the emulator flow.
+      - name: Unit and screen tests (JVM, Robolectric, host core)
+        working-directory: code/android
+        env:
+          CHAT_UMGEBUNG: ""
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+
+      - name: Build app and UI tests (debug, test server on loopback)
+        working-directory: code/android
+        env:
+          CHAT_TESTSERVER: http://127.0.0.1:${{ env.PORT }}
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: UI tests on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CHAT_TESTSERVER: http://127.0.0.1:${{ env.PORT }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          working-directory: code/android
+          script: |
+            adb reverse tcp:${{ env.PORT }} tcp:${{ env.PORT }}
+            . "$CHAT_UMGEBUNG/umgebung" && ./gradlew :app:connectedDebugAndroidTest --console=plain -Pandroid.testInstrumentationRunnerArguments.einladung="$CHAT_EINLADUNG" -Pandroid.testInstrumentationRunnerArguments.kontaktcode="$CHAT_KONTAKTCODE"
+            adb pull /sdcard/Android/data/de.marlonmagdich.chat/files/bilder app/build/emulator-bilder || true
+
+      - name: Screenshots and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-tests
+          path: |
+            code/android/app/build/bildschirme
+            code/android/app/build/emulator-bilder
+            code/android/app/build/reports
+            code/android/app/build/outputs/androidTest-results
+            ${{ runner.temp }}/umgebung/*.log
+          retention-days: 14

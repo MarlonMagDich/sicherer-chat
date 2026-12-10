@@ -63,7 +63,7 @@ abstract class BildschirmTest(private val geraet: String, private val qualifier:
 
     /** Local test server (build/testumgebung.sh), if `CHAT_UMGEBUNG` points at its folder. */
     val umgebung: Map<String, String>? by lazy {
-        val ordner = System.getenv("CHAT_UMGEBUNG") ?: return@lazy null
+        val ordner = System.getenv("CHAT_UMGEBUNG")?.takeIf { it.isNotEmpty() } ?: return@lazy null
         File(ordner, "umgebung").readLines().filter { "=" in it }.associate { it.substringBefore("=") to it.substringAfter("=").trim('"') }
     }
 
