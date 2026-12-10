@@ -119,6 +119,12 @@ class AblaufTest {
     }
 
     private fun nachricht() {
+        // The tab bar is hidden while the keyboard is open (Hauptansicht); close it as a user would.
+        szene.onActivity {
+            androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
+        warten("reiter-chats")
         regel.onNodeWithTag("reiter-chats").performClick()
         regel.onNodeWithTag("reiter-chats").performClick() // back to the tab root
         wartenText("gegenstelle", 30_000)
