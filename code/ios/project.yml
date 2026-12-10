@@ -41,7 +41,6 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
-        ITSAppUsesNonExemptEncryption: true
         NSCameraUsageDescription: Zum Scannen von QR-Codes für Kontakte, Sicherheitsnummern und neue Geräte.
         NSFaceIDUsageDescription: Mit Face ID entsperrst du den Chat auf diesem Gerät.
         NSPhotoLibraryAddUsageDescription: Zum Sichern von Bildern aus Chats, wenn du das möchtest.
