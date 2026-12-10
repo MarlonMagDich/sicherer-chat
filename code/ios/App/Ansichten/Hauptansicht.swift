@@ -18,6 +18,7 @@ enum Ziel: Hashable {
     case sicherheit
     case notfall
     case melden(String)
+    case verbindungsprobleme
 }
 
 /// Unlocked app: Chats, Kontakte, Einstellungen.
@@ -76,6 +77,7 @@ struct ZielAnsicht: View {
         case .sicherheit: SicherheitAnsicht()
         case .notfall: NotfallAnsicht(modell: SicherheitsEinstellungen(klient: klient))
         case let .melden(g): MeldenAnsicht(modell: MeldenModell(klient: klient, gruppe: g))
+        case .verbindungsprobleme: VerbindungsproblemeAnsicht()
         }
     }
 }

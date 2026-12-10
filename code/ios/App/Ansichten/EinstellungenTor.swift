@@ -17,10 +17,12 @@ struct TorKarte: View {
                 if s.phase == .startet || s.phase == .blockiert {
                     TorFortschritt(status: s)
                 } else {
-                    Text(s.text).font(.footnote).foregroundStyle(Color.leise)
+                    Text(s.text).font(.footnote).foregroundStyle(s.phase == .fehler ? Color.gefahr : Color.leise)
                         .accessibilityIdentifier("tor-status")
                 }
             }
+            NavigationLink(torTexte().fehlerTitel, value: Ziel.verbindungsprobleme).buttonStyle(.zweit)
+                .accessibilityIdentifier("verbindungsprobleme-oeffnen")
         }
         .karte()
     }
@@ -84,5 +86,63 @@ struct TorHinweis: View {
         Label(torTexte().hinweis, systemImage: "network.badge.shield.half.filled")
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("tor-hinweis")
+    }
+}
+
+/// „Verbindungsprobleme“ (D-34): Tor failed or timed out. German help, status details and
+/// „Erneut versuchen“; there is no way around Tor. As a sheet after a failure and in settings.
+struct VerbindungsproblemeAnsicht: View {
+    @Environment(AppModell.self) private var app
+    /// Sheet: shows „Schließen“; in settings the navigation bar goes back.
+    var schliessen: (() -> Void)?
+    @State private var detailsOffen = false
+
+    var body: some View {
+        let t = torTexte()
+        Blatt {
+            Label(t.fehlerTitel, systemImage: "wifi.exclamationmark").titel()
+                .accessibilityIdentifier("verbindungsprobleme")
+            Text(t.fehlerText)
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                ForEach(Array(t.hilfe.enumerated()), id: \.offset) { i, punkt in
+                    HStack(alignment: .firstTextBaseline, spacing: Tokens.Abstand.s) {
+                        Text("\(i + 1).").font(.body.monospacedDigit()).foregroundStyle(Color.leise)
+                        Text(punkt).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .karte()
+            if let s = app.tor, s.phase == .startet || s.phase == .blockiert {
+                TorFortschritt(status: s)
+            } else if app.tor?.phase == .bereit {
+                Text("Verbunden über Tor.").foregroundStyle(Color.gut)
+            }
+            Button {
+                Task { await app.torErneutVersuchen() }
+            } label: {
+                HStack(spacing: Tokens.Abstand.s) {
+                    if app.torVersuchLaeuft { ProgressView() }
+                    Text(t.erneutVersuchen)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.haupt)
+            .disabled(app.torVersuchLaeuft || app.tor?.phase == .bereit)
+            .accessibilityIdentifier("tor-erneut")
+            DisclosureGroup(t.detailsTitel, isExpanded: $detailsOffen) {
+                VStack(alignment: .leading, spacing: Tokens.Abstand.xs) {
+                    ForEach(TorAnzeige.details(app.tor), id: \.self) { Text($0) }
+                }
+                .font(.footnote.monospaced()).foregroundStyle(Color.leise)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, Tokens.Abstand.xs)
+            }
+            .accessibilityIdentifier("tor-details")
+            if let schliessen {
+                Button("Schließen", action: schliessen).buttonStyle(.zweit)
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

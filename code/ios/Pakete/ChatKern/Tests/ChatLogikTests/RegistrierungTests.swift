@@ -98,6 +98,33 @@ final class RegistrierungTests: XCTestCase {
         XCTAssertFalse(a.torLaedt)
     }
 
+    /// D-34/T09: „Verbindungsprobleme“ after a failure, closable, back on the next failure and
+    /// gone once Tor is ready; status details in German.
+    @MainActor func testVerbindungsprobleme() async {
+        let a = app()
+        a.starten()
+        XCTAssertFalse(a.torProblemZeigen)
+        let fehler = TorStatus(phase: .fehler, prozent: 40, text: "Die Verbindung über Tor hat zu lange gedauert.",
+                               art: .zeitlimit, details: "")
+        a.meldenTor(fehler)
+        XCTAssertTrue(a.torProblemZeigen)
+        a.torProblemSchliessen()
+        XCTAssertFalse(a.torProblemZeigen)
+        a.meldenTor(fehler)
+        XCTAssertFalse(a.torProblemZeigen, "same failure stays closed")
+        a.meldenTor(TorStatus(phase: .startet, prozent: 41, text: "…", art: nil, details: ""))
+        a.meldenTor(fehler)
+        XCTAssertTrue(a.torProblemZeigen, "new failure shows it again")
+        a.meldenTor(TorStatus(phase: .bereit, prozent: 100, text: "Verbunden über Tor.", art: nil, details: ""))
+        XCTAssertFalse(a.torProblemZeigen)
+        XCTAssertEqual(TorAnzeige.details(TorStatus(phase: .fehler, prozent: 40, text: "x", art: .blockiert, details: "clock skew")),
+                       ["Status: x", "Fortschritt: 40 %", "Ursache: Tor-Netzwerk nicht erreichbar", "Meldung: clock skew"])
+        let t = torTexte()
+        XCTAssertEqual(t.fehlerTitel, "Verbindungsprobleme")
+        XCTAssertEqual(t.erneutVersuchen, "Erneut versuchen")
+        XCTAssertEqual(t.hilfe.count, 5)
+    }
+
     @MainActor func testFormularRegeln() async throws {
         let a = app()
         a.starten()

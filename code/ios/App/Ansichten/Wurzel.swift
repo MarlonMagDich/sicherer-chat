@@ -38,6 +38,10 @@ struct Wurzel: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if app.torLaedt && app.phase != .start { TorLeiste(status: app.tor!) }
         }
+        .sheet(isPresented: Binding(get: { app.torProblemZeigen && app.phase != .start },
+                                    set: { if !$0 { app.torProblemSchliessen() } })) {
+            VerbindungsproblemeAnsicht(schliessen: { app.torProblemSchliessen() })
+        }
         .animation(.default, value: app.phase)
         .alert(Geraetewarnung.titel, isPresented: Binding(get: { geraet.warnungZeigen && app.phase != .start },
                                                           set: { if !$0 { geraet.warnungBestaetigt = true } })) {

@@ -74,3 +74,23 @@ public enum Texte {
         werte.contains(aktuell) ? werte : (werte + [aktuell]).sorted()
     }
 }
+
+/// Lines of „Status-Details“ on the troubleshooting screen (D-34).
+public enum TorAnzeige {
+    public static func ursache(_ art: TorFehlerart?) -> String? {
+        switch art {
+        case .zeitlimit: "Zeitlimit überschritten (90 Sekunden)"
+        case .blockiert: "Tor-Netzwerk nicht erreichbar"
+        case .start: "Tor ließ sich nicht starten"
+        case nil: nil
+        }
+    }
+
+    public static func details(_ s: TorStatus?) -> [String] {
+        guard let s else { return ["Status: unbekannt"] }
+        var z = ["Status: \(s.text)", "Fortschritt: \(s.prozent) %"]
+        if let u = ursache(s.art) { z.append("Ursache: \(u)") }
+        if !s.details.isEmpty { z.append("Meldung: \(s.details)") }
+        return z
+    }
+}

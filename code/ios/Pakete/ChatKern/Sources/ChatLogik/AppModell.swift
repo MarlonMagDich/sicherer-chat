@@ -32,6 +32,13 @@ public final class AppModell {
     public private(set) var tor: TorStatus?
     /// Tor is still bootstrapping (progress bar above the screens, D-34).
     public var torLaedt: Bool { tor.map { $0.phase == .startet || $0.phase == .blockiert } ?? false }
+    /// The user closed „Verbindungsprobleme“ for the current failure; a new failure shows it again.
+    public private(set) var torProblemGeschlossen = false
+    /// „Verbindungsprobleme“ as a sheet: Tor failed or timed out (90 s, core) and the user has not
+    /// closed it. Ends by itself once Tor is ready.
+    public var torProblemZeigen: Bool { tor?.phase == .fehler && !torProblemGeschlossen }
+    /// A retry is running (button shows progress).
+    public private(set) var torVersuchLaeuft = false
     /// Shown once after a remote wipe or account deletion on the welcome screen.
     public var hinweis: String?
     /// APNs device token (hex) of this app installation, once iOS handed it over.
@@ -176,7 +183,23 @@ public final class AppModell {
         chatStand &+= 1
     }
 
-    func meldenTor(_ s: TorStatus) { tor = s }
+    func meldenTor(_ s: TorStatus) {
+        if s.phase == .fehler && tor?.phase != .fehler { torProblemGeschlossen = false }
+        tor = s
+    }
+
+    public func torProblemSchliessen() { torProblemGeschlossen = true }
+
+    /// „Erneut versuchen“: new bootstrap attempt (D-34; never a connection without Tor).
+    public func torErneutVersuchen() async {
+        guard let k = klient, !torVersuchLaeuft else { return }
+        torVersuchLaeuft = true
+        torProblemGeschlossen = false
+        try? await k.torStarten()
+        tor = k.torStatus()
+        torVersuchLaeuft = false
+    }
+
 }
 
 /// Core callbacks arrive on Rust threads; hop to the main actor.
