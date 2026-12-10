@@ -7,8 +7,9 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
 `https://chat.marlonmagdich.de/datenschutz` (`/datenschutz.html` redirects).
 
 ## Play Console – app setup
-- New private developer account (AU-15). App name „Sicherer Chat“ (store title in `title.txt`; changes with the
-  decision AU-14), package `de.marlonmagdich.chat`, default language de-DE, app (not game), free.
+- New private developer account (AU-15). Store title and home-screen name „mmd. chat“ like iOS (AU-14, admin: „Ja“
+  to „Auch auf Android „mmd. chat““; texts inside the app keep „Sicherer Chat“), package `de.marlonmagdich.chat`,
+  default language de-DE, app (not game), free.
 - Countries: Germany, Austria, Switzerland only (admin, AU-11: „nimm mal bitte alle Länder außer Deutschland ,
   Schweiz und Österreich raus.“).
 - Category: Kommunikation. Contact e-mail: the admin's developer e-mail. Website: https://chat.marlonmagdich.de

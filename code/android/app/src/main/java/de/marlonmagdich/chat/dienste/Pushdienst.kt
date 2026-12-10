@@ -77,7 +77,7 @@ class Pushdienst : FirebaseMessagingService() {
             )
             val n = NotificationCompat.Builder(c, KANAL)
                 .setSmallIcon(R.drawable.ic_benachrichtigung)
-                .setContentTitle("Sicherer Chat")
+                .setContentTitle(c.getString(R.string.app_name))
                 .setContentText("Neue Nachricht")
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
