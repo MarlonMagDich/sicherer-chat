@@ -17,7 +17,15 @@ trap 'rm -rf "$tmp"' EXIT
 
 bash build/bindings.sh "$tmp" >/dev/null
 mkdir -p "$app/java/uniffi/klient"
-cp "$tmp/kotlin/uniffi/klient/klient.kt" "$app/java/uniffi/klient/klient.kt"
+# JNA detaches a native thread after every callback. On Android that aborts the process when a
+# tokio thread re-enters Kotlin while a callback is still on its stack ("attempting to detach
+# while still running code", e.g. async continuation → nameFrei). Keep callback threads attached
+# (`Native.detach(false)` inside each callback; the tokio threads are long-lived).
+sed -E 's/^( *override fun callback\(.*\)(: [A-Za-z]+)? \{)$/\1 com.sun.jna.Native.detach(false);/' \
+  "$tmp/kotlin/uniffi/klient/klient.kt" >"$app/java/uniffi/klient/klient.kt"
+n="$(grep -c 'override fun callback(.*com.sun.jna.Native.detach(false);' "$app/java/uniffi/klient/klient.kt")"
+[ "$n" = "$(grep -c 'override fun callback(' "$app/java/uniffi/klient/klient.kt")" ] && [ "$n" -gt 0 ] ||
+  { echo "JNA-Anpassung der Bindungen fehlgeschlagen ($n)" >&2; exit 1; }
 
 if [ "${1:-}" = "--nur-bindungen" ]; then
   echo "Bindungen: $app/java/uniffi/klient/klient.kt"
