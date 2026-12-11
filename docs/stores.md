@@ -95,9 +95,11 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
 - New app: platform iOS, name „Sicherer Chat“, primary language Deutsch, bundle id `de.marlonmagdich.chat`,
   SKU `sicherer-chat-ios`, full access. Bundle id capabilities: App Attest, Associated Domains, Push Notifications.
 - Created by the admin on 10.12.2026 (AU-04) as **„mmd. chat“**, Apple id `6845412558`; `fastlane/metadata/de-DE/name.txt` matches. Home-screen name (`CFBundleDisplayName`) also „mmd. chat“ (AU-05 „Ja“); in-app texts keep „Sicherer Chat“.
-- Pricing: free. Availability: **Germany, Austria, Switzerland only**, no automatic new territories (D-32; set via `asc-api.sh POST /v2/appAvailabilities` with all 175 territories, `available` true for DEU/AUT/CHE).
+- Pricing: free, base territory DEU (price schedule set via API 11.12.2026). Availability: **Germany, Austria, Switzerland only**, no automatic new territories (D-32; set via `asc-api.sh POST /v2/appAvailabilities` with all 175 territories, `available` true for DEU/AUT/CHE).
 - Age rating: no objectionable content; „Unrestricted Web Access“ No; user-generated content / messaging: Yes
-  (report and block in the app) → expected 12+ (17+ only if Apple insists for unmoderated chat; accept it).
+  (report and block in the app) → expected 12+ (17+ only if Apple insists for unmoderated chat; accept it). Set via API 11.12.2026
+  (`ageRatingDeclarations`: all content NONE/false, `messagingAndChat` and `userGeneratedContent` true); content rights
+  `DOES_NOT_USE_THIRD_PARTY_CONTENT`, secondary category UTILITIES. App Privacy and DSA trader exist only in the web UI (AU-22).
 - Content rights: no third-party content. Copyright: „2026 Marlon Magdich“.
 - Support URL: https://chat.marlonmagdich.de/impressum.html · Marketing URL: https://chat.marlonmagdich.de ·
   Privacy policy URL: https://chat.marlonmagdich.de/datenschutz.html
@@ -123,8 +125,9 @@ in Einstellungen → „Hilfe und Kontakt“; privacy policy linked in the app a
 **Sign-in information** (App Store Connect → App Review → „Anmeldung erforderlich“): no username/password exists –
 accounts are created in the app with an invite code. Enter the code from access entry `app-review-zugang`
 (field `code`, valid 7 days, single use) in the notes. **Before every submission** create a fresh one if expired:
-on the LXC `docker compose exec -T server /app/server einladung`, then update the entry
-(`werkstatt-zugang anlegen app-review-zugang … --feld-geheim code=<neu>`), revoke unused old ones.
+on the LXC `docker compose exec -T server /app/server einladung`, revoke the old one (`… einladung zurueckziehen <code>`).
+`werkstatt-zugang` never overwrites, so store it under a new numbered name (`app-review-zugang-2`, 11.12.2026; next `-3`)
+and PATCH it into the review notes with `asc-api.sh PATCH /v1/appStoreReviewDetails/<id>` (code piped, never printed).
 
 **Review notes** (paste, German UI, English notes):
 > mmd. chat (in-app name „Sicherer Chat“) is an end-to-end encrypted messenger (MLS, post-quantum hybrid key exchange). Registration is
