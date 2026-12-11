@@ -6,7 +6,6 @@ import SwiftUI
 struct NotfallAnsicht: View {
     @State var modell: SicherheitsEinstellungen
     @State private var passphrase = ""
-    @State private var notfall = ""
 
     var body: some View {
         Blatt {
@@ -22,20 +21,14 @@ struct NotfallAnsicht: View {
             Feld(titel: "Deine Passphrase", info: "Zur Bestätigung.") {
                 SecureField("", text: $passphrase).passphraseEingabe().textContentType(.password)
             }
-            let staerke = notfall.isEmpty ? nil : passphraseStaerke(passphrase: notfall)
-            Feld(titel: modell.notfall ? "Neue Notfall-Passphrase" : "Notfall-Passphrase",
-                 info: staerke?.text ?? "Muss sich von deiner Passphrase unterscheiden. Mindestens 12 Zeichen.") {
-                SecureField("", text: $notfall).passphraseEingabe().textContentType(.newPassword)
+            PassphraseWahlAnsicht(
+                wahl: $modell.neueNotfall, titel: modell.notfall ? "Neue Notfall-Passphrase" : "Notfall-Passphrase",
+                knopf: "Notfall-Passphrase speichern", laeuftText: "Wird gespeichert …", tag: "notfall-speichern",
+                laeuft: modell.laeuft, aktiv: !passphrase.isEmpty, fehler: modell.fehler
+            ) {
+                if await modell.notfallSetzen(passphrase: passphrase) { passphrase = "" }
             }
-            Button(modell.laeuft ? "Wird gespeichert …" : "Notfall-Passphrase speichern") {
-                Task {
-                    if await modell.notfallSetzen(passphrase: passphrase, notfall: notfall) { passphrase = ""; notfall = "" }
-                }
-            }
-            .buttonStyle(.haupt)
-            .disabled(modell.laeuft || passphrase.isEmpty || (staerke?.stufe ?? 0) < 2 || notfall == passphrase)
             if let m = modell.meldung { Text(m).foregroundStyle(Color.gut) }
-            Fehlerzeile(text: modell.fehler)
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
@@ -99,8 +92,6 @@ struct SicherheitsKarten: View {
     @Environment(Geraeteeinstellungen.self) private var geraet
     let modell: SicherheitsEinstellungen
     @State private var alt = ""
-    @State private var neu = ""
-    @State private var neu2 = ""
 
     var body: some View {
         bildschutzKarte
@@ -165,23 +156,64 @@ struct SicherheitsKarten: View {
     }
 
     @ViewBuilder private var passphrase: some View {
-        let staerke = neu.isEmpty ? nil : passphraseStaerke(passphrase: neu)
-        Einstellungskarte("Passphrase ändern", "Die Passphrase schützt nur dieses Gerät.") {
-            Feld(titel: "Bisherige Passphrase") { SecureField("", text: $alt).passphraseEingabe().textContentType(.password) }
-            Feld(titel: "Neue Passphrase", info: staerke?.text ?? "Mindestens 12 Zeichen.") {
-                SecureField("", text: $neu).passphraseEingabe().textContentType(.newPassword)
+        Einstellungskarte("Passphrase ändern", "Die Passphrase schützt nur dieses Gerät. Die neue wird zufällig erzeugt – erzeuge so oft neu, bis sie dir gefällt.") {
+            Feld(titel: "Bisherige Passphrase") {
+                SecureField("", text: $alt).passphraseEingabe().textContentType(.password)
+                    .accessibilityIdentifier("passphrase-alt")
             }
-            Feld(titel: "Neue Passphrase wiederholen",
-                 info: !neu2.isEmpty && neu2 != neu ? "Die Passphrasen stimmen nicht überein." : nil, infoFarbe: .gefahr) {
-                SecureField("", text: $neu2).passphraseEingabe().textContentType(.newPassword)
+            PassphraseWahlAnsicht(
+                wahl: Bindable(modell).neuePassphrase, titel: "Neue Passphrase",
+                knopf: "Passphrase ändern", laeuftText: "Wird geändert …", tag: "passphrase-aendern",
+                laeuft: modell.laeuft, aktiv: !alt.isEmpty, fehler: modell.fehler
+            ) {
+                if await modell.passphraseAendern(alt: alt) { alt = "" }
             }
-            Button(modell.laeuft ? "Wird geändert …" : "Passphrase ändern") {
-                Task {
-                    if await modell.passphraseAendern(alt: alt, neu: neu) { alt = ""; neu = ""; neu2 = "" }
+        }
+    }
+}
+
+/// Generated new passphrase (AE-19): word grid, „Neue Wörter erzeugen“ (unlimited), copy, then the
+/// recall questions as in registration and the save button. No free-text input.
+struct PassphraseWahlAnsicht: View {
+    @Binding var wahl: PassphraseWahl
+    let titel: String
+    let knopf: String
+    let laeuftText: String
+    let tag: String
+    let laeuft: Bool
+    /// Further condition for saving (old passphrase entered).
+    let aktiv: Bool
+    let fehler: String?
+    let speichern: () async -> Void
+
+    var body: some View {
+        if let abfrage = wahl.abfrage {
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("Hast du sie gespeichert?").font(.body.weight(.semibold))
+                Text("Beantworte die Fragen mit der gespeicherten neuen Passphrase.").font(.info).foregroundStyle(Color.leise)
+                ForEach(abfrage.fragen) { f in
+                    Feld(titel: f.text) {
+                        TextField("", text: Binding(get: { wahl.antworten[f.id] ?? "" }, set: { wahl.antworten[f.id] = $0 }))
+                            .passphraseEingabe()
+                            .keyboardType(f.id < 0 ? .numberPad : .default)
+                            .accessibilityIdentifier(f.id < 0 ? "passphrase-abfrage-zahl" : "passphrase-abfrage-\(f.id)")
+                    }
                 }
+                Fehlerzeile(text: fehler)
+                Button(laeuft ? laeuftText : knopf) { Task { await speichern() } }
+                    .buttonStyle(.haupt)
+                    .disabled(laeuft || !aktiv || !wahl.abfrageVollstaendig)
+                    .accessibilityIdentifier(tag)
+                Button("Wörter noch einmal zeigen") { wahl.zurueck() }.buttonStyle(.zweit)
+                    .accessibilityIdentifier("passphrase-zeigen")
             }
-            .buttonStyle(.zweit)
-            .disabled(modell.laeuft || alt.isEmpty || (staerke?.stufe ?? 0) < 2 || neu != neu2)
+        } else {
+            PassphraseKarte(vorschlag: wahl.vorschlag, titel: titel, neuText: "Neue Wörter erzeugen", alsKarte: false) {
+                wahl.neuErzeugen()
+            }
+            Fehlerzeile(text: fehler)
+            Button("Weiter") { wahl.zurAbfrage() }.buttonStyle(.zweit)
+                .accessibilityIdentifier("passphrase-weiter")
         }
     }
 }
