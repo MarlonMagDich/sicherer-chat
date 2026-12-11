@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UI tests of the iOS app on simulators (BA-22/T10, macOS with Xcode; run by
 # .github/workflows/ios-tests.yml). Needs a `build-for-testing` in ios/build first.
-# Per device (iPhone SE = smallest, Pro Max = 6.9″) a fresh test environment
+# Per device (iPhone SE = smallest, 16e/14 = 390×844 review size, Pro Max = 6.9″) a fresh test environment
 # (build/testumgebung.sh: local server + gegenstelle), then `test-without-building`.
 # Screenshots land in ios/build/bilder/<geraet>-<schritt>.png, results in ios/build/ergebnisse/.
 set -euo pipefail
@@ -32,6 +32,7 @@ for t in json.loads(sys.stdin.read())["devicetypes"]:
 fehler=0
 port=18080
 for wunsch in "iPhone SE (3rd generation)|iPhone SE (2nd generation)" \
+              "iPhone 16e|iPhone 14|iPhone 13" \
               "iPhone 17 Pro Max|iPhone 16 Pro Max|iPhone 15 Pro Max"; do
   IFS='|' read -r -a namen <<<"$wunsch"
   treffer="$(geraetetyp "${namen[@]}")" || { echo "Kein Simulator für: $wunsch"; fehler=1; continue; }

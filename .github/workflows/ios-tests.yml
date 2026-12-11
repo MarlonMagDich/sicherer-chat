@@ -91,7 +91,7 @@ jobs:
           xcodebuild test -scheme ChatKern-Package -destination "id=$sim" \
             -only-testing:ChatLogikTests/SpeicherortTests -only-testing:ChatLogikTests/SchluesselattributeTests -quiet
 
-      - name: UI tests (iPhone SE, 6.9″)
+      - name: UI tests (iPhone SE, 390×844, 6.9″)
         timeout-minutes: 40
         run: bash build/ios_uitests.sh
 
