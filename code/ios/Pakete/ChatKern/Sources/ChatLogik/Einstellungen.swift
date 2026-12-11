@@ -94,16 +94,43 @@ public final class SicherheitsEinstellungen {
         await ausfuehren { try await klient.einstellungenSetzen(e: e) }
     }
 
-    public func passphraseAendern(alt: String, neu: String) async -> Bool {
-        await ausfuehren("Passphrase geändert.", sonst: "Die Passphrase konnte nicht geändert werden.") {
+    /// Generated new passphrase with recall check (AE-19).
+    public var neuePassphrase = PassphraseWahl()
+    /// Generated new emergency passphrase with recall check (AE-19).
+    public var neueNotfall = PassphraseWahl()
+
+    /// Recall check passed → change to the generated passphrase; wrong answers show the words again.
+    public func passphraseAendern(alt: String) async -> Bool {
+        guard neuePassphrase.abfrageVollstaendig, !laeuft else { return false }
+        guard neuePassphrase.bestanden else {
+            meldung = nil
+            fehler = PassphraseWahl.falsch
+            neuePassphrase.zurueck()
+            return false
+        }
+        let neu = neuePassphrase.vorschlag.text
+        let ok = await ausfuehren("Passphrase geändert.", sonst: "Die Passphrase konnte nicht geändert werden.") {
             try await klient.passphraseAendern(alt: alt, neu: neu)
         }
+        if ok { neuePassphrase = PassphraseWahl() }
+        return ok
     }
 
-    public func notfallSetzen(passphrase: String, notfall: String) async -> Bool {
-        await ausfuehren("Die Notfall-Passphrase ist eingerichtet.") {
+    /// As [passphraseAendern] for the emergency passphrase (the core rejects the main passphrase).
+    public func notfallSetzen(passphrase: String) async -> Bool {
+        guard neueNotfall.abfrageVollstaendig, !laeuft else { return false }
+        guard neueNotfall.bestanden else {
+            meldung = nil
+            fehler = PassphraseWahl.falsch
+            neueNotfall.zurueck()
+            return false
+        }
+        let notfall = neueNotfall.vorschlag.text
+        let ok = await ausfuehren("Die Notfall-Passphrase ist eingerichtet.") {
             try await klient.notfallSetzen(passphrase: passphrase, notfall: notfall)
         }
+        if ok { neueNotfall = PassphraseWahl() }
+        return ok
     }
 
     public func notfallEntfernen() async {
