@@ -126,7 +126,7 @@ in Einstellungen → „Hilfe und Kontakt“; privacy policy linked in the app a
 accounts are created in the app with an invite code. Enter the code from access entry `app-review-zugang`
 (field `code`, valid 7 days, single use) in the notes. **Before every submission** create a fresh one if expired:
 on the LXC `docker compose exec -T server /app/server einladung`, revoke the old one (`… einladung zurueckziehen <code>`).
-`werkstatt-zugang` never overwrites, so store it under a new numbered name (`app-review-zugang-2`, 11.12.2026; next `-3`)
+`werkstatt-zugang` never overwrites, so store it under a new numbered name (`app-review-zugang-2`, 11.12.2026; `-3` for the TestFlight beta review; next `-4`)
 and PATCH it into the review notes with `asc-api.sh PATCH /v1/appStoreReviewDetails/<id>` (code piped, never printed).
 
 **Review notes** (paste, German UI, English notes):
@@ -171,3 +171,8 @@ entry `pruefkontakt`); check with `… status`; after the review decision `… s
   welcome. They come from `testEintragsbilder` in the iOS-Tests workflow (`build/ios_eintragsbilder.sh` picks them,
   artifact `ios-ui-tests`); after UI changes copy the new set from the artifact and commit it.
 - Submission for review stays manual in App Store Connect after the admin accepted the TestFlight build.
+- External TestFlight testing (BA-27, 11.12.2026): group „Tester“ (external) holds the build; Beta App Review details
+  (contact, notes with the invite code `app-review-zugang-3`), beta description and „Was testen“ (de-DE) are set via
+  `asc-api.sh`. Add a tester: `POST /v1/betaTesters` with the group relationship; the invite mail goes out once the
+  build passes Beta App Review. A new build: `POST /v1/betaGroups/<id>/relationships/builds`, then
+  `POST /v1/betaAppReviewSubmissions` for it. Testers still need an app invite code to register.
