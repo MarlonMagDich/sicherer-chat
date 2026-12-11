@@ -140,6 +140,10 @@ struct Punkt: View {
 /// The generated passphrase: 12 numbered words + the highlighted number.
 struct PassphraseKarte: View {
     let vorschlag: Vorschlag
+    var titel = "Deine Passphrase"
+    var neuText = "Neuer Vorschlag"
+    /// false inside a settings card (no card in a card).
+    var alsKarte = true
     var neu: (() -> Void)?
     @State private var kopiert = false
 
@@ -157,8 +161,12 @@ struct PassphraseKarte: View {
     }
 
     var body: some View {
+        if alsKarte { inhalt.karte() } else { inhalt }
+    }
+
+    private var inhalt: some View {
         VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-            Text("Deine Passphrase").font(.body.weight(.semibold))
+            Text(titel).font(.body.weight(.semibold))
             Text("Zufällig erzeugt: 12 Wörter und eine Zahl. Schreib sie genau so auf – mit Leerzeichen und in dieser Reihenfolge – auf Papier oder in einen Passwortmanager.")
                 .font(.info).foregroundStyle(Color.leise)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading,
@@ -198,7 +206,6 @@ struct PassphraseKarte: View {
             Text("Wird nach 60 Sekunden aus der Zwischenablage gelöscht.")
                 .font(.info).foregroundStyle(Color.leise)
         }
-        .karte()
     }
 
     @ViewBuilder private var passphraseKnoepfe: some View {
@@ -210,7 +217,8 @@ struct PassphraseKarte: View {
         .buttonStyle(.zweit).fixedSize()
         .accessibilityIdentifier("passphrase-kopieren")
         if let neu {
-            Button("Neuer Vorschlag") { kopiert = false; neu() }.buttonStyle(.zweit).fixedSize()
+            Button(neuText) { kopiert = false; neu() }.buttonStyle(.zweit).fixedSize()
+                .accessibilityIdentifier("passphrase-erzeugen")
         }
     }
 }

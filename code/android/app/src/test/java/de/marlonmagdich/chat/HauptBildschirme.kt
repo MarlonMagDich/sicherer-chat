@@ -1,5 +1,6 @@
 package de.marlonmagdich.chat
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -9,7 +10,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import de.marlonmagdich.chat.ansichten.Hauptansicht
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.klient.passphraseGeneriert
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
@@ -67,10 +72,45 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
         regel.waitForIdle()
     }
 
+    private fun angezeigtePassphrase(): String =
+        regel.onNodeWithTag("passphrase").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+
+    /**
+     * AE-19: the emergency passphrase is only generated: regenerate, answer the recall questions
+     * from the shown words, save.
+     */
+    private fun notfallEinrichten(passphrase: String) {
+        regel.onNodeWithTag("notfall-passphrase").performScrollTo().performTextInput(passphrase)
+        val vorher = angezeigtePassphrase()
+        klick("passphrase-erzeugen")
+        val text = angezeigtePassphrase()
+        assertNotEquals(vorher, text)
+        assertTrue(text, passphraseGeneriert(text))
+        val zahl = text.split(" ").first { it.length == 2 && it.all(Char::isDigit) }
+        val woerter = text.split(" ").toMutableList().also { it.remove(zahl) }
+        klick("passphrase-weiter")
+        // Wrong answers first: back to the words, nothing saved.
+        regel.onNodeWithTag("passphrase-abfrage-zahl").performScrollTo().performTextInput("0")
+        woerter.indices.filter { da("passphrase-abfrage-$it") }.forEach {
+            regel.onNodeWithTag("passphrase-abfrage-$it").performScrollTo().performTextInput("falsch")
+        }
+        klick("notfall-speichern")
+        regel.waitUntil(5_000) { da("passphrase-weiter") }
+        assertEquals(text, angezeigtePassphrase())
+        klick("passphrase-weiter")
+        val fragen = woerter.indices.filter { da("passphrase-abfrage-$it") }
+        assertEquals(2, fragen.size)
+        regel.onNodeWithTag("passphrase-abfrage-zahl").performScrollTo().performTextInput(zahl)
+        fragen.forEach { regel.onNodeWithTag("passphrase-abfrage-$it").performScrollTo().performTextInput(woerter[it]) }
+        klick("notfall-speichern")
+        regel.waitUntil(30_000) { textDa("Die Notfall-Passphrase ist eingerichtet.") }
+        assertTrue(app.klient!!.notfallEingerichtet())
+    }
+
     @Test
     fun hauptansicht() {
         nurVorfuehrungsgeraet()
-        if (vorfuehrung) konto("max") else konto()
+        val passphrase = if (vorfuehrung) konto("max") else konto()
         val k = app.klient!!
         val (partner, code) = gegenstelle()
         try {
@@ -163,8 +203,9 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
             bildRuhig("sicherheit")
             klickOhneScroll("zurueck")
             klick("notfall-einstellen")
-            regel.waitUntil(10_000) { da("notfall-speichern") }
+            regel.waitUntil(10_000) { da("passphrase-weiter") }
             bildRuhig("notfall")
+            notfallEinrichten(passphrase)
             klickOhneScroll("zurueck")
             klick("geraete-verwalten")
             regel.waitUntil(30_000) { textDa("Dieses Gerät") }

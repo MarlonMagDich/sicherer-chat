@@ -110,15 +110,30 @@ async fn registrieren_sperren_entsperren() {
     assert!(k.clone().entsperren_mit_passkey().await.is_err());
     k.clone().entsperren_mit_geraet().await.unwrap();
 
-    // Passphrase change: old one must be right, then only the new one opens.
+    // Passphrase change (AE-19): only a generated one is accepted, the old one must be right,
+    // then only the new one opens.
+    let neu = klient::passphrase::passphrase_erzeugen().text;
+    let f = k
+        .passphrase_aendern(PASSPHRASE.into(), "Neue Tanne Kerze Fluss Mond Ofen".into())
+        .await
+        .unwrap_err();
+    assert!(matches!(f, KlientFehler::Eingabe { .. }), "{f:?}");
     assert!(
-        k.passphrase_aendern("falsch".into(), "Neue Tanne Kerze Fluss Mond".into())
+        k.passphrase_aendern("falsch".into(), neu.clone())
             .await
             .is_err()
     );
-    k.passphrase_aendern(PASSPHRASE.into(), "Neue Tanne Kerze Fluss Mond".into())
+    k.passphrase_aendern(PASSPHRASE.into(), neu.clone())
         .await
         .unwrap();
+    let f = k
+        .notfall_setzen(neu.clone(), neu.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        f.text(),
+        "Die Notfall-Passphrase muss sich von deiner Passphrase unterscheiden."
+    );
     k.sperren().await;
     assert!(
         k.clone()
@@ -126,10 +141,7 @@ async fn registrieren_sperren_entsperren() {
             .await
             .is_err()
     );
-    k.clone()
-        .entsperren_mit_passphrase("Neue Tanne Kerze Fluss Mond".into())
-        .await
-        .unwrap();
+    k.clone().entsperren_mit_passphrase(neu).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

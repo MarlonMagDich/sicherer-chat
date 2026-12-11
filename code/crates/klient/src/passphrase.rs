@@ -263,6 +263,34 @@ pub fn pruefen(passphrase: &str) -> Ergebnis<()> {
     Ok(())
 }
 
+/// True if `passphrase` has the generator format (AE-19): 12 words from the list and one number
+/// 10–99, separated by single spaces.
+#[uniffi::export]
+pub fn passphrase_generiert(passphrase: &str) -> bool {
+    let teile: Vec<&str> = passphrase.split(' ').collect();
+    let zahlen = teile
+        .iter()
+        .filter(|t| t.len() == 2 && t.parse::<u32>().is_ok_and(|n| (10..=99).contains(&n)))
+        .count();
+    teile.len() == VORSCHLAG_WOERTER + 1
+        && zahlen == 1
+        && teile
+            .iter()
+            .filter(|t| !t.starts_with(|c: char| c.is_ascii_digit()))
+            .all(|t| WOERTER.contains(t))
+}
+
+/// New passphrase or emergency passphrase: only generated ones are accepted (AE-19).
+pub fn generiert_pruefen(passphrase: &str) -> Ergebnis<()> {
+    if passphrase_generiert(passphrase) {
+        Ok(())
+    } else {
+        Err(KlientFehler::eingabe(
+            "Bitte verwende eine erzeugte Passphrase aus 12 Wörtern und einer Zahl.",
+        ))
+    }
+}
+
 /// Uniform integer in [0, n) (rejection sampling, no modulo bias).
 pub fn zufalls_zahl(n: u32, quelle: &mut dyn FnMut() -> u32) -> u32 {
     assert!(n >= 1);
@@ -357,5 +385,32 @@ mod tests {
         // Rejection sampling: values above the last full block are drawn again.
         let mut folge = [u32::MAX, 5].into_iter();
         assert_eq!(zufalls_zahl(3, &mut || folge.next().unwrap()), 2);
+    }
+
+    #[test]
+    fn nur_erzeugte() {
+        for _ in 0..50 {
+            assert!(generiert_pruefen(&passphrase_erzeugen().text).is_ok());
+        }
+        let v = erzeugen_mit(&mut || 0);
+        assert!(passphrase_generiert(&v.text));
+        for falsch in [
+            "",
+            "Adler Brot Kerze Fluss Tanne Mond",
+            &v.text.replacen("10", "09", 1),
+            &v.text.replacen("10", "100", 1),
+            &v.text.replacen("10", WOERTER[1], 1),
+            &format!("{} 11", v.text),
+            &format!(" {}", v.text),
+            &v.text.replacen(' ', "  ", 1),
+            &v.text.replacen(WOERTER[0], "Quatsch", 1),
+            &v.text.to_lowercase(),
+        ] {
+            assert!(!passphrase_generiert(falsch), "{falsch:?}");
+            assert!(matches!(
+                generiert_pruefen(falsch),
+                Err(KlientFehler::Eingabe { .. })
+            ));
+        }
     }
 }

@@ -102,11 +102,42 @@ class SicherheitsEinstellungen(val klient: Klient) {
         ausfuehren { klient.einstellungenSetzen(e) }
     }
 
-    suspend fun passphraseAendern(alt: String, neu: String): Boolean =
-        ausfuehren("Passphrase geändert.", "Die Passphrase konnte nicht geändert werden.") { klient.passphraseAendern(alt, neu) }
+    /** Generated new passphrase with recall check (AE-19). */
+    var neuePassphrase by mutableStateOf(PassphraseWahl())
+        private set
 
-    suspend fun notfallSetzen(passphrase: String, notfall: String): Boolean =
-        ausfuehren("Die Notfall-Passphrase ist eingerichtet.") { klient.notfallSetzen(passphrase, notfall) }
+    /** Generated new emergency passphrase with recall check (AE-19). */
+    var neueNotfall by mutableStateOf(PassphraseWahl())
+        private set
+
+    /** Wrong answers: show the words again; false when not passed. */
+    private fun abfrageBestanden(w: PassphraseWahl): Boolean {
+        if (w.bestanden) return true
+        meldung = null
+        fehler = PassphraseWahl.FALSCH
+        w.zurueck()
+        return false
+    }
+
+    /** Recall check passed → change to the generated passphrase. */
+    suspend fun passphraseAendern(alt: String): Boolean {
+        val w = neuePassphrase
+        if (!w.abfrageVollstaendig || laeuft || !abfrageBestanden(w)) return false
+        val neu = w.vorschlag.text
+        val ok = ausfuehren("Passphrase geändert.", "Die Passphrase konnte nicht geändert werden.") { klient.passphraseAendern(alt, neu) }
+        if (ok) neuePassphrase = PassphraseWahl()
+        return ok
+    }
+
+    /** As [passphraseAendern] for the emergency passphrase (the core rejects the main passphrase). */
+    suspend fun notfallSetzen(passphrase: String): Boolean {
+        val w = neueNotfall
+        if (!w.abfrageVollstaendig || laeuft || !abfrageBestanden(w)) return false
+        val notfall = w.vorschlag.text
+        val ok = ausfuehren("Die Notfall-Passphrase ist eingerichtet.") { klient.notfallSetzen(passphrase, notfall) }
+        if (ok) neueNotfall = PassphraseWahl()
+        return ok
+    }
 
     suspend fun notfallEntfernen() {
         ausfuehren("Die Notfall-Passphrase ist entfernt.") { klient.notfallEntfernen() }
