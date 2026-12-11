@@ -3,6 +3,7 @@ package de.marlonmagdich.chat.ansichten
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import de.marlonmagdich.chat.gestaltung.Blatt
 import de.marlonmagdich.chat.gestaltung.Farbe
 import de.marlonmagdich.chat.gestaltung.Feld
@@ -22,15 +24,16 @@ import de.marlonmagdich.chat.gestaltung.Knopfart
 import de.marlonmagdich.chat.gestaltung.Marke
 import de.marlonmagdich.chat.gestaltung.Markenton
 import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Titel
 import de.marlonmagdich.chat.logik.AppModell
+import de.marlonmagdich.chat.logik.PassphraseWahl
 import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
 import de.marlonmagdich.chat.logik.Texte
 import kotlinx.coroutines.launch
 import uniffi.klient.Klient
 import uniffi.klient.Regel
 import uniffi.klient.dauerText
-import uniffi.klient.passphraseStaerke
 import uniffi.klient.regelWahlNachAnsehen
 import uniffi.klient.regelWahlUngesehen
 
@@ -44,8 +47,6 @@ fun SicherheitsKarten(modell: SicherheitsEinstellungen) {
     val nav = LokaleNavigation.current
     val bereich = rememberCoroutineScope()
     var alt by remember { mutableStateOf("") }
-    var neu by remember { mutableStateOf("") }
-    var neu2 by remember { mutableStateOf("") }
     Einstellungskarte(
         "Notfall-Passphrase",
         if (modell.notfall) {
@@ -79,28 +80,56 @@ fun SicherheitsKarten(modell: SicherheitsEinstellungen) {
             ) { w -> bereich.launch { modell.selbstloeschenSetzen(Regel(r.nachAnsehen, w)) } }
         }
     }
-    val staerke = if (neu.isEmpty()) null else passphraseStaerke(neu)
-    Einstellungskarte("Passphrase ändern", "Die Passphrase schützt nur dieses Gerät.") {
+    Einstellungskarte("Passphrase ändern", "Die Passphrase schützt nur dieses Gerät. Die neue wird zufällig erzeugt – erzeuge so oft neu, bis sie dir gefällt.") {
         Feld("Bisherige Passphrase", alt, { alt = it }, geheim = true, verdeckt = true, tag = "passphrase-alt")
-        Feld("Neue Passphrase", neu, { neu = it }, info = staerke?.text ?: "Mindestens 12 Zeichen.", geheim = true, verdeckt = true, tag = "passphrase-neu")
-        Feld(
-            "Neue Passphrase wiederholen", neu2, { neu2 = it },
-            info = if (neu2.isNotEmpty() && neu2 != neu) "Die Passphrasen stimmen nicht überein." else null,
-            infoFarbe = Farbe.gefahr, geheim = true, verdeckt = true, tag = "passphrase-neu2",
-        )
-        Knopf(
-            if (modell.laeuft) "Wird geändert …" else "Passphrase ändern", Modifier.testTag("passphrase-aendern"), Knopfart.ZWEIT,
-            aktiv = alt.isNotEmpty() && (staerke?.stufe ?: 0u) >= 2u && neu == neu2, laeuft = modell.laeuft,
+        PassphraseWahlAnsicht(
+            modell.neuePassphrase, "Neue Passphrase", "Passphrase ändern", "Wird geändert …", "passphrase-aendern",
+            laeuft = modell.laeuft, aktiv = alt.isNotEmpty(), fehler = modell.fehler,
         ) {
-            bereich.launch {
-                if (modell.passphraseAendern(alt, neu)) {
-                    alt = ""
-                    neu = ""
-                    neu2 = ""
-                }
-            }
+            bereich.launch { if (modell.passphraseAendern(alt)) alt = "" }
         }
     }
+}
+
+/**
+ * Generated new passphrase (AE-19): word list, „Neue Wörter erzeugen“ (unlimited), copy, then the
+ * recall questions as in registration and the save button. No free-text input.
+ */
+@Composable
+fun PassphraseWahlAnsicht(
+    wahl: PassphraseWahl,
+    titel: String,
+    knopf: String,
+    laeuftText: String,
+    tag: String,
+    laeuft: Boolean,
+    aktiv: Boolean,
+    fehler: String?,
+    speichern: () -> Unit,
+) {
+    val abfrage = wahl.abfrage
+    if (abfrage == null) {
+        PassphraseKarte(wahl.vorschlag, titel, "Neue Wörter erzeugen", alsKarte = false) { wahl.neuErzeugen() }
+        Fehlerzeile(fehler)
+        Knopf("Weiter", Modifier.testTag("passphrase-weiter"), Knopfart.ZWEIT) { wahl.zurAbfrage() }
+        return
+    }
+    Text("Hast du sie gespeichert?", style = Schrift.knopf, color = Farbe.text)
+    Fliesstext("Beantworte die Fragen mit der gespeicherten neuen Passphrase.", leise = true, klein = true)
+    abfrage.fragen.forEach { f ->
+        Feld(
+            f.text, wahl.antworten[f.id] ?: "", { wahl.antworten[f.id] = it },
+            geheim = true,
+            tastatur = if (f.id < 0) KeyboardType.Number else KeyboardType.Password,
+            tag = if (f.id < 0) "passphrase-abfrage-zahl" else "passphrase-abfrage-${f.id}",
+        )
+    }
+    Fehlerzeile(fehler)
+    Knopf(
+        if (laeuft) laeuftText else knopf, Modifier.testTag(tag),
+        aktiv = aktiv && wahl.abfrageVollstaendig, laeuft = laeuft,
+    ) { speichern() }
+    Knopf("Wörter noch einmal zeigen", Modifier.testTag("passphrase-zeigen"), Knopfart.ZWEIT) { wahl.zurueck() }
 }
 
 /** Emergency passphrase (BA-19 T07). */
@@ -109,7 +138,6 @@ fun NotfallAnsicht(app: AppModell, k: Klient) {
     val modell = remember(k) { SicherheitsEinstellungen(k) }
     val bereich = rememberCoroutineScope()
     var passphrase by remember { mutableStateOf("") }
-    var notfall by remember { mutableStateOf("") }
     LaunchedEffect(modell) { modell.laden() }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Notfall-Passphrase")
@@ -123,26 +151,14 @@ fun NotfallAnsicht(app: AppModell, k: Klient) {
                     Knopf("Notfall-Passphrase entfernen", art = Knopfart.ZWEIT, aktiv = !modell.laeuft) { bereich.launch { modell.notfallEntfernen() } }
                 }
                 Feld("Deine Passphrase", passphrase, { passphrase = it }, info = "Zur Bestätigung.", geheim = true, verdeckt = true, tag = "notfall-passphrase")
-                val staerke = if (notfall.isEmpty()) null else passphraseStaerke(notfall)
-                Feld(
-                    if (modell.notfall) "Neue Notfall-Passphrase" else "Notfall-Passphrase", notfall, { notfall = it },
-                    info = staerke?.text ?: "Muss sich von deiner Passphrase unterscheiden. Mindestens 12 Zeichen.",
-                    geheim = true, verdeckt = true, tag = "notfall-neu",
-                )
-                Knopf(
-                    if (modell.laeuft) "Wird gespeichert …" else "Notfall-Passphrase speichern", Modifier.testTag("notfall-speichern"),
-                    aktiv = passphrase.isNotEmpty() && (staerke?.stufe ?: 0u) >= 2u && notfall != passphrase,
-                    laeuft = modell.laeuft,
+                PassphraseWahlAnsicht(
+                    modell.neueNotfall, if (modell.notfall) "Neue Notfall-Passphrase" else "Notfall-Passphrase",
+                    "Notfall-Passphrase speichern", "Wird gespeichert …", "notfall-speichern",
+                    laeuft = modell.laeuft, aktiv = passphrase.isNotEmpty(), fehler = modell.fehler,
                 ) {
-                    bereich.launch {
-                        if (modell.notfallSetzen(passphrase, notfall)) {
-                            passphrase = ""
-                            notfall = ""
-                        }
-                    }
+                    bereich.launch { if (modell.notfallSetzen(passphrase)) passphrase = "" }
                 }
                 modell.meldung?.let { Fliesstext(it, farbe = Farbe.gut) }
-                Fehlerzeile(modell.fehler)
             }
         }
     }

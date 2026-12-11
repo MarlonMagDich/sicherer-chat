@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -219,7 +220,13 @@ private fun AbfrageSchritt(app: AppModell, modell: Registrierung) {
 
 /** The generated passphrase: 12 numbered words + the highlighted number. */
 @Composable
-fun PassphraseKarte(vorschlag: Vorschlag, neu: (() -> Unit)? = null) {
+fun PassphraseKarte(
+    vorschlag: Vorschlag,
+    titel: String = "Deine Passphrase",
+    neuText: String = "Neuer Vorschlag",
+    alsKarte: Boolean = true,
+    neu: (() -> Unit)? = null,
+) {
     val c = LocalContext.current
     var kopiert by remember(vorschlag) { mutableStateOf(false) }
     // In passphrase order; words numbered 1–12 (as asked in the recall check), the number at
@@ -237,8 +244,8 @@ fun PassphraseKarte(vorschlag: Vorschlag, neu: (() -> Unit)? = null) {
             }
         }
     }
-    Karte {
-        Text("Deine Passphrase", style = Schrift.knopf, color = Farbe.text)
+    val inhalt: @Composable ColumnScope.() -> Unit = {
+        Text(titel, style = Schrift.knopf, color = Farbe.text)
         Fliesstext("Zufällig erzeugt: 12 Wörter und eine Zahl. Schreib sie genau so auf – mit Leerzeichen und in dieser Reihenfolge – auf Papier oder in einen Passwortmanager.", leise = true, klein = true)
         FlowRow(
             Modifier.fillMaxWidth().testTag("passphrase").semantics(mergeDescendants = true) { contentDescription = vorschlag.text },
@@ -270,7 +277,7 @@ fun PassphraseKarte(vorschlag: Vorschlag, neu: (() -> Unit)? = null) {
                 kopiert = true
             }
             if (neu != null) {
-                Knopf("Neuer Vorschlag", art = Knopfart.ZWEIT, breit = false) {
+                Knopf(neuText, Modifier.testTag("passphrase-erzeugen"), Knopfart.ZWEIT, breit = false) {
                     kopiert = false
                     neu()
                 }
@@ -278,6 +285,12 @@ fun PassphraseKarte(vorschlag: Vorschlag, neu: (() -> Unit)? = null) {
         }
         if (kopiert) Text("✓ Kopiert.", style = Schrift.info, color = Farbe.gut, modifier = Modifier.testTag("passphrase-kopiert"))
         Fliesstext("Wird nach 60 Sekunden aus der Zwischenablage gelöscht.", leise = true, klein = true)
+    }
+    // Inside a settings card: no card in a card.
+    if (alsKarte) {
+        Karte(inhalt = inhalt)
+    } else {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp), content = inhalt)
     }
 }
 
