@@ -524,7 +524,7 @@ impl Klient {
     /// Changes the passphrase after checking the old one.
     pub async fn passphrase_aendern(&self, alt: String, neu: String) -> Ergebnis<()> {
         let (alt, neu) = (Zeroizing::new(alt), Zeroizing::new(neu));
-        crate::passphrase::pruefen(&neu)?;
+        crate::passphrase::generiert_pruefen(&neu)?;
         let o = self.offen().await?;
         let (mut h, s) = (self.huellen()?, o.schluessel.clone());
         verbinden(

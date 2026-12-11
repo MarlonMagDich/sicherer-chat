@@ -158,7 +158,7 @@ impl Klient {
     /// It must differ from the normal passphrase.
     pub async fn notfall_setzen(&self, passphrase: String, notfall: String) -> Ergebnis<()> {
         let (passphrase, notfall) = (Zeroizing::new(passphrase), Zeroizing::new(notfall));
-        crate::passphrase::pruefen(&notfall)?;
+        crate::passphrase::generiert_pruefen(&notfall)?;
         let o = self.offen().await?;
         let (mut h, s) = (self.huellen()?, o.schluessel.clone());
         drop(o);

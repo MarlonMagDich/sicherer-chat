@@ -3,7 +3,8 @@ mod gemeinsam;
 
 use gemeinsam::{Geraet, PASSPHRASE, Testserver};
 
-const NOTFALL: &str = "Wolke Hafen Ziege Spiegel Ofen Kran";
+/// Generator format (AE-19): 12 list words and a number.
+const NOTFALL: &str = "Wolke Hafen Ziege 42 Spiegel Ofen Kran Adler Brot Kerze Fluss Tanne Mond";
 
 async fn kontakt(a: &Geraet, b: &Geraet) -> String {
     let qr = a.k.eigener_kontakt_qr().await.unwrap();
@@ -69,14 +70,15 @@ async fn notfall_passphrase_loescht_alles() {
     a.senden(ab.clone(), "geheim".into(), false).await.unwrap();
 
     assert!(!a.notfall_eingerichtet().unwrap());
+    // Only a generated emergency passphrase is accepted (AE-19).
     let f = a
-        .notfall_setzen(PASSPHRASE.into(), PASSPHRASE.into())
+        .notfall_setzen(
+            PASSPHRASE.into(),
+            "Wolke Hafen Ziege Spiegel Ofen Kran".into(),
+        )
         .await
         .unwrap_err();
-    assert_eq!(
-        f.text(),
-        "Die Notfall-Passphrase muss sich von deiner Passphrase unterscheiden."
-    );
+    assert!(matches!(f, klient::KlientFehler::Eingabe { .. }), "{f:?}");
     assert!(
         a.notfall_setzen("falsch".into(), NOTFALL.into())
             .await
