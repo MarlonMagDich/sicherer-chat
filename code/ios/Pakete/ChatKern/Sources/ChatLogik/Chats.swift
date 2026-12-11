@@ -111,6 +111,7 @@ public final class ChatModell {
     /// Fetch new messages from the server, then reload.
     public func abholen() async {
         istLaden = true
+        defer { istLaden = false }
         try? await klient.abholen(gruppe: gruppe)
         await laden()
     }

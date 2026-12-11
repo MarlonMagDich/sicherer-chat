@@ -100,5 +100,5 @@ struct KontoLoeschenKarte: View {
                 Button("Konto löschen …") { loeschenOffen = true }.buttonStyle(.gefahr)
             }
         }
-        }
+    }
 }
