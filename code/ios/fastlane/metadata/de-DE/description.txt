@@ -6,7 +6,7 @@ Jede Nachricht, jedes Bild und jede Datei wird auf deinem iPhone verschlüsselt 
 DER SERVER WEISS FAST NICHTS
 • Nachrichten liegen nur verschlüsselt und ohne Absender auf dem Server und werden gelöscht, sobald sie abgeholt sind – spätestens nach 4 Tagen.
 • Keine Telefonnummer, keine E-Mail-Adresse, kein Adressbuch: Du brauchst nur einen Benutzernamen und eine Einladung.
-• Die Verbindung läuft standardmäßig über Tor; der Server sieht dann nicht, von welcher IP-Adresse du kommst.
+• Die Verbindung läuft immer über Tor; der Server sieht nicht, von welcher IP-Adresse du kommst.
 • Keine Werbung, kein Tracking, keine Analyse.
 • Mitteilungen zeigen nur „Neue Nachricht“ – ohne Absender, Chatnamen oder Inhalt.
 

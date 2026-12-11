@@ -34,6 +34,8 @@ start)
 	[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 	cargo build -q -p klient --example pruefkontakt --release --locked
 	lxc 'install -d -m 755 /opt/sicherer-chat-pruefkontakt'
+	# A running bot keeps its binary busy (scp: dest open … Failure).
+	lxc 'systemctl stop sicherer-chat-pruefkontakt 2>/dev/null || true'
 	scp -q -o BatchMode=yes target/release/examples/pruefkontakt \
 		"root@${HOST}:/opt/sicherer-chat-pruefkontakt/pruefkontakt"
 	# umask 077 makes the built binary 700; the unit runs as a DynamicUser.

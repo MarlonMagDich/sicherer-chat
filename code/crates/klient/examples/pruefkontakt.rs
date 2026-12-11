@@ -60,7 +60,7 @@ async fn main() {
     }
     loop {
         if let Err(e) = runde(&k, &mut begruesst, &mut erledigt).await {
-            eprintln!("pruefkontakt: Fehler {:?}", e.code());
+            eprintln!("pruefkontakt: Fehler {:?}: {e:?}", e.code());
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
