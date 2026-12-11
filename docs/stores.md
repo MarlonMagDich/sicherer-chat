@@ -96,6 +96,7 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
   SKU `sicherer-chat-ios`, full access. Bundle id capabilities: App Attest, Associated Domains, Push Notifications.
 - Created by the admin on 10.12.2026 (AU-04) as **„mmd. chat“**, Apple id `6845412558`; `fastlane/metadata/de-DE/name.txt` matches. Home-screen name (`CFBundleDisplayName`) also „mmd. chat“ (AU-05 „Ja“); in-app texts keep „Sicherer Chat“.
 - Pricing: free, base territory DEU (price schedule set via API 11.12.2026). Availability: **Germany, Austria, Switzerland only**, no automatic new territories (D-32; set via `asc-api.sh POST /v2/appAvailabilities` with all 175 territories, `available` true for DEU/AUT/CHE).
+- Submission (BA-27/T11): version 1.0, build 21, submitted for App Review 11.12.2026 13:54 UTC via `PATCH /v1/reviewSubmissions/26bca897-… submitted=true` → `WAITING_FOR_REVIEW`. Export compliance unchanged (key NO, D-31; availability checked: DEU/AUT/CHE, no France).
 - Age rating: no objectionable content; „Unrestricted Web Access“ No; user-generated content / messaging: Yes
   (report and block in the app) → expected 12+ (17+ only if Apple insists for unmoderated chat; accept it). Set via API 11.12.2026
   (`ageRatingDeclarations`: all content NONE/false, `messagingAndChat` and `userGeneratedContent` true); content rights
