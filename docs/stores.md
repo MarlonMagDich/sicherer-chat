@@ -53,8 +53,11 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
   publishes the checksums (artifact; with upload secrets also a GitHub release `android-<version>-<code>`), signs the
   AAB with the upload key and uploads it to the internal track (`draft` until the app was published once; dispatch
   with `status: completed` after that). Dispatch inputs: `spur` internal | alpha (closed test) | production, `eintrag`.
-- Secrets: `code/werkzeuge/github-secrets.sh` (entries `android-upload-schluessel`, `google-play-dienstkonto`,
-  `fcm-dienstkonto`, `play-integrity`).
+- Secrets: `code/werkzeuge/github-secrets.sh` (entries `android-upload-schluessel`, `play-dienstkonto-datei` (full
+  JSON; `google-play-dienstkonto` holds only the private key), `fcm-dienstkonto`, `play-integrity`).
+- First upload of a new app is manual in Play Console (AU-29, 12.12.2026): versionCode 688 signed locally with the upload
+  key, handed over as a draft GitHub release; later versions via the workflow. Testers: Google group (AU-19, AU-28),
+  set on the track `alpha` (Play Console „Tester“ or API `edits.testers`).
 - Personal developer accounts created after 2023-11-13 need a closed test (track „alpha“) with ≥ 12 testers who stay
   opted in for 14 days before production access (T09; tester list: admin decision).
 - Production after admin acceptance: dispatch with `spur: production`, or promote in Play Console. Rollback: halt
