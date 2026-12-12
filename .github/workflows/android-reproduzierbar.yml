@@ -1,0 +1,36 @@
+# BA-25 review: two independent Docker builds (pinned image build/Dockerfile.android, the reference
+# for published checksums) of the same commit must give identical APK and AAB checksums.
+# Manual only: two full release builds take well over an hour.
+name: Android reproduzierbar
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit to build twice (default: the selected ref)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  zwei-builds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # versionCode = commit count
+      - name: Free disk space (each build needs several GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af >/dev/null
+          df -h /
+      - name: Two Docker builds, compare checksums
+        working-directory: code
+        shell: bash # -eo pipefail: a mismatch fails the job despite tee
+        env:
+          REPRO_ORDNER: ${{ runner.temp }}
+          COMMIT: ${{ inputs.commit }}
+        run: bash tests/reproduzierbar-android.sh --docker ${COMMIT:+"$COMMIT"} | tee "$GITHUB_STEP_SUMMARY"
