@@ -52,4 +52,6 @@ cd "$aus"
   done
   sha256sum "sicherer-chat-$name-$VERSION_CODE-unsigned.apk" "sicherer-chat-$name-$VERSION_CODE-unsigned.aab"
 } >pruefsummen.txt
+# Printed without FCM_API_KEY only because CI masks it as "***" (it is a GitHub secret there);
+# the file keeps it, it is public in the APK anyway.
 cat pruefsummen.txt | grep -v '^# FCM_API_KEY'

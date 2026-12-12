@@ -1,4 +1,4 @@
-Sicherer Chat ist ein Messenger für dich und deine Kontakte, bei dem nur ihr eure Nachrichten lesen könnt.
+mmd. chat (in der App „Sicherer Chat“) ist ein Messenger für dich und deine Kontakte, bei dem nur ihr eure Nachrichten lesen könnt.
 
 VERSCHLÜSSELT – AUCH GEGEN QUANTENCOMPUTER
 Jede Nachricht, jedes Bild und jede Datei wird auf deinem Gerät verschlüsselt (Messaging Layer Security, MLS). Der Schlüsselaustausch kombiniert X25519 mit ML-KEM, damit mitgeschnittene Nachrichten auch künftige Quantencomputer nicht entschlüsseln können.

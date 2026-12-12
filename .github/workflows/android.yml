@@ -139,6 +139,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # FCM_API_KEY is not secret (readable in every APK) and stays in the attached
+          # pruefsummen.txt for rebuilders; it is only dropped from printed text because GitHub
+          # masks secret values there as "***", which would read like a hidden value.
           grep -v '^# FCM_API_KEY' "$RUNNER_TEMP/aus/pruefsummen.txt" > "$RUNNER_TEMP/notiz.md"
           gh release create "android-$VERSION" --prerelease --target "$GITHUB_SHA" \
             --title "Android $VERSION" --notes-file "$RUNNER_TEMP/notiz.md" \
