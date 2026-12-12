@@ -21,11 +21,12 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
 - Play Integrity: link the Google Cloud project under „App-Integrität“ (AU-18); the server checks the verdict
   (`play-integrity` entry), the app adds its own root checks as `warnung`.
 - Ads: none. Target audience: 18+ (not designed for children). News app: no. Government app: no.
-- App access („App-Zugriff“, review account): registration needs an invite. Create a fresh single-use invite
-  with `server einladung` on the LXC (see `code/README.md` „Operations“) right before submitting, store it as access
-  entry `play-review-zugang` (field `code`) and enter it in Play Console with the steps „Konto erstellen →
-  Einladungscode eingeben → Benutzername + Passphrase“. For a chat partner the reviewer adds the contact
-  `pruefkontakt` by name (bot: `code/scripts/pruefkontakt.sh`, D-30), as for App Review.
+- App access („App-Zugriff“, review account): registration needs an invite. Google rejects single-use codes, so the
+  reviewer gets the reusable invite `server einladung pruefer` (180 days, 25 registrations, D-36), stored as access
+  entry `play-review-zugang` (field `code`). Enter it in Play Console as „Einladungscode“ with the steps „Konto
+  erstellen → Einladungscode eingeben → Benutzername + Passphrase frei wählen“ (no fixed username/password exists:
+  every review creates its own account). For a chat partner the reviewer adds the contact `pruefkontakt` by name
+  (bot: `code/scripts/pruefkontakt.sh`, D-30), as for App Review. Renew before expiry: new entry `play-review-zugang-2`.
 
 ## Data safety (Datensicherheit)
 | Question | Answer | Reason |

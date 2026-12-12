@@ -241,6 +241,11 @@ CREATE TABLE loeschauftraege (
     r#"
 ALTER TABLE einladungen ADD COLUMN ohne_attestierung INTEGER NOT NULL DEFAULT 0;
 "#,
+    // BA-25 T09: reusable operator invite for store reviewers (Google Play rejects single-use
+    // codes as review access) – remaining registrations; 1 = ordinary single-use invite.
+    r#"
+ALTER TABLE einladungen ADD COLUMN nutzungen INTEGER NOT NULL DEFAULT 1;
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.

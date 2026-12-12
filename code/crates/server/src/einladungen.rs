@@ -272,6 +272,15 @@ fn dekodieren(text: &str) -> Option<Vec<u8>> {
 pub fn einladung_einloesen(conn: &Connection, text: &str, jetzt: u64) -> Result<(), Fehler> {
     let abgelehnt = || Fehler::Abgelehnt("einladung_ungueltig");
     let h = pruefen(text, jetzt).ok_or_else(abgelehnt)?;
+    // Reusable reviewer invites count down; the last use deletes the row like a one-time invite.
+    if conn.execute(
+        "UPDATE einladungen SET nutzungen = nutzungen - 1
+         WHERE hash = ?1 AND ablauf_tag >= ?2 AND nutzungen > 1",
+        params![h, db::tag(jetzt)],
+    )? == 1
+    {
+        return Ok(());
+    }
     let geloescht = conn.execute(
         "DELETE FROM einladungen WHERE hash = ?1 AND ablauf_tag >= ?2",
         params![h, db::tag(jetzt)],
@@ -302,6 +311,23 @@ pub fn pruefkontakt_einladung_anlegen(conn: &Connection, jetzt: u64) -> Result<S
     conn.execute(
         "INSERT INTO einladungen (hash, konto, ablauf_tag, ohne_attestierung) VALUES (?1, NULL, ?2, 1)",
         params![c.hash, c.ablauf_tag],
+    )?;
+    Ok(c.text)
+}
+
+/// Reviewer invites (BA-25 T09) are valid 180 days …
+pub const PRUEFER_STUNDEN: u64 = 180 * 24;
+/// … and register at most this many accounts (each review round creates a fresh account).
+pub const PRUEFER_NUTZUNGEN: i64 = 25;
+
+/// Operator invite for store reviewers (Google Play needs a reusable review access): works for
+/// `PRUEFER_NUTZUNGEN` registrations within `PRUEFER_STUNDEN`; attestation stays required.
+/// Revoke with `server einladung zurueckziehen <code>`.
+pub fn pruefer_einladung_anlegen(conn: &Connection, jetzt: u64) -> Result<String, Fehler> {
+    let c = erzeugen(jetzt, PRUEFER_STUNDEN);
+    conn.execute(
+        "INSERT INTO einladungen (hash, konto, ablauf_tag, nutzungen) VALUES (?1, NULL, ?2, ?3)",
+        params![c.hash, c.ablauf_tag, PRUEFER_NUTZUNGEN],
     )?;
     Ok(c.text)
 }
@@ -387,5 +413,28 @@ mod tests {
         let text = kodieren(&roh);
         assert_eq!(text.len(), 24 + 5);
         assert_eq!(pruefen(&text, jetzt), Some(hash(&roh)));
+    }
+
+    #[test]
+    fn pruefer_einladung_mehrfach_nutzbar() {
+        let conn = db::im_speicher().unwrap();
+        let jetzt = 1_800_000_000u64;
+        let code = pruefer_einladung_anlegen(&conn, jetzt).unwrap();
+        // Valid for 180 days, then gone.
+        assert!(einladung_gueltig(&conn, &code, jetzt + (PRUEFER_STUNDEN - 1) * 3600).unwrap());
+        assert!(!einladung_gueltig(&conn, &code, jetzt + (PRUEFER_STUNDEN + 1) * 3600).unwrap());
+        for _ in 0..PRUEFER_NUTZUNGEN {
+            einladung_einloesen(&conn, &code, jetzt).unwrap();
+        }
+        assert!(einladung_einloesen(&conn, &code, jetzt).is_err());
+        assert!(!einladung_gueltig(&conn, &code, jetzt).unwrap());
+        // Ordinary invites stay single-use and can be revoked.
+        let einmal = einladung_anlegen(&conn, None, jetzt).unwrap();
+        einladung_einloesen(&conn, &einmal, jetzt).unwrap();
+        assert!(einladung_einloesen(&conn, &einmal, jetzt).is_err());
+        let p2 = pruefer_einladung_anlegen(&conn, jetzt).unwrap();
+        einladung_einloesen(&conn, &p2, jetzt).unwrap();
+        assert!(einladung_loeschen(&conn, &p2, jetzt).unwrap());
+        assert!(!einladung_gueltig(&conn, &p2, jetzt).unwrap());
     }
 }
