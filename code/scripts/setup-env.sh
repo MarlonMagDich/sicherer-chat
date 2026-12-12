@@ -8,9 +8,10 @@
 # Writes on the LXC (all excluded from deploy via projekt.yaml `ausnahmen`):
 #   daten/         owner 10001:10001 (container user "chat"), mode 700 – SQLite DB and blobs
 #   .env           root, 600 – CHAT_VAPID_PRIVAT from vault entry vapid/privat (Web Push),
-#                  CHAT_FCM_DIENSTKONTO (base64 of the JSON) from fcm-dienstkonto/json if present,
+#                  CHAT_FCM_DIENSTKONTO + CHAT_PLAY_INTEGRITY_DIENSTKONTO (base64 of the JSON) from
+#                  firebase-dienstkonto-datei/json if present (package from play-integrity/paket),
 #                  CHAT_GERAETE_SCHLUESSEL from geraete-signatur/passwort; if present (BA-21):
-#                  play-integrity (json, paket), app-attest (apps), gemeinsam/apns-schluessel (p8,
+#                  app-attest (apps), gemeinsam/apns-schluessel (p8,
 #                  schluessel_id, team; topic fixed to the bundle id)
 #   tunnel.token   owner 65532 (cloudflared user), mode 400 – vault entry cloudflare-tunnel/passwort
 #   tor-daten/     owner 10002 (tor container user), mode 700; onion/hs_ed25519_secret_key (400)
@@ -50,17 +51,19 @@ echo "daten/ ready on ${HOST}:${ZIEL} (owner 10001:10001, mode 700)."
 {
 	printf '# Rendered by scripts/setup-env.sh – do not edit, do not commit.\n'
 	printf 'CHAT_VAPID_PRIVAT=%s\n' "$(werkstatt-zugang wert vapid privat)"
-	# FCM (BA-14) is optional: without the entry the server simply offers no `fcm` push.
-	if werkstatt-zugang liste 2>/dev/null | grep -q '/fcm-dienstkonto '; then
-		printf 'CHAT_FCM_DIENSTKONTO=%s\n' "$(werkstatt-zugang wert fcm-dienstkonto json | base64 -w0)"
+	# Google service account (FCM push, BA-14; Play Integrity, BA-21): the complete JSON key file in
+	# firebase-dienstkonto-datei/json (BA-25 T09 – the older entries hold only the private key).
+	# Optional: without it the server offers no `fcm` push and skips Play Integrity.
+	if werkstatt-zugang liste 2>/dev/null | grep -q '/firebase-dienstkonto-datei '; then
+		dienstkonto="$(werkstatt-zugang wert firebase-dienstkonto-datei json | base64 -w0)"
+		printf 'CHAT_FCM_DIENSTKONTO=%s\n' "$dienstkonto"
+		printf 'CHAT_PLAY_INTEGRITY_DIENSTKONTO=%s\n' "$dienstkonto"
+		printf 'CHAT_ANDROID_PAKET=%s\n' "$(werkstatt-zugang wert play-integrity paket)"
+		unset dienstkonto
 	fi
 	# Device confirmations (BA-21): the apps pin the matching public key.
 	printf 'CHAT_GERAETE_SCHLUESSEL=%s\n' "$(werkstatt-zugang wert geraete-signatur passwort)"
-	# Optional (BA-21): Play Integrity, App Attest app ids and APNs from their entries' fields.
-	if werkstatt-zugang liste 2>/dev/null | grep -q '/play-integrity '; then
-		printf 'CHAT_PLAY_INTEGRITY_DIENSTKONTO=%s\n' "$(werkstatt-zugang wert play-integrity json | base64 -w0)"
-		printf 'CHAT_ANDROID_PAKET=%s\n' "$(werkstatt-zugang wert play-integrity paket)"
-	fi
+	# Optional (BA-21): App Attest app ids and APNs from their entries' fields.
 	if werkstatt-zugang liste 2>/dev/null | grep -q '/app-attest '; then
 		printf 'CHAT_APPLE_APPS=%s\n' "$(werkstatt-zugang wert app-attest apps)"
 	else
