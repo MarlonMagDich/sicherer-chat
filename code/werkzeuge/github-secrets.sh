@@ -21,7 +21,7 @@ ZUORDNUNG=(
 	"ANDROID_KEYSTORE_B64 android-upload-schluessel keystore"
 	"ANDROID_KEYSTORE_PASSWORT android-upload-schluessel passwort"
 	"ANDROID_KEY_ALIAS android-upload-schluessel benutzer"
-	"PLAY_DIENSTKONTO_JSON google-play-dienstkonto json"
+	"PLAY_DIENSTKONTO_JSON play-dienstkonto-datei json"
 	"FCM_PROJEKT fcm-dienstkonto project"
 	"FCM_APP_ID fcm-dienstkonto app_id"
 	"FCM_API_KEY fcm-dienstkonto api_key"
