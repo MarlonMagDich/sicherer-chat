@@ -51,6 +51,8 @@ struct WarnBanner: View {
                         .accessibilityLabel("Details: \(w.titel)")
                         .accessibilityIdentifier("warnung-info-\(w.id)")
                     }
+                    // Own container: otherwise the row identifier overrides the one of the info button.
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("warnung-\(w.id)")
                 }
             }

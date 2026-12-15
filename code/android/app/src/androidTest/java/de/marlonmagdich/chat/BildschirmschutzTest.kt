@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 /**
  * BA-25 review „No screenshot possible with protection on“ on a real Android system (emulator):
@@ -52,7 +53,12 @@ class BildschirmschutzTest {
             instrumentierung.waitForIdleSync()
             Thread.sleep(3_000)
             val bild = instrumentierung.uiAutomation.takeScreenshot() ?: error("kein Bildschirmfoto")
-            return flagge to farbenImAppBereich(bild)
+            val farben = farbenImAppBereich(bild)
+            // Evidence for CI (android-tests artifact, same directory as the flow screenshots).
+            val ordner = File(kontext.getExternalFilesDir(null), "bilder").apply { mkdirs() }
+            File(ordner, "schutz-${if (schutz) "an" else "aus"}-$farben.png").outputStream()
+                .use { bild.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return flagge to farben
         }
     }
 

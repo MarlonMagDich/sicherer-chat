@@ -12,6 +12,21 @@ require "tmpdir"
 BUNDLE = "de.marlonmagdich.chat"
 PROFIL = "Sicherer Chat App Store"
 
+# App Store states in which a version still accepts new builds; every other state closes its train.
+OFFENE_ZUSTAENDE = %w[PREPARE_FOR_SUBMISSION READY_FOR_REVIEW WAITING_FOR_REVIEW IN_REVIEW REJECTED
+                      METADATA_REJECTED DEVELOPER_REJECTED INVALID_BINARY
+                      WAITING_FOR_EXPORT_COMPLIANCE].freeze
+
+# Project version, or the next patch version when Apple already closed it (FE-03).
+def freie_version(projekt, geschlossene)
+  hoechste = geschlossene.map { |v| Gem::Version.new(v) }.max
+  return projekt if hoechste.nil? || Gem::Version.new(projekt) > hoechste
+
+  teile = hoechste.segments + [0] * [3 - hoechste.segments.size, 0].max
+  teile[-1] += 1
+  teile.join(".")
+end
+
 default_platform(:ios)
 
 platform :ios do
@@ -32,6 +47,12 @@ platform :ios do
   lane :testflight_hochladen do
     k = asc_schluessel
     build = ENV.fetch("BUILD_NUMMER")
+    projekt = File.read(File.expand_path("../project.yml", __dir__))[/MARKETING_VERSION: "([^"]+)"/, 1]
+    geschlossen = Spaceship::ConnectAPI::App.find(BUNDLE).get_app_store_versions
+                                            .reject { |v| OFFENE_ZUSTAENDE.include?(v.app_store_state) }
+                                            .map(&:version_string)
+    version = freie_version(projekt, geschlossen)
+    UI.message("Version #{version} (project #{projekt}, closed: #{geschlossen.join(', ')})")
     kc = "ci-signatur.keychain"
     kc_pw = SecureRandom.hex(24)
     p12 = File.join(Dir.tmpdir, "verteilung.p12")
@@ -55,7 +76,7 @@ platform :ios do
       export_options: { signingStyle: "manual", provisioningProfiles: { BUNDLE => PROFIL } },
       output_directory: "build/release",
       clean: true,
-      xcargs: "CURRENT_PROJECT_VERSION=#{build}"
+      xcargs: "CURRENT_PROJECT_VERSION=#{build} MARKETING_VERSION=#{version}"
     )
     upload_to_testflight(api_key: k[:api], skip_waiting_for_build_processing: true,
                          distribute_external: false)
