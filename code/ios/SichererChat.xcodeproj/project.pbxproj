@@ -15,8 +15,10 @@
 		3B4193536484A0BA53C163DE /* Entsperren.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */; };
 		3BA28DCF388530321877751A /* Gruppen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9685848BC7F9C8EEFA54E359 /* Gruppen.swift */; };
 		3BC2C1F06314AD56AD4F62F6 /* Wurzel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 301AE724D3DD4F8A2D263806 /* Wurzel.swift */; };
+		3D4D0BE567FAD2378A18913B /* ChatNachrichten.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F175754512C2E9D7399BDAD /* ChatNachrichten.swift */; };
 		45C839B56D209B1127D9ADCF /* Geraeteschluessel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */; };
 		4A380EA65C4B6927D687B435 /* AblaufTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8680D1A110D97928E935094D /* AblaufTests.swift */; };
+		4F46FAEC778077EF45DF3D2B /* ChatEingabe.swift in Sources */ = {isa = PBXBuildFile; fileRef = E241BCD387403FEC32B06ADE /* ChatEingabe.swift */; };
 		50D8F00C0AF4FAC54CD46F66 /* Passkeydienst.swift in Sources */ = {isa = PBXBuildFile; fileRef = 056E355948193ECE189EF4DD /* Passkeydienst.swift */; };
 		5221D3FB8D737F0AF76E29FC /* Kontakte.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6548AFBE0CB7F69CE45DA35D /* Kontakte.swift */; };
 		58C429A81E21CFEBD78945DB /* ChatLogik in Frameworks */ = {isa = PBXBuildFile; productRef = 08E3D20CE83D7AF1AB32DB33 /* ChatLogik */; };
@@ -29,6 +31,7 @@
 		B42EF10078ED64A24C5E3CC6 /* QrScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B3179362E90B8692FCEDE9 /* QrScanner.swift */; };
 		BB6231D93C552999A282A6EC /* Hauptansicht.swift in Sources */ = {isa = PBXBuildFile; fileRef = 680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */; };
 		C26C3AB30E9A4FEC36A7F818 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 108E93F7BA3F63B0FA158163 /* AppDelegate.swift */; };
+		C5D845F511BC78EC2B85CAFC /* ChatKopf.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8905236DCF020F0D84211FA1 /* ChatKopf.swift */; };
 		CECB1690608B513DADC01641 /* Einmal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FAF5FE3B106FF29888D43E /* Einmal.swift */; };
 		D415BEC7842FD280602676F4 /* Melden.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50B8E63BC07E03047096C391 /* Melden.swift */; };
 		D6E4C8DD1D268294E0AF0BED /* Registrieren.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D805476A48DA2AE0C268C9C /* Registrieren.swift */; };
@@ -61,12 +64,14 @@
 		4BD7995510526453052DBF80 /* SichererChatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SichererChatApp.swift; sourceTree = "<group>"; };
 		4D805476A48DA2AE0C268C9C /* Registrieren.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Registrieren.swift; sourceTree = "<group>"; };
 		50B8E63BC07E03047096C391 /* Melden.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Melden.swift; sourceTree = "<group>"; };
+		5F175754512C2E9D7399BDAD /* ChatNachrichten.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatNachrichten.swift; sourceTree = "<group>"; };
 		6548AFBE0CB7F69CE45DA35D /* Kontakte.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kontakte.swift; sourceTree = "<group>"; };
 		680E2D5B5AAF221E5C1C0345 /* Hauptansicht.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hauptansicht.swift; sourceTree = "<group>"; };
 		78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Attestierungsdienst.swift; sourceTree = "<group>"; };
 		79FAF5FE3B106FF29888D43E /* Einmal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einmal.swift; sourceTree = "<group>"; };
 		823C443BE8A633D0FB97AE3A /* Chat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chat.swift; sourceTree = "<group>"; };
 		8680D1A110D97928E935094D /* AblaufTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AblaufTests.swift; sourceTree = "<group>"; };
+		8905236DCF020F0D84211FA1 /* ChatKopf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatKopf.swift; sourceTree = "<group>"; };
 		93C9FF9915AC537CF6570637 /* Gestaltung.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gestaltung.swift; sourceTree = "<group>"; };
 		9685848BC7F9C8EEFA54E359 /* Gruppen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gruppen.swift; sourceTree = "<group>"; };
 		9766DEBC1BE2B4684101B15C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -77,6 +82,7 @@
 		CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entsperren.swift; sourceTree = "<group>"; };
 		D8F2BF3AF1897CEEE1FAEB69 /* EinstellungenTor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenTor.swift; sourceTree = "<group>"; };
 		DD8848FE51F95D95704D57B7 /* SichererChat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SichererChat.entitlements; sourceTree = "<group>"; };
+		E241BCD387403FEC32B06ADE /* ChatEingabe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatEingabe.swift; sourceTree = "<group>"; };
 		E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geraeteschluessel.swift; sourceTree = "<group>"; };
 		EAB5BA4975A44DE0345A6171 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		FB11A84C36548834E652F834 /* Einfuehrung.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einfuehrung.swift; sourceTree = "<group>"; };
@@ -171,6 +177,9 @@
 			children = (
 				156B87000F8FF5A985402BD8 /* Bildschutz.swift */,
 				823C443BE8A633D0FB97AE3A /* Chat.swift */,
+				E241BCD387403FEC32B06ADE /* ChatEingabe.swift */,
+				8905236DCF020F0D84211FA1 /* ChatKopf.swift */,
+				5F175754512C2E9D7399BDAD /* ChatNachrichten.swift */,
 				FB11A84C36548834E652F834 /* Einfuehrung.swift */,
 				79FAF5FE3B106FF29888D43E /* Einmal.swift */,
 				C1F946A54432CEAC84E32F10 /* Einstellungen.swift */,
@@ -293,6 +302,9 @@
 				11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */,
 				EFA74F106DE81E1B1F0AC842 /* Bildschutz.swift in Sources */,
 				7C136C0188683FDC0109754D /* Chat.swift in Sources */,
+				4F46FAEC778077EF45DF3D2B /* ChatEingabe.swift in Sources */,
+				C5D845F511BC78EC2B85CAFC /* ChatKopf.swift in Sources */,
+				3D4D0BE567FAD2378A18913B /* ChatNachrichten.swift in Sources */,
 				1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */,
 				CECB1690608B513DADC01641 /* Einmal.swift in Sources */,
 				EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */,
