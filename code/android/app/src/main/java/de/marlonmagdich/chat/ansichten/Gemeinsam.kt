@@ -158,6 +158,7 @@ fun <T> Menueauswahl(
             DropdownMenu(offen, { offen = false }, containerColor = Farbe.flaeche) {
                 optionen.forEach { (wert, text) ->
                     DropdownMenuItem(
+                        modifier = if (tag != null) Modifier.testTag("$tag-option") else Modifier,
                         text = { Text(text, style = Schrift.text, color = Farbe.text) },
                         onClick = {
                             offen = false

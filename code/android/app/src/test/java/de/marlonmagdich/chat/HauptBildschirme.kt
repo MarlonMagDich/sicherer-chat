@@ -4,10 +4,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import de.marlonmagdich.chat.ansichten.Hauptansicht
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -38,7 +42,7 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
         val p = ProcessBuilder(programm.path, umgebung!!.getValue("CHAT_SERVER"), neueEinladung(), code.path)
             .apply {
                 environment()["GEGENSTELLE_NAME"] = if (vorfuehrung) "jonas" else "g" + UUID.randomUUID().toString().take(8)
-                if (vorfuehrung) environment()["GEGENSTELLE_VORFUEHRUNG"] = "1"
+                if (vorfuehrung) environment()["GEGENSTELLE_VORFUEHRUNG"] = "1" else environment()["GEGENSTELLE_OHNE_SCHUTZ"] = "1"
                 redirectErrorStream(true)
                 redirectOutput(log)
             }
@@ -141,6 +145,29 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
             }
             bildRuhig("chat")
 
+            if (!vorfuehrung) {
+                // AE-20: peer warning banner at the top, details behind „i“.
+                regel.waitUntil(60_000) {
+                    abholen()
+                    da("warnung-bildschirmschutz")
+                }
+                assertTrue(textDa("Dein Kontakt hat keinen Screenshot-Schutz"))
+                bildRuhig("chat-warnung")
+                klickOhneScroll("warnung-info-bildschirmschutz")
+                regel.waitUntil(5_000) { textDa("Bildschirmschutz aus") }
+                regel.onNodeWithText("OK").performClick()
+
+                // AE-20: delete an own message for everyone (long press, confirm).
+                val vorher = regel.onAllNodes(hasText("Hallo")).fetchSemanticsNodes().size
+                regel.onAllNodes(hasTestTag("blase-eigen")).onFirst().performTouchInput { longClick() }
+                regel.waitUntil(5_000) { da("fuer-alle-loeschen") }
+                klickOhneScroll("fuer-alle-loeschen")
+                regel.waitUntil(5_000) { textDa("Nachricht für alle löschen?") }
+                bildRuhig("loeschen-frage")
+                klickOhneScroll("bestaetigen")
+                regel.waitUntil(30_000) { regel.onAllNodes(hasText("Hallo")).fetchSemanticsNodes().size < vorher }
+            }
+
             // One-time view.
             klickOhneScroll("einmal-oeffnen")
             regel.waitUntil(30_000) { da("einmal-text") }
@@ -153,6 +180,20 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
             regel.waitUntil(10_000) { da("regel-speichern") }
             bildRuhig("regel")
             klickOhneScroll("regel-abbrechen")
+            if (!vorfuehrung) {
+                // AE-20: unsaved change → ask; „Speichern“ shows the confirmation, then closes.
+                klickOhneScroll("regel")
+                regel.waitUntil(10_000) { da("regel-speichern") }
+                klick("regel-nach-ansehen")
+                regel.onAllNodes(hasTestTag("regel-nach-ansehen-option")).onFirst().performClick()
+                regel.waitForIdle()
+                klickOhneScroll("regel-abbrechen")
+                regel.waitUntil(5_000) { textDa("Ungespeicherte Änderungen") }
+                bildRuhig("regel-ungespeichert")
+                klickOhneScroll("nachfrage-speichern")
+                regel.waitUntil(30_000) { da("regel-gespeichert") }
+                regel.waitUntil(10_000) { da("eingabe") }
+            }
 
             // Contact detail with device badge, safety number.
             klickOhneScroll("kontakt-info")

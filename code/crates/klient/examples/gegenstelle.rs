@@ -6,6 +6,7 @@
 //!
 //! Demo mode for the App Store screenshots (BA-23/T09): `GEGENSTELLE_NAME=lena` and
 //! `GEGENSTELLE_VORFUEHRUNG=1` – the partner sends natural German messages instead of test texts.
+//! `GEGENSTELLE_OHNE_SCHUTZ=1`: reports screenshot protection off (peer warning, BA-29).
 //!
 //! Usage: cargo run -p klient --example gegenstelle --release -- <server> <einladung> <ausgabe>
 
@@ -89,6 +90,10 @@ async fn runde(
     for c in k.chats().await? {
         k.abholen(c.gruppe.clone()).await?;
         if begruesst.insert(c.gruppe.clone()) {
+            // BA-29: peer warning „keinen Screenshot-Schutz“ in the app's screen tests.
+            if std::env::var("GEGENSTELLE_OHNE_SCHUTZ").as_deref() == Ok("1") {
+                k.schutzstatus_setzen(false).await?;
+            }
             let t = texte();
             for g in t.gruss {
                 k.senden(c.gruppe.clone(), g.into(), false).await?;
@@ -96,7 +101,7 @@ async fn runde(
             k.senden(c.gruppe.clone(), t.einmal.into(), true).await?;
         }
         for n in k.nachrichten(c.gruppe.clone()).await? {
-            if n.eigen || !erledigt.insert(n.id.clone()) {
+            if n.eigen || n.system || !erledigt.insert(n.id.clone()) {
                 continue;
             }
             if n.einmal {

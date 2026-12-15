@@ -5,6 +5,7 @@
 # Starts both in the background and writes <ordner>/umgebung with
 #   CHAT_SERVER=http://127.0.0.1:<port>  CHAT_EINLADUNG=<invite for the app>
 #   CHAT_KONTAKTCODE=<contact code of gegenstelle>  PIDS="<server> <gegenstelle>"
+# gegenstelle reports screenshot protection off (peer warning banner, BA-29).
 # Stop with: kill $PIDS (see the file).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,7 +32,7 @@ einladung_eintrag="$(target/release/server einladung | tail -n 1 | awk '{print $
 einladung_lena="$(target/release/server einladung | tail -n 1 | awk '{print $NF}')"
 
 rm -f "$ordner/kontaktcode"
-target/release/examples/gegenstelle "http://127.0.0.1:$port" "$einladung_gegen" "$ordner/kontaktcode" \
+GEGENSTELLE_OHNE_SCHUTZ=1 target/release/examples/gegenstelle "http://127.0.0.1:$port" "$einladung_gegen" "$ordner/kontaktcode" \
   >"$ordner/gegenstelle.log" 2>&1 &
 gegen=$!
 for _ in $(seq 1 300); do

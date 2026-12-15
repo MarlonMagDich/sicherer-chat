@@ -124,12 +124,16 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
         // Löschdauer of this chat; the gear opens the setting (AE-20).
         Row(
             Modifier.fillMaxWidth().background(Farbe.kopf).clickable { regelOffen = true }
-                .padding(vertical = 10.dp).testTag("regel")
+                .padding(vertical = 10.dp, horizontal = Tokens.Abstand.M.dp).testTag("regel")
                 .semantics(mergeDescendants = true) { contentDescription = "${modell.regelKnopf}, Einstellung öffnen" },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(modell.regelKnopf, style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise, textAlign = TextAlign.Center)
+            // weight(fill = false): long rules wrap instead of pushing the text off screen.
+            Text(
+                modell.regelKnopf, Modifier.weight(1f, fill = false),
+                style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise, textAlign = TextAlign.Center,
+            )
             Icon(Icons.Outlined.Settings, null, Modifier.padding(start = 6.dp).size(16.dp).testTag("regel-zahnrad"), tint = Farbe.leise)
         }
         // AE-20: all warnings at the chat top (they no longer scroll away with the messages).

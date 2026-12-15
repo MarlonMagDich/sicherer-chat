@@ -35,8 +35,50 @@ final class AblaufTests: XCTestCase {
         registrieren()
         kontaktPerCode()
         nachricht()
+        warnungLoeschenUndRegel()
         einmal()
         torOhneSchalter()
+    }
+
+    /// AE-20 (BA-29): peer warning banner, delete for everyone, Löschdauer with unsaved-changes notice.
+    private func warnungLoeschenUndRegel() {
+        XCTContext.runActivity(named: "Warnung, Löschen, Löschdauer") { _ in
+            // gegenstelle runs with GEGENSTELLE_OHNE_SCHUTZ=1 (build/testumgebung.sh).
+            let warnung = app.descendants(matching: .any)["warnung-bildschirmschutz"]
+            XCTAssertTrue(warnung.waitForExistence(timeout: 60), "Warnbanner fehlt")
+            XCTAssertTrue(sichtbar("Dein Kontakt hat keinen Screenshot-Schutz").exists)
+            bild("10b-warnung")
+            app.buttons["warnung-info-bildschirmschutz"].tap()
+            XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+            app.alerts.firstMatch.buttons["OK"].tap()
+
+            let eigene = sichtbar("Hallo aus dem Simulator")
+            XCTAssertTrue(eigene.exists)
+            eigene.press(forDuration: 1.2)
+            let menue = app.buttons["fuer-alle-loeschen"].firstMatch
+            XCTAssertTrue(menue.waitForExistence(timeout: 5))
+            menue.tap()
+            let ja = app.buttons["loeschen-bestaetigen"].firstMatch
+            XCTAssertTrue(ja.waitForExistence(timeout: 5))
+            bild("10c-loeschen")
+            ja.tap()
+            XCTAssertTrue(eigene.waitForNonExistence(timeout: 30), "Nachricht nicht gelöscht")
+
+            // Löschdauer: change, „Abbrechen“ asks, „Speichern“ confirms and closes.
+            app.buttons["regel-oeffnen"].tap()
+            let speichern = app.buttons["regel-speichern"]
+            XCTAssertTrue(speichern.waitForExistence(timeout: 10))
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Nach dem Lesen löschen nach")).firstMatch.tap()
+            let stunde = app.buttons["1 Stunde"].firstMatch
+            XCTAssertTrue(stunde.waitForExistence(timeout: 5))
+            stunde.tap()
+            app.buttons["Abbrechen"].firstMatch.tap()
+            XCTAssertTrue(sichtbar("Ungespeicherte Änderungen – speichern oder verwerfen?").waitForExistence(timeout: 5))
+            bild("10d-ungespeichert")
+            app.sheets.buttons["Speichern"].firstMatch.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["regel-gespeichert"].waitForExistence(timeout: 30))
+            XCTAssertTrue(speichern.waitForNonExistence(timeout: 10), "Bogen bleibt offen")
+        }
     }
 
     /// D-34: Tor is always on – the settings show the card without a switch.
@@ -202,6 +244,8 @@ final class AblaufTests: XCTestCase {
             name.tap()
             name.typeText("ui\(Int.random(in: 10000...99999))")
             XCTAssertTrue(sichtbar("Verfügbar.").waitForExistence(timeout: 15))
+            // AE-20: no-real-name hint at the username.
+            XCTAssertTrue(app.staticTexts["klarnamen-hinweis"].exists, "Klarnamen-Hinweis fehlt")
             let pass = app.descendants(matching: .any)["passphrase"]
             let text = (pass.value as? String) ?? ""
             let teile = text.split(separator: " ").map(String.init)
@@ -214,6 +258,25 @@ final class AblaufTests: XCTestCase {
             schalterAn(app.switches["verstanden"])
             tippen(app.buttons["weiter"])
 
+            XCTAssertTrue(sichtbar("Hast du sie gespeichert?").waitForExistence(timeout: 5))
+            // AE-20: wrong answers lead back to the form, scrolled to the error.
+            let falschZahl = app.textFields["antwort-zahl"]
+            tippen(falschZahl)
+            falschZahl.typeText("0")
+            for i in 0..<12 {
+                let f = app.textFields["antwort-\(i)"]
+                if f.exists {
+                    tippen(f)
+                    f.typeText("falsch")
+                }
+            }
+            hinscrollen(app.buttons["erstellen"])
+            tippen(app.buttons["erstellen"])
+            let fehler = app.staticTexts["fehler"].firstMatch
+            XCTAssertTrue(fehler.waitForExistence(timeout: 10))
+            wait(for: [expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: fehler)], timeout: 5)
+            bild("05a-fehler")
+            tippen(app.buttons["weiter"])
             XCTAssertTrue(sichtbar("Hast du sie gespeichert?").waitForExistence(timeout: 5))
             let zahl = teile.first { Int($0) != nil } ?? ""
             let woerter = teile.filter { $0 != zahl }

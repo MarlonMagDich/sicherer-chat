@@ -80,7 +80,7 @@ class Registrierung(private val klient: Klient, private val bereich: CoroutineSc
     var laeuft by mutableStateOf(false)
         private set
     var fehler: String? by mutableStateOf(null)
-        private set
+        internal set // screen tests set it directly (BA-29)
 
     private var pruefAuftrag: Job? = null
 
