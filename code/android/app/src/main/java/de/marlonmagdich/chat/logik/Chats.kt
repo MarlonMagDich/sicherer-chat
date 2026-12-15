@@ -222,6 +222,21 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         laden()
     }
 
+    /** Deletes an own message for everyone (AE-20, encrypted control message). */
+    suspend fun fuerAlleLoeschen(n: NachrichtAnsicht): Boolean {
+        if (!n.eigen) return false
+        return try {
+            klient.fuerAlleLoeschen(gruppe, n.id)
+            laden()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fehler = Fehlertext.von(e, "Die Nachricht konnte nicht gelöscht werden.")
+            false
+        }
+    }
+
     companion object {
         /** Placeholder text of a one-time message bubble. */
         fun einmalText(n: NachrichtAnsicht): String {

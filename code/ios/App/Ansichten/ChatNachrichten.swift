@@ -109,12 +109,30 @@ struct Blase: View {
             .foregroundStyle(n.eigen ? Color.knopfText : Color.text)
             .background(n.eigen ? Color.knopf : Color.flaeche, in: RoundedRectangle(cornerRadius: Tokens.radiusKarte))
             .overlay(RoundedRectangle(cornerRadius: Tokens.radiusKarte).stroke(n.eigen ? Color.clear : Color.rand))
+            // AE-20: only own messages, only „für alle“ (no local-only delete).
+            .contextMenu {
+                if n.eigen {
+                    Button("Für alle löschen", systemImage: "trash", role: .destructive) { loeschenFrage = true }
+                        .accessibilityIdentifier("fuer-alle-loeschen")
+                }
+            }
             Text(meta).font(.caption).foregroundStyle(Color.leise)
         }
         .frame(maxWidth: .infinity, alignment: n.eigen ? .trailing : .leading)
         .padding(n.eigen ? .leading : .trailing, 40)
         .accessibilityElement(children: .contain)
+        .confirmationDialog("Nachricht für alle löschen?", isPresented: $loeschenFrage, titleVisibility: .visible) {
+            Button("Für alle löschen", role: .destructive) { Task { await modell.fuerAlleLoeschen(n) } }
+                .accessibilityIdentifier("loeschen-bestaetigen")
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text(gruppe
+                 ? "Die Nachricht wird bei dir und bei allen Mitgliedern gelöscht."
+                 : "Die Nachricht wird bei dir und bei deinem Kontakt gelöscht.")
+        }
     }
+
+    @State private var loeschenFrage = false
 
     private var meta: String {
         var teile = [Zeit.uhr(ms: n.zeitMs)]

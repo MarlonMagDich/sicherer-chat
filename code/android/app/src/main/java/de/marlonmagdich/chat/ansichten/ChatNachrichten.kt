@@ -1,5 +1,12 @@
 package de.marlonmagdich.chat.ansichten
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.testTag
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -159,27 +166,66 @@ fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell) {
                 n.absenderWarnung?.let { Marke(it, Markenton.GEFAHR) }
             }
         }
-        Column(
-            Modifier.background(if (n.eigen) Farbe.knopf else Farbe.flaeche, form)
-                .border(1.dp, if (n.eigen) Color.Transparent else Farbe.rand, form)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            when {
-                n.einmal -> EinmalBlase(n) { bereich.launch { modell.einmalOeffnen(n) } }
-                n.unbekannt -> Text(
-                    "Diese Nachricht stammt aus einer neueren App-Version. Bitte aktualisiere Sicherer Chat.",
-                    style = Schrift.text.copy(fontStyle = FontStyle.Italic), color = vordergrund,
-                )
-                else -> {
-                    n.datei?.let { Anhang(n, it, modell) }
-                    if (n.text.isNotEmpty()) {
-                        SelectionContainer {
-                            Text(Verlinkt.text(n.text), style = Schrift.text, color = vordergrund)
+        var menue by remember { mutableStateOf(false) }
+        var loeschenFrage by remember { mutableStateOf(false) }
+        val kontext = LocalContext.current
+        // AE-20: own messages get a long-press menu (copy, delete for everyone); text selection
+        // would swallow the long press, so copying moves into the menu there.
+        val lang = if (n.eigen) {
+            Modifier.combinedClickable(onClick = {}, onLongClick = { menue = true }, onLongClickLabel = "Nachricht bearbeiten")
+                .testTag("blase-eigen")
+        } else {
+            Modifier
+        }
+        Box {
+            Column(
+                Modifier.clip(form).then(lang).background(if (n.eigen) Farbe.knopf else Farbe.flaeche, form)
+                    .border(1.dp, if (n.eigen) Color.Transparent else Farbe.rand, form)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                when {
+                    n.einmal -> EinmalBlase(n) { bereich.launch { modell.einmalOeffnen(n) } }
+                    n.unbekannt -> Text(
+                        "Diese Nachricht stammt aus einer neueren App-Version. Bitte aktualisiere Sicherer Chat.",
+                        style = Schrift.text.copy(fontStyle = FontStyle.Italic), color = vordergrund,
+                    )
+                    else -> {
+                        n.datei?.let { Anhang(n, it, modell) }
+                        if (n.text.isNotEmpty()) {
+                            if (n.eigen) {
+                                Text(Verlinkt.text(n.text), style = Schrift.text, color = vordergrund)
+                            } else {
+                                SelectionContainer {
+                                    Text(Verlinkt.text(n.text), style = Schrift.text, color = vordergrund)
+                                }
+                            }
                         }
                     }
                 }
             }
+            DropdownMenu(menue, { menue = false }) {
+                if (n.text.isNotEmpty() && !n.einmal) {
+                    DropdownMenuItem({ Text("Text kopieren") }, {
+                        menue = false
+                        (kontext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                            ?.setPrimaryClip(ClipData.newPlainText("Nachricht", n.text))
+                    })
+                }
+                DropdownMenuItem(
+                    { Text("Für alle löschen", color = Farbe.gefahr) },
+                    { menue = false; loeschenFrage = true },
+                    Modifier.testTag("fuer-alle-loeschen"),
+                )
+            }
+        }
+        if (loeschenFrage) {
+            Rueckfrage(
+                "Nachricht für alle löschen?",
+                if (gruppe) "Die Nachricht wird bei dir und bei allen Mitgliedern gelöscht." else "Die Nachricht wird bei dir und bei deinem Kontakt gelöscht.",
+                bestaetigen = "Für alle löschen",
+                onSchliessen = { loeschenFrage = false },
+            ) { bereich.launch { modell.fuerAlleLoeschen(n) } }
         }
         Text(meta(n), style = Schrift.info.copy(fontSize = 12.sp), color = Farbe.leise)
     }

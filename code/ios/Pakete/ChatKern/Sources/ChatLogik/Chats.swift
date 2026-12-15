@@ -210,4 +210,18 @@ public final class ChatModell {
         try? await klient.einmalSchliessen(gruppe: gruppe, nachricht: o.id)
         await laden()
     }
+
+    /// Deletes an own message for everyone (AE-20, encrypted control message).
+    @discardableResult
+    public func fuerAlleLoeschen(_ n: NachrichtAnsicht) async -> Bool {
+        guard n.eigen else { return false }
+        do {
+            try await klient.fuerAlleLoeschen(gruppe: gruppe, nachricht: n.id)
+            await laden()
+            return true
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Die Nachricht konnte nicht gelöscht werden.")
+            return false
+        }
+    }
 }
