@@ -170,6 +170,50 @@ public final class ChatModell {
         }
     }
 
+    /// Attachments waiting in the preview (R-35); nil = no preview open.
+    public var auswahl: Anhangauswahl?
+
+    /// Opens the preview with `neu` (or adds to an open one); einmal starts as in the composer.
+    public func vorschauOeffnen(_ neu: [Auswahlanhang]) {
+        guard !neu.isEmpty else { return }
+        if auswahl == nil {
+            auswahl = Anhangauswahl(anhaenge: neu, einmal: einmal)
+        } else {
+            auswahl?.hinzufuegen(neu)
+        }
+    }
+
+    public func auswahlVerwerfen() { auswahl = nil }
+
+    /// Sends the preview's attachments in one go (caption = draft, einmal from the preview).
+    /// Returns true when sent; on refusal the preview stays open with the reason in `fehler`.
+    @discardableResult
+    public func auswahlSenden() async -> Bool {
+        guard let a = auswahl, !a.anhaenge.isEmpty else { return false }
+        if let grund = a.problem {
+            fehler = grund
+            return false
+        }
+        let text = entwurf.trimmingCharacters(in: .whitespacesAndNewlines)
+        sendet = true
+        fehler = nil
+        defer { sendet = false }
+        do {
+            _ = try await klient.dateienSenden(
+                gruppe: gruppe,
+                dateien: a.anhaenge.map { NeueDatei(name: $0.name, typ: $0.typ, inhalt: $0.inhalt, vorschau: $0.vorschau) },
+                text: text, einmal: a.einmal)
+            auswahl = nil
+            entwurf = ""
+            einmal = false
+            await laden()
+            return true
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Die Anhänge konnten nicht gesendet werden.")
+            return false
+        }
+    }
+
     public func dateiLaden(_ n: NachrichtAnsicht) async throws -> Data {
         try await klient.dateiLaden(gruppe: gruppe, nachricht: n.id)
     }

@@ -23,8 +23,8 @@ struct ChatEingabe: View {
                 }
                 HStack(alignment: .bottom, spacing: Tokens.Abstand.s) {
                     Menu {
-                        Button("Bild") { fotoWahl = true }
-                        Button("Datei") { dateiWahl = true }
+                        Button("Bilder", systemImage: "photo.on.rectangle") { fotoWahl = true }
+                        Button("Datei", systemImage: "doc") { dateiWahl = true }
                     } label: {
                         Group {
                             if modell.sendet { ProgressView() } else { Image(systemName: "paperclip") }

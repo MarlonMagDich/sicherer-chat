@@ -9,7 +9,7 @@ struct ChatAnsicht: View {
     @Environment(AppModell.self) private var app
     @State var modell: ChatModell
     @State private var regelOffen = false
-    @State private var foto: PhotosPickerItem?
+    @State private var fotos: [PhotosPickerItem] = []
     @State private var dateiWahl = false
     @State private var fotoWahl = false
     @State private var anhangMenue = false
@@ -58,15 +58,20 @@ struct ChatAnsicht: View {
         .fullScreenCover(isPresented: Binding(get: { modell.offen != nil }, set: { if !$0 { Task { await modell.einmalSchliessen() } } })) {
             if let o = modell.offen { EinmalAnsicht(inhalt: o.inhalt) { Task { await modell.einmalSchliessen() } } }
         }
-        .photosPicker(isPresented: $fotoWahl, selection: $foto, matching: .images)
+        // AE-21: several images at once, checked in the preview before sending.
+        .photosPicker(isPresented: $fotoWahl, selection: $fotos, maxSelectionCount: maxBildauswahl,
+                      selectionBehavior: .ordered, matching: .images)
         .fileImporter(isPresented: $dateiWahl, allowedContentTypes: [.item]) { ergebnis in
-            guard case let .success(url) = ergebnis else { return }
-            Task { await dateiSenden(url) }
+            guard case let .success(url) = ergebnis, let a = Anhangaufbereitung.datei(url) else { return }
+            modell.vorschauOeffnen([a])
         }
-        .onChange(of: foto) { _, neu in
-            guard let neu else { return }
-            foto = nil
-            Task { await bildSenden(neu) }
+        .onChange(of: fotos) { _, neu in
+            guard !neu.isEmpty else { return }
+            fotos = []
+            Task { modell.vorschauOeffnen(await Anhangaufbereitung.fotos(neu)) }
+        }
+        .sheet(isPresented: Binding(get: { modell.auswahl != nil }, set: { if !$0 { modell.auswahlVerwerfen() } })) {
+            AnhangVorschau(modell: modell)
         }
         .task { await modell.abholen() }
         // A screenshot here concerns this chat only (AE-20).
@@ -77,26 +82,5 @@ struct ChatAnsicht: View {
         .onChange(of: app.chatStand) { _, _ in
             if app.zuletztGeaenderterChat == modell.gruppe { Task { await modell.laden() } }
         }
-    }
-
-    private func bildSenden(_ item: PhotosPickerItem) async {
-        guard let daten = try? await item.loadTransferable(type: Data.self) else { return }
-        let typ = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"
-        let endung = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-        // Re-encode as JPEG (drops metadata such as GPS position).
-        let bild = UIImage(data: daten)
-        let jpeg = bild?.jpegData(compressionQuality: 0.85)
-        await modell.dateiSenden(name: jpeg != nil ? "bild.jpg" : "bild.\(endung)",
-                                 typ: jpeg != nil ? "image/jpeg" : typ,
-                                 inhalt: jpeg ?? daten, vorschau: bild.flatMap(Vorschaubild.erzeugen))
-    }
-
-    private func dateiSenden(_ url: URL) async {
-        let zugriff = url.startAccessingSecurityScopedResource()
-        defer { if zugriff { url.stopAccessingSecurityScopedResource() } }
-        guard let daten = try? Data(contentsOf: url) else { return }
-        let typ = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        let vorschau = Texte.istBild(typ) ? UIImage(data: daten).flatMap(Vorschaubild.erzeugen) : nil
-        await modell.dateiSenden(name: url.lastPathComponent, typ: typ, inhalt: daten, vorschau: vorschau)
     }
 }
