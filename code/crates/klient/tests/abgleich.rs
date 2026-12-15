@@ -122,6 +122,14 @@ async fn stummschalten_wird_abgeglichen() {
     assert_eq!(a.stumme_chats().await.unwrap(), vec![chat.clone()]);
     assert!(a.chat_stumm_setzen("unbekannt".into(), true).await.is_err());
 
+    // After a wake-up: a message in the muted chat raises no notification (BA-30 T09).
+    // In the background the relay is closed: only the wake-up fetches.
+    a.clone().hintergrund().await;
+    b.senden(chat.clone(), "leise".into(), false).await.unwrap();
+    assert!(!a.geweckt().await.unwrap());
+    let m = a.nachrichten(chat.clone()).await.unwrap();
+    assert!(m.iter().any(|n| n.text == "leise"));
+
     // Snapshot: the new device starts muted.
     let anna2 = s.koppeln(&a).await;
     let a2 = anna2.k.clone();
@@ -132,6 +140,16 @@ async fn stummschalten_wird_abgeglichen() {
     a2.chat_stumm_setzen(chat.clone(), false).await.unwrap();
     a.synchronisieren().await.unwrap();
     assert!(a.stumme_chats().await.unwrap().is_empty());
+    // Bert first takes in the commit that added Anna's second device.
+    b.synchronisieren().await.unwrap();
+    // In the background the relay is closed: only the wake-up fetches.
+    a.clone().hintergrund().await;
+    b.senden(chat.clone(), "laut".into(), false).await.unwrap();
+    assert!(a.geweckt().await.unwrap());
+    let m = a.nachrichten(chat.clone()).await.unwrap();
+    assert!(m.iter().any(|n| n.text == "laut"));
+    // Nothing new: no notification.
+    assert!(!a.geweckt().await.unwrap());
     // And muted again from the first → second.
     a.chat_stumm_setzen(chat.clone(), true).await.unwrap();
     a2.synchronisieren().await.unwrap();

@@ -45,6 +45,8 @@ pub struct Lauf<'a> {
     pub geaendert: BTreeSet<String>,
     /// Contacts, requests or groups changed (UI event `kontakte_geaendert`).
     pub kontakte_geaendert: bool,
+    /// Chats with a new message from someone else in this run (notification decision, BA-30).
+    pub eingegangen: BTreeSet<String>,
     /// Groups whose stored proposals are being committed (no re-entry from the fetch).
     pub festschreibend: BTreeSet<String>,
     /// Sync items are queued for the Konto-Gruppe.
@@ -70,6 +72,7 @@ impl<'a> Lauf<'a> {
             versatz,
             geaendert: BTreeSet::new(),
             kontakte_geaendert: false,
+            eingegangen: BTreeSet::new(),
             festschreibend: BTreeSet::new(),
             konto_senden: false,
             loeschbefehl: false,
@@ -631,6 +634,24 @@ impl Klient {
             return Err(KlientFehler::netzwerk());
         }
         mit_lauf!(self, l, synchronisieren(&mut l).await)
+    }
+
+    /// [`Self::synchronisieren`] after a push; returns the chats that got a new message from
+    /// someone else and are not muted (empty: no notification, BA-30).
+    pub(crate) async fn synchronisieren_mit_eingang(&self) -> Ergebnis<Vec<String>> {
+        if self.ist_attrappe() {
+            return Err(KlientFehler::netzwerk());
+        }
+        mit_lauf!(self, l, {
+            let r = synchronisieren(&mut l).await;
+            r.map(|()| {
+                l.eingegangen
+                    .iter()
+                    .filter(|g| !crate::stumm::ist_stumm(l.e, g))
+                    .cloned()
+                    .collect()
+            })
+        })
     }
 
     /// Opens a one-time message (AE-04): returns its text (and the file content for

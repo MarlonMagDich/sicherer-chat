@@ -1,14 +1,15 @@
 //! Per-chat mute (R-33, AE-21): a muted chat raises no notification on any own device. The set
 //! lives in the account data (`Kontodaten::stumm`, encrypted) and travels end to end to the own
 //! devices as sync item `stumm:<chat id>` → `{an: true}` (unmuted: `null`, see `abgleich.rs`).
-//! Old clients drop the unknown item; the push itself stays content-free, the decision is taken
-//! on the device after fetching (`nachrichten::Meldungen::eingegangen`).
+//! Old clients drop the unknown item. The push itself stays content-free: every fetch of a muted
+//! chat carries `stumm: true`, so the server stops waking this device for it (AU-30, needed for
+//! iOS alerts), and after a wake-up the device decides locally (`Klient::geweckt`, Android).
 
 use serde_json::{Value, json};
 
 use crate::Klient;
 use crate::fehler::{Ergebnis, KlientFehler};
-use crate::nachrichten::{Lauf, mit_lauf, teilnahme};
+use crate::nachrichten::{Lauf, chat_laden, chat_sichern, empfangen, mit_lauf, teilnahme};
 use crate::sperre::Entsperrt;
 use crate::{konto, kontogruppe};
 
@@ -64,9 +65,15 @@ pub fn anwenden(l: &mut Lauf<'_>, chat: &str, w: &Value) -> Ergebnis<()> {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Klient {
-    /// Mutes (`an`) or unmutes a chat or group on all own devices.
+    /// Mutes (`an`) or unmutes a chat or group on all own devices. A fetch of the chat right
+    /// away tells the server to stop (or resume) waking this device for it (AU-30).
     pub async fn chat_stumm_setzen(&self, gruppe: String, an: bool) -> Ergebnis<()> {
-        mit_lauf!(self, l, setzen(&mut l, &gruppe, an))
+        mit_lauf!(self, l, {
+            setzen(&mut l, &gruppe, an)?;
+            let mut c = chat_laden(&l, &gruppe)?;
+            let _ = empfangen::abholen_jetzt(&mut l, &mut c).await;
+            chat_sichern(&mut l, &c)
+        })
     }
 
     /// Ids of the muted chats and groups.

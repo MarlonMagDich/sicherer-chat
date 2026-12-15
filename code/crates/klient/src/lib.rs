@@ -468,17 +468,20 @@ impl Klient {
     /// the current path (Tor when on – never direct without the user's choice), then Tor goes
     /// dormant again unless the app came to the foreground meanwhile. Locked: nothing to do
     /// (the store is closed); the app shows a generic notification.
-    pub async fn geweckt(&self) -> Ergebnis<()> {
+    ///
+    /// Returns whether a notification is due (BA-30, R-33): locked → `true` (unknown), else
+    /// only when a message from someone else arrived in a chat that is not muted.
+    pub async fn geweckt(&self) -> Ergebnis<bool> {
         if !self.ist_offen().await {
-            return Ok(());
+            return Ok(true);
         }
         self.tor_ruhen(false);
-        let r = self.synchronisieren().await;
+        let r = self.synchronisieren_mit_eingang().await;
         if !self.im_vordergrund() {
             self.relais.trennen().await;
             self.tor_ruhen(true);
         }
-        r
+        r.map(|neu| !neu.is_empty())
     }
 
     pub async fn einstellungen(&self) -> Ergebnis<Einstellungen> {

@@ -51,6 +51,9 @@ struct GruppeInfoAnsicht: View {
                     }
                     .karte()
                 }
+                if !g.verlassen {
+                    StummKarte(modell: Stummschaltung(klient: modell.klient, gruppe: g.gruppe), text: Benachrichtigungstexte.stummGruppeText)
+                }
                 Text(modell.mitgliederTitel).abschnitt()
                 ForEach(g.mitglieder, id: \.identitaet) { m in
                     mitglied(m, g)

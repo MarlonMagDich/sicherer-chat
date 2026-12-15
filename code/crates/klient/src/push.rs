@@ -10,15 +10,23 @@ use crate::netz::Methode;
 
 /// Push kinds a native app may register.
 const ARTEN: [&str; 2] = ["apns", "fcm"];
+/// Notification sounds (BA-30): system default, the app's own sound, silent. The server uses it
+/// only for the APNs alert's sound; Android plays its sound locally.
+pub const TOENE: [&str; 3] = ["standard", "eigen", "aus"];
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Klient {
-    /// Registers (or replaces) this device's push subscription. `art`: `apns` or `fcm`.
-    pub async fn push_setzen(&self, art: String, ziel: String) -> Ergebnis<()> {
-        if !ARTEN.contains(&art.as_str()) || ziel.is_empty() || ziel.len() > 4096 {
+    /// Registers (or replaces) this device's push subscription. `art`: `apns` or `fcm`; `ton`:
+    /// one of [`TOENE`].
+    pub async fn push_setzen(&self, art: String, ziel: String, ton: String) -> Ergebnis<()> {
+        if !ARTEN.contains(&art.as_str())
+            || ziel.is_empty()
+            || ziel.len() > 4096
+            || !TOENE.contains(&ton.as_str())
+        {
             return Err(KlientFehler::eingabe("Ungültige Push-Anmeldung."));
         }
-        let body = json!({ "art": art, "ziel": ziel });
+        let body = json!({ "art": art, "ziel": ziel, "ton": ton });
         crate::nachrichten::mit_lauf!(self, l, {
             l.api
                 .mit(l.e, Methode::Put, "/api/push", Some(&body))

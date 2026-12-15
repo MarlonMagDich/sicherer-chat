@@ -16,7 +16,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
-use crate::push::{Anbieter, Zukunft, Zustellung};
+use crate::push::{Anbieter, Ton, Zukunft, Zustellung};
 
 const PRODUKTION: &str = "https://api.push.apple.com";
 const ENTWICKLUNG: &str = "https://api.sandbox.push.apple.com";
@@ -26,6 +26,8 @@ const TOKEN_SEKUNDEN: u64 = 40 * 60;
 const TTL_SEKUNDEN: u64 = 4 * 24 * 3600;
 /// The only text a push carries (D-22).
 pub const TEXT: &str = "Neue Nachricht";
+/// The app's own notification sound in the iOS bundle (BA-30 T08).
+pub const EIGENER_TON: &str = "benachrichtigung.caf";
 
 /// APNs credentials and target.
 pub struct Zugang {
@@ -160,9 +162,14 @@ impl Apns {
         Some(neu)
     }
 
-    /// The request body: the fixed alert, nothing about the message.
-    pub fn nachricht() -> Value {
-        json!({ "aps": { "alert": TEXT, "sound": "default" } })
+    /// The request body: the fixed alert, nothing about the message. The sound follows the
+    /// device's choice (BA-30): system default, the app's own [`EIGENER_TON`] or none.
+    pub fn nachricht(ton: Ton) -> Value {
+        match ton {
+            Ton::Standard => json!({ "aps": { "alert": TEXT, "sound": "default" } }),
+            Ton::Eigen => json!({ "aps": { "alert": TEXT, "sound": EIGENER_TON } }),
+            Ton::Aus => json!({ "aps": { "alert": TEXT } }),
+        }
     }
 }
 
@@ -178,7 +185,7 @@ impl Anbieter for Apns {
         token_gueltig(ziel)
     }
 
-    fn senden<'a>(&'a self, ziel: &'a str, jetzt: u64) -> Zukunft<'a> {
+    fn senden<'a>(&'a self, ziel: &'a str, ton: Ton, jetzt: u64) -> Zukunft<'a> {
         Box::pin(async move {
             if !token_gueltig(ziel) {
                 return Zustellung::Abgelaufen;
@@ -196,7 +203,7 @@ impl Anbieter for Apns {
                 .header("apns-expiration", (jetzt + TTL_SEKUNDEN).to_string())
                 .header("apns-collapse-id", "neu")
                 .header("content-type", "application/json")
-                .body(Self::nachricht().to_string())
+                .body(Self::nachricht(ton).to_string())
                 .send()
                 .await;
             let Ok(a) = antwort else {
@@ -229,6 +236,24 @@ impl Anbieter for Apns {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ton_nach_wahl() {
+        use super::{Apns, Ton};
+        assert_eq!(
+            Apns::nachricht(Ton::Eigen).to_string(),
+            r#"{"aps":{"alert":"Neue Nachricht","sound":"benachrichtigung.caf"}}"#
+        );
+        assert_eq!(
+            Apns::nachricht(Ton::Aus).to_string(),
+            r#"{"aps":{"alert":"Neue Nachricht"}}"#
+        );
+        assert_eq!(Apns::nachricht(Ton::Standard)["aps"]["sound"], "default");
+        for t in [Ton::Standard, Ton::Eigen, Ton::Aus] {
+            assert_eq!(Ton::lesen(t.name()), Some(t));
+        }
+        assert_eq!(Ton::lesen("laut"), None);
+    }
+
     use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, KeyPair, UnparsedPublicKey};
     use axum::Router;
     use axum::http::{HeaderMap, StatusCode, Uri};
@@ -297,13 +322,20 @@ mod tests {
         let apns = Apns::neu(z, Some(basis));
         let ziel = "a1".repeat(32);
         let jetzt = 1_796_000_000;
-        assert_eq!(apns.senden(&ziel, jetzt).await, Zustellung::Zugestellt);
-        assert_eq!(apns.senden(&ziel, jetzt + 60).await, Zustellung::Zugestellt);
+        let t = Ton::Standard;
+        assert_eq!(apns.senden(&ziel, t, jetzt).await, Zustellung::Zugestellt);
         assert_eq!(
-            apns.senden(&"00".repeat(32), jetzt).await,
+            apns.senden(&ziel, t, jetzt + 60).await,
+            Zustellung::Zugestellt
+        );
+        assert_eq!(
+            apns.senden(&"00".repeat(32), t, jetzt).await,
             Zustellung::Abgelaufen
         );
-        assert_eq!(apns.senden("kaputt", jetzt).await, Zustellung::Abgelaufen);
+        assert_eq!(
+            apns.senden("kaputt", t, jetzt).await,
+            Zustellung::Abgelaufen
+        );
         let erste_auth = {
             let l = log.lock().unwrap();
             assert_eq!(l.len(), 3);
@@ -341,7 +373,8 @@ mod tests {
             auth
         };
         // A new token after 40 minutes.
-        apns.senden(&ziel, jetzt + TOKEN_SEKUNDEN + 1).await;
+        apns.senden(&ziel, Ton::Standard, jetzt + TOKEN_SEKUNDEN + 1)
+            .await;
         let l = log.lock().unwrap();
         assert_ne!(l[3].1["authorization"].to_str().unwrap(), erste_auth);
     }

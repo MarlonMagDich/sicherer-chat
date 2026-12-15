@@ -19,6 +19,7 @@ enum Ziel: Hashable {
     case notfall
     case melden(String)
     case verbindungsprobleme
+    case benachrichtigungen
 }
 
 /// Unlocked app: Chats, Kontakte, Einstellungen.
@@ -78,6 +79,7 @@ struct ZielAnsicht: View {
         case .notfall: NotfallAnsicht(modell: SicherheitsEinstellungen(klient: klient))
         case let .melden(g): MeldenAnsicht(modell: MeldenModell(klient: klient, gruppe: g))
         case .verbindungsprobleme: VerbindungsproblemeAnsicht()
+        case .benachrichtigungen: BenachrichtigungenAnsicht()
         }
     }
 }
@@ -99,7 +101,7 @@ struct ChatlisteAnsicht: View {
                 .karte().listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
             ForEach(modell.chats, id: \.gruppe) { c in
-                NavigationLink(value: Ziel.chat(c.gruppe)) { ChatZeileAnsicht(c: c) }
+                NavigationLink(value: Ziel.chat(c.gruppe)) { ChatZeileAnsicht(c: c, stumm: modell.stumm.contains(c.gruppe)) }
                     .listRowBackground(Color.hintergrund)
                     // Rows on screen = contacts a screenshot concerns (AE-20).
                     .onAppear { app.sicht.zeileSichtbar(gruppe: c.gruppe, liste: "Chatliste") }
@@ -126,6 +128,7 @@ struct ChatlisteAnsicht: View {
 
 struct ChatZeileAnsicht: View {
     let c: Chatzeile
+    var stumm = false
 
     var body: some View {
         HStack(alignment: .top, spacing: Tokens.Abstand.s) {
@@ -133,6 +136,10 @@ struct ChatZeileAnsicht: View {
                 HStack(spacing: 6) {
                     Text(c.titel).font(.body.weight(.semibold)).lineLimit(1)
                     if c.art == .gruppe { Marke(text: "Gruppe") }
+                    if stumm {
+                        Image(systemName: "bell.slash").font(.footnote).foregroundStyle(Color.leise)
+                            .accessibilityLabel("Stummgeschaltet")
+                    }
                 }
                 Text(Texte.vorschau(c)).font(.info).lineLimit(2)
                     .foregroundStyle(c.ungelesen > 0 ? Color.text : Color.leise)

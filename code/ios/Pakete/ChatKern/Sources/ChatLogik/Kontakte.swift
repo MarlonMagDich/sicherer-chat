@@ -266,7 +266,7 @@ public final class GruppeModell {
     public private(set) var laeuft = false
     public private(set) var fehler: String?
     public let id: String
-    private let klient: Klient
+    public let klient: Klient
 
     public init(klient: Klient, gruppe: String) {
         self.klient = klient

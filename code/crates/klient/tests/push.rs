@@ -10,10 +10,10 @@ use base64::engine::general_purpose::STANDARD;
 use gemeinsam::Testserver;
 use klient::fehler::KlientFehler;
 
-fn abos(s: &Testserver) -> Vec<(String, String)> {
+fn abos(s: &Testserver) -> Vec<(String, String, String)> {
     let db = s.z.db();
-    let mut q = db.prepare("SELECT art, ziel FROM push_abos").unwrap();
-    q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+    let mut q = db.prepare("SELECT art, ziel, ton FROM push_abos").unwrap();
+    q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .unwrap()
         .map(Result::unwrap)
         .collect()
@@ -47,37 +47,48 @@ async fn apns_anmelden_und_abmelden() {
     // Unknown kind or empty token: German input error, nothing stored.
     let f = anna
         .k
-        .push_setzen("webpush".into(), token.clone())
+        .push_setzen("webpush".into(), token.clone(), "standard".into())
         .await
         .unwrap_err();
     assert!(matches!(f, KlientFehler::Eingabe { .. }), "{f:?}");
     assert!(
         anna.k
-            .push_setzen("apns".into(), String::new())
+            .push_setzen("apns".into(), String::new(), "standard".into())
             .await
             .is_err()
     );
     // Malformed APNs token: the server refuses it.
     assert!(
         anna.k
-            .push_setzen("apns".into(), "xyz".into())
+            .push_setzen("apns".into(), "xyz".into(), "standard".into())
+            .await
+            .is_err()
+    );
+    // Unknown sound choice (BA-30): refused locally.
+    assert!(
+        anna.k
+            .push_setzen("apns".into(), token.clone(), "laut".into())
             .await
             .is_err()
     );
     assert!(abos(&s).is_empty());
 
     anna.k
-        .push_setzen("apns".into(), token.clone())
+        .push_setzen("apns".into(), token.clone(), "standard".into())
         .await
         .unwrap();
-    assert_eq!(abos(&s), vec![("apns".to_owned(), token.clone())]);
+    assert_eq!(
+        abos(&s),
+        vec![("apns".to_owned(), token.clone(), "standard".to_owned())]
+    );
     // A new token replaces the old one (one subscription per device).
+    // The sound choice travels along (APNs alert sound).
     let neu = "cd".repeat(32);
     anna.k
-        .push_setzen("apns".into(), neu.clone())
+        .push_setzen("apns".into(), neu.clone(), "eigen".into())
         .await
         .unwrap();
-    assert_eq!(abos(&s), vec![("apns".to_owned(), neu)]);
+    assert_eq!(abos(&s), vec![("apns".to_owned(), neu, "eigen".to_owned())]);
 
     anna.k.push_aus().await.unwrap();
     assert!(abos(&s).is_empty());

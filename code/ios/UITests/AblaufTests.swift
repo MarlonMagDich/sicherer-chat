@@ -38,6 +38,27 @@ final class AblaufTests: XCTestCase {
         warnungLoeschenUndRegel()
         einmal()
         torOhneSchalter()
+        benachrichtigungen()
+    }
+
+    /// BA-30 (AE-21): notification settings reachable from the settings, sound choice sticks.
+    private func benachrichtigungen() {
+        XCTContext.runActivity(named: "Benachrichtigungen") { _ in
+            // Comes from „Verbindungsprobleme“: back to the settings first.
+            app.navigationBars.buttons.firstMatch.tap()
+            tippen(app.buttons["benachrichtigungen-oeffnen"])
+            XCTAssertTrue(app.switches["benachrichtigungen-an"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.switches["benachrichtigungen-an"].value as? String, "1")
+            // UserDefaults survive CHAT_ZURUECKSETZEN: switch away and back to the default.
+            for (neu, alt) in [("standard", "eigen"), ("eigen", "standard")] {
+                tippen(app.buttons["ton-\(neu)"])
+                let gewaehlt = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"),
+                                                         object: app.buttons["ton-\(neu)"])
+                XCTAssertEqual(XCTWaiter().wait(for: [gewaehlt], timeout: 5), .completed)
+                XCTAssertFalse(app.buttons["ton-\(alt)"].isSelected)
+            }
+            bild("benachrichtigungen")
+        }
     }
 
     /// AE-20 (BA-29): peer warning banner, delete for everyone, Löschdauer with unsaved-changes notice.

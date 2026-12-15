@@ -102,6 +102,7 @@ struct KontaktDetail: View {
                     .warnkasten()
                 }
                 NavigationLink("Chat öffnen", value: Ziel.chat(gruppe)).buttonStyle(.zweit)
+                StummKarte(modell: Stummschaltung(klient: modell.klient, gruppe: gruppe), text: Benachrichtigungstexte.stummText)
                 SicherheitsnummerKarte(modell: SicherheitsnummerModell(klient: modell.klient, gruppe: gruppe, name: k.name),
                                          zustand: k.zustand) { Task { await modell.laden() } }
                 VStack(alignment: .leading, spacing: Tokens.Abstand.s) {

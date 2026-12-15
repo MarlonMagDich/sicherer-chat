@@ -246,6 +246,12 @@ ALTER TABLE einladungen ADD COLUMN ohne_attestierung INTEGER NOT NULL DEFAULT 0;
     r#"
 ALTER TABLE einladungen ADD COLUMN nutzungen INTEGER NOT NULL DEFAULT 1;
 "#,
+    // BA-30 (R-33): the device's notification sound for APNs alerts (standard | eigen | aus).
+    r#"
+ALTER TABLE push_abos ADD COLUMN ton TEXT NOT NULL DEFAULT 'standard';
+-- BA-30 (AU-30): the device muted this chat – no wake-up (flag sent with every fetch).
+ALTER TABLE push_wecker ADD COLUMN stumm INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 /// Opens (or creates) the database and applies pending migrations.

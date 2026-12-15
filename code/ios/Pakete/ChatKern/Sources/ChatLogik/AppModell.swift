@@ -46,6 +46,8 @@ public final class AppModell {
     public var hinweis: String?
     /// APNs device token (hex) of this app installation, once iOS handed it over.
     public private(set) var pushToken: String?
+    /// Notification settings of this device (BA-30): on/off and alert sound.
+    public let benachrichtigungen: Benachrichtigungen
 
     public let konfiguration: Konfiguration
 
@@ -76,8 +78,9 @@ public final class AppModell {
         }
     }
 
-    public init(konfiguration: Konfiguration) {
+    public init(konfiguration: Konfiguration, benachrichtigungen: Benachrichtigungen? = nil) {
         self.konfiguration = konfiguration
+        self.benachrichtigungen = benachrichtigungen ?? Benachrichtigungen()
     }
 
     /// Opens the core and picks the first screen.
@@ -141,16 +144,48 @@ public final class AppModell {
         await pushAnmelden()
     }
 
-    /// Sends the token to the server (`PUT /api/push`). Failures are silent: the server may run
+    /// Sends the token with the chosen sound to the server (`PUT /api/push`), or removes this
+    /// device's subscription when notifications are off. Failures are silent: the server may run
     /// without APNs, the next unlock tries again.
     public func pushAnmelden() async {
-        guard let k = klient, let t = pushToken, phase == .offen || phase == .einfuehrung else { return }
-        try? await k.pushSetzen(art: "apns", ziel: t)
+        try? await pushUebertragen()
+    }
+
+    private func pushUebertragen() async throws {
+        guard let k = klient, phase == .offen || phase == .einfuehrung else { return }
+        if !benachrichtigungen.an {
+            try await k.pushAus()
+        } else if let t = pushToken {
+            try await k.pushSetzen(art: "apns", ziel: t, ton: benachrichtigungen.ton.rawValue)
+        }
+    }
+
+    /// Switches notifications on or off and tells the server right away. Returns an error text
+    /// on failure (the setting stays; the next unlock tries again).
+    public func benachrichtigungenSetzen(an: Bool) async -> String? {
+        benachrichtigungen.an = an
+        return await pushErneut()
+    }
+
+    /// Changes the alert sound and re-registers right away. Returns an error text on failure.
+    public func benachrichtigungstonSetzen(_ ton: Benachrichtigungston) async -> String? {
+        benachrichtigungen.ton = ton
+        return await pushErneut()
+    }
+
+    private func pushErneut() async -> String? {
+        do {
+            try await pushUebertragen()
+            return nil
+        } catch {
+            return Fehlertext.von(error)
+        }
     }
 
     /// A push woke the app (content-free; it only says „Neue Nachricht“): fetch if unlocked.
+    /// Whether a notification is due only matters on Android; iOS shows the APNs alert itself.
     public func geweckt() async {
-        try? await klient?.geweckt()
+        _ = try? await klient?.geweckt()
     }
 
     public func einfuehrungFertig() async {

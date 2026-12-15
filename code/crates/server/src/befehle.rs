@@ -36,6 +36,8 @@ pub(crate) struct Befehl {
     daten: Option<String>,
     ab: Option<i64>,
     bis: Option<i64>,
+    /// `abholen`: the fetching device muted this chat – no push wake-ups for it (BA-30, AU-30).
+    stumm: Option<bool>,
 }
 
 fn feld<'a>(wert: &'a Option<String>, name: &'static str) -> Result<&'a str, Fehler> {
@@ -99,7 +101,7 @@ pub(crate) fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<
                 a["zugestellt_bis"] = json!(zugestellt_bis(&conn, &p)?);
             }
             drop(conn);
-            push::merken(z, s.geraet, &p)?;
+            push::merken(z, s.geraet, &p, b.stumm.unwrap_or(false))?;
             v.abos.insert(p);
             Ok(a)
         }

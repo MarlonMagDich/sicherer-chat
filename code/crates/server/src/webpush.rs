@@ -8,7 +8,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 
-use crate::push::{Anbieter, Zukunft, Zustellung};
+use crate::push::{Anbieter, Ton, Zukunft, Zustellung};
 
 /// Push TTL at the push service (D-06: nothing waits longer than 4 days).
 const TTL_SEKUNDEN: u64 = 4 * 24 * 3600;
@@ -142,7 +142,7 @@ impl Anbieter for WebPush {
         self.herkunft(ziel).is_some()
     }
 
-    fn senden<'a>(&'a self, ziel: &'a str, jetzt: u64) -> Zukunft<'a> {
+    fn senden<'a>(&'a self, ziel: &'a str, _ton: Ton, jetzt: u64) -> Zukunft<'a> {
         Box::pin(async move {
             let Some(aud) = self.herkunft(ziel) else {
                 return Zustellung::Abgelaufen;

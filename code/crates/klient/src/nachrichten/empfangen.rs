@@ -42,6 +42,10 @@ async fn abholen_basis(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
         let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
         let mut anfrage = t.ziel();
         anfrage["leser"] = json!(c.leser);
+        // Muted: the server stops waking this device for the chat (BA-30, AU-30).
+        if crate::stumm::ist_stumm(l.e, &c.gruppe) {
+            anfrage["stumm"] = json!(true);
+        }
         let a = match l.relais.anfrage(l.api, l.e, "abholen", anfrage).await {
             Ok(a) => a,
             Err(f) if f.code() == Some("nicht_gefunden") => {
@@ -288,6 +292,9 @@ fn inhalt_anwenden(
                 e.geoeffnet = true;
             }
         }
+    }
+    if !eigen {
+        l.eingegangen.insert(c.gruppe.clone());
     }
     c.nachrichten.push(n);
     c.nachrichten.sort_by_key(|n| n.zeit);

@@ -23,6 +23,10 @@ struct EinstellungenAnsicht: View {
             Einstellungskarte("Meine Geräte", "Nutze dein Konto auf mehreren Geräten. Kontakte, Gruppen und Einstellungen bleiben überall gleich.") {
                 NavigationLink("Geräte verwalten", value: Ziel.geraete).buttonStyle(.zweit)
             }
+            Einstellungskarte("Benachrichtigungen", "An oder aus und welcher Ton. Benachrichtigungen zeigen nur „Neue Nachricht“.") {
+                NavigationLink("Benachrichtigungen einstellen", value: Ziel.benachrichtigungen).buttonStyle(.zweit)
+                    .accessibilityIdentifier("benachrichtigungen-oeffnen")
+            }
 
             Text("Einladungen").abschnitt()
             einladungen

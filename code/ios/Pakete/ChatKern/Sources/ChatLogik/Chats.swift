@@ -9,6 +9,8 @@ public final class Chatliste {
     public private(set) var chats: [Chatzeile] = []
     public private(set) var geladen = false
     public private(set) var fehler: String?
+    /// Ids of muted chats/groups (BA-30): the row shows a muted bell.
+    public private(set) var stumm: Set<String> = []
     private let klient: Klient
 
     public init(klient: Klient) { self.klient = klient }
@@ -21,6 +23,7 @@ public final class Chatliste {
         defer { istLaden = false }
         do {
             chats = try await klient.chats().sorted { $0.aktivitaetMs > $1.aktivitaetMs }
+            if let s = try? await klient.stummeChats() { stumm = Set(s) }
             fehler = nil
         } catch {
             fehler = Fehlertext.von(error)

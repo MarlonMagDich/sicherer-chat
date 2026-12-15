@@ -1867,6 +1867,19 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
             .await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{falsch}");
     }
+    // Sound choice (BA-30): only the known values.
+    let mit_ton =
+        |ton: &str| Some(json!({ "art": "webpush", "ziel": format!("{dienst}/ton"), "ton": ton }));
+    let (s, _) = u
+        .json(Method::PUT, "/api/push", Some(&s1), mit_ton("laut"))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    for ton in ["eigen", "aus", "standard"] {
+        let (s, _) = u
+            .json(Method::PUT, "/api/push", Some(&s1), mit_ton(ton))
+            .await;
+        assert_eq!(s, StatusCode::NO_CONTENT, "{ton}");
+    }
     for (sitzung, pfad) in [(&s1, "/weg1"), (&s2, "/g2")] {
         let (s, _) = u
             .json(
@@ -1893,7 +1906,8 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
     let mut b = Ws::neu(adresse, &sb).await;
     let einwurf = json!({ "typ": "einwerfen", "ziel": "gruppe", "postfach": b64(&p), "token": b64(&tk),
                           "epoche": 1, "commit": false, "erwartet": 3, "daten": b64(b"geheimer Inhalt") });
-    assert_eq!(b.rufen(einwurf.clone()).await["ok"], true);
+    let r = b.rufen(einwurf.clone()).await;
+    assert_eq!(r["ok"], true, "{r}");
     warten_auf(&empfangen, 2).await;
     {
         let l = empfangen.lock().unwrap();
@@ -1931,6 +1945,30 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
     }
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
+    // Muted on device 2 (BA-30, AU-30): its fetch carries `stumm`, a deposit wakes nobody.
+    let abholen_mit = |stumm: bool| {
+        let mut f = abholen.clone();
+        f["stumm"] = json!(stumm);
+        f
+    };
+    u.uhr.vorstellen(server::push::MINDESTABSTAND + 1);
+    {
+        let mut a2 = Ws::neu(adresse, &s2).await;
+        assert_eq!(a2.rufen(abholen_mit(true)).await["ok"], true);
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(b.rufen(einwurf.clone()).await["ok"], true);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(empfangen.lock().unwrap().len(), 2);
+    // Unmuted: woken again.
+    {
+        let mut a2 = Ws::neu(adresse, &s2).await;
+        assert_eq!(a2.rufen(abholen_mit(false)).await["ok"], true);
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(b.rufen(einwurf.clone()).await["ok"], true);
+    warten_auf(&empfangen, 3).await;
+
     // Removed device: subscription and wake-ups are gone, nothing is sent any more.
     u.uhr.vorstellen(server::push::MINDESTABSTAND + 1);
     let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
@@ -1942,7 +1980,7 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
     assert_eq!(abos(&u), 0);
     assert_eq!(b.rufen(einwurf).await["ok"], true);
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(empfangen.lock().unwrap().len(), 2);
+    assert_eq!(empfangen.lock().unwrap().len(), 3);
     let wecker: i64 =
         u.z.db()
             .query_row("SELECT COUNT(*) FROM push_wecker", [], |r| r.get(0))

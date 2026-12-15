@@ -14,7 +14,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::push::{Anbieter, Zukunft, Zustellung};
+use crate::push::{Anbieter, Ton, Zukunft, Zustellung};
 
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
 const FCM_BASIS: &str = "https://fcm.googleapis.com";
@@ -203,7 +203,7 @@ impl Anbieter for Fcm {
         token_gueltig(ziel)
     }
 
-    fn senden<'a>(&'a self, ziel: &'a str, jetzt: u64) -> Zukunft<'a> {
+    fn senden<'a>(&'a self, ziel: &'a str, _ton: Ton, jetzt: u64) -> Zukunft<'a> {
         Box::pin(async move {
             if !token_gueltig(ziel) {
                 return Zustellung::Abgelaufen;
@@ -349,10 +349,19 @@ pub(crate) mod tests {
         );
         let ziel = format!("geraet-token:{}", "x".repeat(60));
         let jetzt = 1_800_000_000;
-        assert_eq!(f.senden(&ziel, jetzt).await, Zustellung::Zugestellt);
-        assert_eq!(f.senden(&ziel, jetzt + 10).await, Zustellung::Zugestellt);
+        assert_eq!(
+            f.senden(&ziel, Ton::Standard, jetzt).await,
+            Zustellung::Zugestellt
+        );
+        assert_eq!(
+            f.senden(&ziel, Ton::Standard, jetzt + 10).await,
+            Zustellung::Zugestellt
+        );
         let weg = format!("weg:{}", "y".repeat(60));
-        assert_eq!(f.senden(&weg, jetzt + 20).await, Zustellung::Abgelaufen);
+        assert_eq!(
+            f.senden(&weg, Ton::Standard, jetzt + 20).await,
+            Zustellung::Abgelaufen
+        );
 
         let log = log.lock().unwrap().clone();
         assert_eq!(log.len(), 4, "one token exchange, three sends");

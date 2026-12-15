@@ -14,6 +14,8 @@
 //!   (`ziel` = endpoint URL of a known push service) or `fcm` (`ziel` = FCM registration token,
 //!   [`crate::fcm`], BA-14) or `apns` (`ziel` = APNs device token, hex; [`crate::apns`],
 //!   BA-21: alert „Neue Nachricht“, the only push with visible text, still without content).
+//!   Optional `ton` (BA-30, R-33): `standard` (default), `eigen` (the app's own sound) or `aus`
+//!   (silent); only APNs uses it (the alert's sound), Android picks the sound locally.
 //! - `DELETE /api/push` (session): push off for this device.
 //!
 //! Wake-ups: mailboxes are not linked to accounts, so a device with push on is remembered for
@@ -61,8 +63,36 @@ pub(crate) type Zukunft<'a> = Pin<Box<dyn Future<Output = Zustellung> + Send + '
 pub trait Anbieter: Send + Sync {
     /// Checks a subscription target before it is stored.
     fn ziel_pruefen(&self, ziel: &str) -> bool;
-    /// Sends an empty wake-up to `ziel`.
-    fn senden<'a>(&'a self, ziel: &'a str, jetzt: u64) -> Zukunft<'a>;
+    /// Sends an empty wake-up to `ziel` (`ton`: the device's sound choice, see [`Ton`]).
+    fn senden<'a>(&'a self, ziel: &'a str, ton: Ton, jetzt: u64) -> Zukunft<'a>;
+}
+
+/// Notification sound a device chose (BA-30); never anything about the message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Ton {
+    #[default]
+    Standard,
+    Eigen,
+    Aus,
+}
+
+impl Ton {
+    pub fn lesen(t: &str) -> Option<Self> {
+        match t {
+            "standard" => Some(Self::Standard),
+            "eigen" => Some(Self::Eigen),
+            "aus" => Some(Self::Aus),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Eigen => "eigen",
+            Self::Aus => "aus",
+        }
+    }
 }
 
 /// Providers by `art`, plus who is online and when each device was last woken.
@@ -175,6 +205,8 @@ async fn info(State(z): State<Zustand>) -> Json<Value> {
 struct Abo {
     art: String,
     ziel: String,
+    #[serde(default)]
+    ton: Option<String>,
 }
 
 async fn setzen(
@@ -192,10 +224,15 @@ async fn setzen(
     if !anbieter.ziel_pruefen(&a.ziel) {
         return Err(Fehler::Ungueltig("ziel"));
     }
+    let ton = match a.ton.as_deref() {
+        None => Ton::Standard,
+        Some(t) => Ton::lesen(t).ok_or(Fehler::Ungueltig("ton"))?,
+    };
     z.db().execute(
-        "INSERT INTO push_abos (geraet, art, ziel, tag) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (geraet) DO UPDATE SET art = excluded.art, ziel = excluded.ziel, tag = excluded.tag",
-        params![s.geraet, a.art, a.ziel, z.heute()],
+        "INSERT INTO push_abos (geraet, art, ziel, tag, ton) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (geraet) DO UPDATE SET art = excluded.art, ziel = excluded.ziel,
+           tag = excluded.tag, ton = excluded.ton",
+        params![s.geraet, a.art, a.ziel, z.heute(), ton.name()],
     )?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -206,14 +243,16 @@ async fn loeschen(State(z): State<Zustand>, s: Sitzung) -> Result<StatusCode, Fe
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A device with push on fetched `p`: remember that `p` wakes it (refreshed once a day).
-pub fn merken(z: &Zustand, geraet: i64, p: &Postfach) -> Result<(), Fehler> {
+/// A device with push on fetched `p`: remember that `p` wakes it (refreshed once a day), unless
+/// the device muted that chat (`stumm`, sent with every fetch; BA-30, AU-30: the server learns
+/// only this flag, the push stays content-free).
+pub fn merken(z: &Zustand, geraet: i64, p: &Postfach, stumm: bool) -> Result<(), Fehler> {
     z.db().execute(
-        "INSERT INTO push_wecker (art, schluessel, geraet, tag)
-         SELECT ?1, ?2, geraet, ?4 FROM push_abos WHERE geraet = ?3
-         ON CONFLICT (art, schluessel, geraet) DO UPDATE SET tag = excluded.tag
-         WHERE push_wecker.tag < excluded.tag",
-        params![p.art, p.schluessel, geraet, z.heute()],
+        "INSERT INTO push_wecker (art, schluessel, geraet, tag, stumm)
+         SELECT ?1, ?2, geraet, ?4, ?5 FROM push_abos WHERE geraet = ?3
+         ON CONFLICT (art, schluessel, geraet) DO UPDATE SET tag = excluded.tag, stumm = excluded.stumm
+         WHERE push_wecker.tag < excluded.tag OR push_wecker.stumm != excluded.stumm",
+        params![p.art, p.schluessel, geraet, z.heute(), stumm],
     )?;
     Ok(())
 }
@@ -226,22 +265,23 @@ pub fn wecken(z: &Zustand, p: &Postfach, absender: i64) {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;
     };
-    let ziele: Vec<(i64, String, String)> = {
+    let ziele: Vec<(i64, String, String, String)> = {
         let conn = z.db();
         let Ok(mut q) = conn.prepare_cached(
-            "SELECT a.geraet, a.art, a.ziel FROM push_wecker w JOIN push_abos a ON a.geraet = w.geraet
-             WHERE w.art = ?1 AND w.schluessel = ?2 AND w.geraet != ?3",
+            "SELECT a.geraet, a.art, a.ziel, a.ton FROM push_wecker w JOIN push_abos a ON a.geraet = w.geraet
+             WHERE w.art = ?1 AND w.schluessel = ?2 AND w.geraet != ?3 AND w.stumm = 0",
         ) else {
             return;
         };
         q.query_map(params![p.art, p.schluessel, absender], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })
         .and_then(|z| z.collect())
         .unwrap_or_default()
     };
     let jetzt = z.jetzt();
-    for (geraet, art, ziel) in ziele {
+    for (geraet, art, ziel, ton) in ziele {
+        let ton = Ton::lesen(&ton).unwrap_or_default();
         if z.push.ist_online(geraet) || !z.push.faellig(geraet, jetzt) {
             continue;
         }
@@ -250,7 +290,7 @@ pub fn wecken(z: &Zustand, p: &Postfach, absender: i64) {
         };
         let z = z.clone();
         handle.spawn(async move {
-            if anbieter.senden(&ziel, jetzt).await == Zustellung::Abgelaufen {
+            if anbieter.senden(&ziel, ton, jetzt).await == Zustellung::Abgelaufen {
                 let _ = z.db().execute(
                     "DELETE FROM push_abos WHERE geraet = ?1 AND ziel = ?2",
                     params![geraet, ziel],
