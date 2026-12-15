@@ -1,6 +1,8 @@
 package de.marlonmagdich.chat
 
 import de.marlonmagdich.chat.ansichten.Kamerafoto
+import de.marlonmagdich.chat.ansichten.Sprachaufnahme
+import de.marlonmagdich.chat.ansichten.Temporaer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,5 +27,15 @@ class KamerafotoTest {
         assertFalse(neu.exists())
         assertEquals(0, Kamerafoto.ordner(c).listFiles()?.size ?: 0)
         Kamerafoto.loeschen(null)
+    }
+
+    @Test
+    fun resteBeimStartWeg() {
+        val c = RuntimeEnvironment.getApplication()
+        val foto = Kamerafoto.neu(c).apply { writeBytes(ByteArray(10) { 1 }) }
+        val ton = Sprachaufnahme.neueDatei(c).apply { writeBytes(ByteArray(10) { 2 }) }
+        assertTrue(ton.canonicalPath.startsWith(c.cacheDir.canonicalPath + "/sprache/"))
+        Temporaer.aufraeumen(c)
+        assertFalse(foto.exists() || ton.exists())
     }
 }

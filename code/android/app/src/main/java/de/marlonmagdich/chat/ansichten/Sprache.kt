@@ -329,3 +329,11 @@ fun SprachAnhang(n: NachrichtAnsicht, sekunden: Int, modell: ChatModell) {
         fehler?.let { Text(it, style = Schrift.info, color = Farbe.gefahr) }
     }
 }
+
+/** Temporary attachment files (camera photo, voice recording) – only ever in the app cache. */
+object Temporaer {
+    /** Wipes leftovers at app start (nothing is recording yet). */
+    fun aufraeumen(c: Context) {
+        for (o in listOf(Kamerafoto.ordner(c), Sprachaufnahme.ordner(c))) o.listFiles()?.forEach { Kamerafoto.loeschen(it) }
+    }
+}

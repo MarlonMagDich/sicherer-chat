@@ -28,6 +28,8 @@ class Anwendung : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // BA-31: camera photos and voice recordings left behind by a killed process.
+        de.marlonmagdich.chat.ansichten.Temporaer.aufraeumen(this)
         de.marlonmagdich.chat.logik.Benachrichtigungen.laden(this)
         app = AppModell(Dienste.konfiguration(this))
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

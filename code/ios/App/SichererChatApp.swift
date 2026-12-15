@@ -18,6 +18,8 @@ struct SichererChatApp: App {
                 .environment(geraet)
                 .onAppear {
                     delegate.verbinden(app)
+                    // BA-31: voice recordings left behind by a killed app.
+                    Sprachaufnahme.resteEntfernen()
                     app.starten()
                 }
         }

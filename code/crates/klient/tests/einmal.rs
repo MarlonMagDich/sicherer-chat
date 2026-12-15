@@ -184,6 +184,9 @@ async fn sprachnachricht_normal_und_einmal() {
     let bert = s.konto("bert").await;
     let g = kontakt(&anna, &bert).await;
     let (a, b) = (anna.k.clone(), bert.k.clone());
+    let bert2 = s.koppeln(&b).await;
+    let b2 = bert2.k.clone();
+    b2.synchronisieren().await.unwrap();
     let ton = b"AAC-SPRACHE-".repeat(500);
 
     let f = a
@@ -239,6 +242,13 @@ async fn sprachnachricht_normal_und_einmal() {
     );
     b.einmal_schliessen(g.clone(), e.id.clone()).await.unwrap();
     assert!(im_speicher(&bert, "EINMAL-TON").await.is_empty());
+    // Played on one device = gone on every own device.
+    b2.synchronisieren().await.unwrap();
+    let m = b2.nachrichten(g.clone()).await.unwrap();
+    let e2 = m.iter().find(|x| x.id == e.id).unwrap();
+    assert!(e2.geoeffnet && e2.datei.is_none());
+    assert!(b2.einmal_oeffnen(g.clone(), e.id.clone()).await.is_err());
+    assert!(im_speicher(&bert2, "EINMAL-TON").await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

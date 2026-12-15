@@ -93,7 +93,6 @@ struct ChatEingabe: View {
         }
         .padding(.horizontal, Tokens.Abstand.m).padding(.vertical, Tokens.Abstand.s)
         .background(Color.kopf).background(.regularMaterial)
-        .onAppear { Sprachaufnahme.resteEntfernen() }
         .onDisappear { if aufnahme.laeuft { aufnahme.abbrechen() } }
     }
 }
