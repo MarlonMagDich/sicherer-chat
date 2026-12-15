@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::inhalt::{Chat, Chatregel, Einmal, Inhalt, Nachricht, Zustellung, regel_uebernehmen};
 use super::teilnahme::{self, Partner, Teilnahme};
-use super::{Lauf, chat_sichern};
+use super::{Lauf, chat_sichern, steuerung};
 use crate::api::{aus_b64, b64};
 use crate::fehler::Ergebnis;
 use crate::gruppen::liste::{self, gruppenname_sauber, mitglieder_gruppieren};
@@ -214,6 +214,9 @@ fn inhalt_anwenden(
                 _ => String::new(),
             };
             return einmal::quittung_anwenden(l, c, &nachricht, eigen, &wer);
+        }
+        Inhalt::Loeschen { nachricht, .. } => {
+            return steuerung::loeschen_anwenden(l, c, &nachricht, eigen, absender.as_ref());
         }
         Inhalt::Text {
             id,

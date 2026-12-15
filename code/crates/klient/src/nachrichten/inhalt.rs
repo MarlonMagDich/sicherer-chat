@@ -197,6 +197,12 @@ pub enum Inhalt {
         zeit: u64,
         nachricht: String,
     },
+    /// The sender deletes its own message `nachricht` for everyone (v2, AE-20).
+    Loeschen {
+        id: String,
+        zeit: u64,
+        nachricht: String,
+    },
     /// Newer content version: shown as a placeholder.
     Unbekannt { id: String, zeit: u64 },
 }
@@ -209,6 +215,7 @@ impl Inhalt {
             | Self::Regel { id, .. }
             | Self::Abgleich { id, .. }
             | Self::Geoeffnet { id, .. }
+            | Self::Loeschen { id, .. }
             | Self::Unbekannt { id, .. } => id,
         }
     }
@@ -257,6 +264,13 @@ impl Inhalt {
                 nachricht,
             } => {
                 json!({"v": 2, "art": "geoeffnet", "id": id, "zeit": zeit, "nachricht": nachricht})
+            }
+            Self::Loeschen {
+                id,
+                zeit,
+                nachricht,
+            } => {
+                json!({"v": 2, "art": "loeschen", "id": id, "zeit": zeit, "nachricht": nachricht})
             }
             Self::Unbekannt { id, zeit } => json!({"v": VERSION + 1, "id": id, "zeit": zeit}),
         }
@@ -332,6 +346,15 @@ impl Inhalt {
             "geoeffnet" if version >= 2 => {
                 let n = o.get("nachricht")?.as_str().filter(|i| id_gueltig(i))?;
                 Some(Self::Geoeffnet {
+                    id,
+                    zeit,
+                    nachricht: n.to_owned(),
+                })
+            }
+            // Unknown `art` within a known version is dropped by older cores (rollback-safe).
+            "loeschen" if version >= 2 => {
+                let n = o.get("nachricht")?.as_str().filter(|i| id_gueltig(i))?;
+                Some(Self::Loeschen {
                     id,
                     zeit,
                     nachricht: n.to_owned(),

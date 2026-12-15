@@ -14,6 +14,7 @@ pub mod empfangen;
 pub mod epochen;
 pub mod inhalt;
 pub mod senden;
+pub mod steuerung;
 pub mod teilnahme;
 
 use std::collections::BTreeSet;
@@ -640,6 +641,16 @@ impl Klient {
             self,
             l,
             einmal::schliessen(&mut l, &gruppe, &nachricht).await
+        )
+    }
+
+    /// Deletes an own message for everyone (AE-20): here at once, on the recipients' and the own
+    /// other devices via an encrypted control message.
+    pub async fn fuer_alle_loeschen(&self, gruppe: String, nachricht: String) -> Ergebnis<()> {
+        mit_lauf!(
+            self,
+            l,
+            steuerung::fuer_alle_loeschen(&mut l, &gruppe, &nachricht).await
         )
     }
 }
