@@ -1,5 +1,6 @@
 package de.marlonmagdich.chat.ansichten
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -113,6 +114,11 @@ fun KontakteAnsicht(app: AppModell, k: Klient) {
                     Fehlerzeile(modell.fehler)
                     Column {
                         modell.sichtbar.forEach { kk ->
+                            // Listed contacts = who a screenshot of this screen concerns (AE-20).
+                            DisposableEffect(kk.gruppe) {
+                                app.sicht.zeileSichtbar(kk.gruppe, "Kontaktliste")
+                                onDispose { app.sicht.zeileWeg(kk.gruppe) }
+                            }
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = Tokens.TIPPFLAECHE.dp)
                                     .clickable(role = Role.Button) { nav.zu(Ziel.Kontakt(kk.gruppe)) }

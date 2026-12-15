@@ -101,6 +101,9 @@ struct ChatlisteAnsicht: View {
             ForEach(modell.chats, id: \.gruppe) { c in
                 NavigationLink(value: Ziel.chat(c.gruppe)) { ChatZeileAnsicht(c: c) }
                     .listRowBackground(Color.hintergrund)
+                    // Rows on screen = contacts a screenshot concerns (AE-20).
+                    .onAppear { app.sicht.zeileSichtbar(gruppe: c.gruppe, liste: "Chatliste") }
+                    .onDisappear { app.sicht.zeileWeg(gruppe: c.gruppe) }
             }
         }
         .listStyle(.plain)

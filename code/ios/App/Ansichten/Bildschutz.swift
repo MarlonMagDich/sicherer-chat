@@ -33,11 +33,18 @@ struct BildschutzModifier: ViewModifier {
                 }
             }
             .animation(.default, value: bildschirmfoto)
+            // Peer warning (AE-20): report whether the protection really works on this device.
+            .task { await app.schutzstatusMelden(Start.bildschutz && Fensterschutz.aktiv) }
+            .onChange(of: szene) { _, neu in
+                if neu == .active { Task { await app.schutzstatusMelden(Start.bildschutz && Fensterschutz.aktiv) } }
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
                 aufnahme = UIScreen.main.isCaptured
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
                 bildschirmfoto = true
+                // AE-20: the affected contacts learn about it (encrypted), even if protected.
+                Task { await app.bildschirmfotoGemacht() }
                 Task {
                     try? await Task.sleep(for: .seconds(6))
                     bildschirmfoto = false

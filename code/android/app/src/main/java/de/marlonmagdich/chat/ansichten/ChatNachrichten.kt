@@ -1,5 +1,6 @@
 package de.marlonmagdich.chat.ansichten
 
+import androidx.compose.ui.text.style.TextAlign
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -87,6 +88,18 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+/** Centered notice inside the message list (screenshot notice, AE-20). */
+@Composable
+fun Systemzeile(text: String) {
+    Text(
+        text,
+        style = Schrift.info.copy(fontSize = 13.sp),
+        color = Farbe.leise,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = Tokens.Abstand.XS.dp).testTag("systemzeile"),
+    )
+}
 
 /** Plain text with tappable web links (no Markdown interpretation). */
 object Verlinkt {

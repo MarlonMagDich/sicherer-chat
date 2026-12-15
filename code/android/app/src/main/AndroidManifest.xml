@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 14+: screenshot notice to the affected contacts (AE-20). -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Root managers the own root check looks for (BA-25 T04, Geraetepruefung.PAKETE). -->

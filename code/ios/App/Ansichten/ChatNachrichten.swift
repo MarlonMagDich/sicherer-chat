@@ -23,7 +23,11 @@ struct NachrichtenListe<Kopf: View>: View {
                                 .foregroundStyle(Color.leise).frame(maxWidth: .infinity)
                                 .padding(.vertical, Tokens.Abstand.xs)
                         }
+                        if n.system {
+                        Systemzeile(text: n.text).id(n.id)
+                    } else {
                         Blase(n: n, gruppe: modell.istGruppe, modell: modell).id(n.id)
+                    }
                     }
                 }
                 .padding(Tokens.Abstand.m)
@@ -34,6 +38,20 @@ struct NachrichtenListe<Kopf: View>: View {
                 if let id { withAnimation { leser.scrollTo(id, anchor: .bottom) } }
             }
         }
+    }
+}
+
+/// Centered notice inside the message list (screenshot notice, AE-20).
+struct Systemzeile: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "camera.viewfinder")
+            .font(.footnote).foregroundStyle(Color.leise)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Tokens.Abstand.xs)
+            .accessibilityIdentifier("systemzeile")
     }
 }
 

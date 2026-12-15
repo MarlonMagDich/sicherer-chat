@@ -107,8 +107,31 @@ public final class AppModell {
         guard let k = klient else { return }
         let e = try? await k.einstellungen()
         phase = (e?.einfuehrungOffen ?? false) ? .einfuehrung : .offen
-        Task { try? await k.synchronisieren() }
+        let schutz = bildschirmschutz
+        Task {
+            if let schutz { try? await k.schutzstatusSetzen(bildschirmschutz: schutz) }
+            try? await k.synchronisieren()
+        }
         await pushAnmelden()
+    }
+
+    /// What is on screen: who a screenshot concerns (AE-20).
+    public let sicht = Sichtbarkeit()
+    /// Whether this device's screenshot protection works (set by the app at start and on change).
+    public private(set) var bildschirmschutz: Bool?
+
+    /// A screenshot was taken: encrypted notice to the open chat or to every visible list row.
+    public func bildschirmfotoGemacht() async {
+        guard let k = klient, phase == .offen, let z = sicht.ziel else { return }
+        try? await k.bildschirmfotoMelden(gruppen: z.gruppen, beschreibung: z.beschreibung)
+    }
+
+    /// Protection state changed (or became known): every chat gets it (peer warning, AE-20).
+    public func schutzstatusMelden(_ an: Bool) async {
+        guard bildschirmschutz != an else { return }
+        bildschirmschutz = an
+        guard let k = klient, phase == .offen || phase == .einfuehrung else { return }
+        try? await k.schutzstatusSetzen(bildschirmschutz: an)
     }
 
     /// iOS handed over the APNs device token (BA-23/T05). It is registered with the server

@@ -1,5 +1,6 @@
 package de.marlonmagdich.chat.ansichten
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +91,11 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
                             }
                         }
                         items(modell.chats, key = { it.gruppe }) { c ->
+                            // Composed rows = contacts a screenshot concerns (AE-20).
+                            DisposableEffect(c.gruppe) {
+                                app.sicht.zeileSichtbar(c.gruppe, "Chatliste")
+                                onDispose { app.sicht.zeileWeg(c.gruppe) }
+                            }
                             ChatZeile(c) { nav.zu(Ziel.Chat(c.gruppe)) }
                             HorizontalDivider(color = Farbe.rand)
                         }

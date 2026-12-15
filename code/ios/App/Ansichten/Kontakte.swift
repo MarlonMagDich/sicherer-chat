@@ -48,6 +48,9 @@ struct KontakteAnsicht: View {
                     .padding(.vertical, 6)
                 }
                 .buttonStyle(.plain)
+                // Listed contacts = who a screenshot of this screen concerns (AE-20).
+                .onAppear { app.sicht.zeileSichtbar(gruppe: k.gruppe, liste: "Kontaktliste") }
+                .onDisappear { app.sicht.zeileWeg(gruppe: k.gruppe) }
                 Divider().overlay(Color.rand)
             }
         }

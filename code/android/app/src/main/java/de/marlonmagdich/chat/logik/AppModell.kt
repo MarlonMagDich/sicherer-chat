@@ -112,8 +112,36 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         val k = klient ?: return
         val e = versuch { k.einstellungen() }
         phase = if (e?.einfuehrungOffen == true) Phase.Einfuehrung else Phase.Offen
-        bereich.launch { versuch { k.synchronisieren() } }
+        val schutz = bildschirmschutz
+        bereich.launch {
+            if (schutz != null) versuch { k.schutzstatusSetzen(schutz) }
+            versuch { k.synchronisieren() }
+        }
         pushAnmelden()
+    }
+
+    /** What is on screen: who a screenshot concerns (AE-20). */
+    val sicht = Sichtbarkeit()
+
+    /** Whether FLAG_SECURE is on (set by the activity at start and on change). */
+    var bildschirmschutz: Boolean? = null
+        private set
+
+    /** A screenshot was taken (Android 14+ callback): encrypted notice to the affected chats. */
+    fun bildschirmfotoGemacht() {
+        val k = klient ?: return
+        val z = sicht.ziel ?: return
+        if (phase != Phase.Offen) return
+        bereich.launch { versuch { k.bildschirmfotoMelden(z.gruppen, z.beschreibung) } }
+    }
+
+    /** Protection state changed (or became known): every chat gets it (peer warning, AE-20). */
+    fun schutzstatusMelden(an: Boolean) {
+        if (bildschirmschutz == an) return
+        bildschirmschutz = an
+        val k = klient ?: return
+        if (phase != Phase.Offen && phase != Phase.Einfuehrung) return
+        bereich.launch { versuch { k.schutzstatusSetzen(an) } }
     }
 
     /** Firebase handed over a token: registered right away when unlocked, else after the next unlock. */

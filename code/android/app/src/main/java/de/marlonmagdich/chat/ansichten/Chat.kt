@@ -77,6 +77,11 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
     LaunchedEffect(app.chatStand) {
         if (app.chatStand != startStand && app.zuletztGeaenderterChat == gruppe) modell.laden()
     }
+    // A screenshot here concerns this chat only (AE-20).
+    DisposableEffect(gruppe, modell.titel) {
+        app.sicht.chatOffen(gruppe, modell.titel, modell.istGruppe)
+        onDispose { app.sicht.chatZu(gruppe) }
+    }
     // Leaving the screen while a one-time message is open closes (deletes) it, as on iOS.
     DisposableEffect(modell) {
         onDispose { if (modell.offen != null) CoroutineScope(Dispatchers.Main).launch { modell.einmalSchliessen() } }
@@ -156,7 +161,7 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                                     modifier = Modifier.fillMaxWidth().padding(vertical = Tokens.Abstand.XS.dp),
                                 )
                             }
-                            Blase(n, modell.istGruppe, modell)
+                            if (n.system) Systemzeile(n.text) else Blase(n, modell.istGruppe, modell)
                         }
                     }
                 }
