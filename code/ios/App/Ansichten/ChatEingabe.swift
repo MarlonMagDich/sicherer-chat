@@ -7,6 +7,7 @@ struct ChatEingabe: View {
     @Bindable var modell: ChatModell
     @Binding var fotoWahl: Bool
     @Binding var dateiWahl: Bool
+    @Binding var kamera: Bool
     @FocusState private var eingabe: Bool
 
     var body: some View {
@@ -24,6 +25,9 @@ struct ChatEingabe: View {
                 HStack(alignment: .bottom, spacing: Tokens.Abstand.s) {
                     Menu {
                         Button("Bilder", systemImage: "photo.on.rectangle") { fotoWahl = true }
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button("Kamera", systemImage: "camera") { kamera = true }
+                        }
                         Button("Datei", systemImage: "doc") { dateiWahl = true }
                     } label: {
                         Group {

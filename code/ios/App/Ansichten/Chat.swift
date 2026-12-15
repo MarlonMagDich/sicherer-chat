@@ -12,12 +12,13 @@ struct ChatAnsicht: View {
     @State private var fotos: [PhotosPickerItem] = []
     @State private var dateiWahl = false
     @State private var fotoWahl = false
+    @State private var kamera = false
     @State private var anhangMenue = false
 
     var body: some View {
         VStack(spacing: 0) {
             NachrichtenListe(modell: modell)
-            ChatEingabe(modell: modell, fotoWahl: $fotoWahl, dateiWahl: $dateiWahl)
+            ChatEingabe(modell: modell, fotoWahl: $fotoWahl, dateiWahl: $dateiWahl, kamera: $kamera)
         }
         .background(Color.hintergrund)
         .navigationTitle(modell.titel)
@@ -69,6 +70,14 @@ struct ChatAnsicht: View {
             guard !neu.isEmpty else { return }
             fotos = []
             Task { modell.vorschauOeffnen(await Anhangaufbereitung.fotos(neu)) }
+        }
+        // AE-21: camera photo → preview (in memory only, never saved to the photo library).
+        .fullScreenCover(isPresented: $kamera) {
+            KameraAufnahme { bild in
+                kamera = false
+                if let bild, let a = Anhangaufbereitung.bild(bild) { modell.vorschauOeffnen([a]) }
+            }
+            .ignoresSafeArea()
         }
         .sheet(isPresented: Binding(get: { modell.auswahl != nil }, set: { if !$0 { modell.auswahlVerwerfen() } })) {
             AnhangVorschau(modell: modell)

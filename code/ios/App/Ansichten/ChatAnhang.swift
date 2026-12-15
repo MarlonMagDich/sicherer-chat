@@ -146,3 +146,34 @@ private struct Vorschaukachel: View {
         }
     }
 }
+
+/// System camera (AE-21). The photo stays in memory and goes to the preview; nothing is saved
+/// to the photo library or written to disk by the app.
+struct KameraAufnahme: UIViewControllerRepresentable {
+    let fertig: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let p = UIImagePickerController()
+        p.sourceType = .camera
+        p.cameraCaptureMode = .photo
+        p.mediaTypes = [UTType.image.identifier]
+        p.delegate = context.coordinator
+        return p
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Koordinator { Koordinator(fertig: fertig) }
+
+    final class Koordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let fertig: (UIImage?) -> Void
+        init(fertig: @escaping (UIImage?) -> Void) { self.fertig = fertig }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            fertig(info[.originalImage] as? UIImage)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { fertig(nil) }
+    }
+}
