@@ -47,6 +47,20 @@ public enum Texte {
 
     public static func istBild(_ typ: String) -> Bool { typ.hasPrefix("image/") }
 
+    /// Longest voice message in seconds (R-36).
+    public static let maxSprache = 300
+
+    /// „0:42“, „4:05“ (minutes:seconds).
+    public static func dauer(_ sekunden: Int) -> String {
+        let s = max(0, sekunden)
+        return "\(s / 60):" + String(format: "%02d", s % 60)
+    }
+
+    /// Recording line: „0:42 · noch 4:18“.
+    public static func aufnahme(_ sekunden: Int) -> String {
+        "\(dauer(sekunden)) · noch \(dauer(maxSprache - sekunden))"
+    }
+
     /// Chat list preview line.
     public static func vorschau(_ c: Chatzeile) -> String {
         if c.beendet { return c.art == .gruppe ? "Nicht mehr Mitglied" : "Chat beendet" }
@@ -59,7 +73,11 @@ public enum Texte {
         } else if n.unbekannt {
             inhalt = "Nachricht einer neueren App-Version"
         } else if let d = n.datei, n.text.isEmpty {
-            inhalt = istBild(d.typ) ? "Bild" : "Datei: \(d.name)"
+            if let s = d.dauer {
+                inhalt = "Sprachnachricht (\(dauer(Int(s))))"
+            } else {
+                inhalt = istBild(d.typ) ? "Bild" : "Datei: \(d.name)"
+            }
         } else {
             inhalt = n.text
         }

@@ -43,6 +43,7 @@ targets:
         LSRequiresIPhoneOS: true
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Zum Scannen von QR-Codes für Kontakte, Sicherheitsnummern und neue Geräte und für Fotos, die du im Chat sendest. Fotos werden nicht in deiner Mediathek gespeichert.
+        NSMicrophoneUsageDescription: Zum Aufnehmen von Sprachnachrichten. Aufnahmen werden nur verschlüsselt gesendet.
         NSFaceIDUsageDescription: Mit Face ID entsperrst du den Chat auf diesem Gerät.
         NSPhotoLibraryAddUsageDescription: Zum Sichern von Bildern aus Chats, wenn du das möchtest.
         UILaunchScreen:

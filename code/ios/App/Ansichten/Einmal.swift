@@ -60,7 +60,11 @@ struct EinmalAnsicht: View {
                         .font(.info).warnkasten()
                 }
                 if let d = inhalt.datei {
-                    if let typ = inhalt.dateityp, Texte.istBild(typ), let bild = UIImage(data: d) {
+                    if let s = inhalt.dauer {
+                        // One-time voice message (AE-21): closes – and is deleted – after playing.
+                        SprachSpieler(daten: d, sekunden: Int(s), amEnde: schliessen)
+                        Text("Wird nach dem Abspielen gelöscht.").font(.info).foregroundStyle(Color.leise)
+                    } else if let typ = inhalt.dateityp, Texte.istBild(typ), let bild = UIImage(data: d) {
                         Image(uiImage: bild).resizable().scaledToFit()
                             .clipShape(RoundedRectangle(cornerRadius: Tokens.radius))
                             .accessibilityLabel(inhalt.dateiname ?? "Bild")

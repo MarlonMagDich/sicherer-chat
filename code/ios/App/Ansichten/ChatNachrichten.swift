@@ -114,7 +114,13 @@ struct Blase: View {
                     Text("Diese Nachricht stammt aus einer neueren App-Version. Bitte aktualisiere Sicherer Chat.")
                         .italic()
                 } else {
-                    if let d = n.datei { Anhang(n: n, d: d, modell: modell) }
+                    if let d = n.datei {
+                        if let s = d.dauer {
+                            SprachAnhang(n: n, sekunden: Int(s), modell: modell)
+                        } else {
+                            Anhang(n: n, d: d, modell: modell)
+                        }
+                    }
                     if !n.text.isEmpty {
                         Text(Verlinkt.text(n.text))
                             .textSelection(.enabled)

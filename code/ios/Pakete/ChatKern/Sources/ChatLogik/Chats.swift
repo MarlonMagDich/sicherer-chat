@@ -214,6 +214,26 @@ public final class ChatModell {
         }
     }
 
+    /// Sends a recorded voice message (AAC in MP4, R-36) with the composer's einmal state.
+    @discardableResult
+    public func spracheSenden(_ daten: Data, sekunden: Int) async -> Bool {
+        let alsEinmal = einmal
+        sendet = true
+        fehler = nil
+        defer { sendet = false }
+        do {
+            _ = try await klient.sprachnachrichtSenden(
+                gruppe: gruppe, inhalt: daten, typ: "audio/mp4",
+                dauerS: UInt32(min(max(sekunden, 1), Texte.maxSprache)), einmal: alsEinmal)
+            einmal = false
+            await laden()
+            return true
+        } catch {
+            fehler = Fehlertext.von(error, sonst: "Die Sprachnachricht konnte nicht gesendet werden.")
+            return false
+        }
+    }
+
     public func dateiLaden(_ n: NachrichtAnsicht) async throws -> Data {
         try await klient.dateiLaden(gruppe: gruppe, nachricht: n.id)
     }

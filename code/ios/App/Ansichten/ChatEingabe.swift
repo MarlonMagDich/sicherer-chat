@@ -9,10 +9,11 @@ struct ChatEingabe: View {
     @Binding var dateiWahl: Bool
     @Binding var kamera: Bool
     @FocusState private var eingabe: Bool
+    @State private var aufnahme = Sprachaufnahme()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Fehlerzeile(text: modell.fehler)
+            Fehlerzeile(text: modell.fehler ?? aufnahme.fehler)
             if modell.beendet {
                 Text(modell.istGruppe
                      ? "Du bist nicht mehr Mitglied dieser Gruppe. Es können keine Nachrichten mehr gesendet werden."
@@ -22,6 +23,9 @@ struct ChatEingabe: View {
                 if modell.einmal {
                     EinmalSendeHinweis()
                 }
+                if aufnahme.laeuft {
+                    AufnahmeLeiste(aufnahme: aufnahme, modell: modell)
+                } else {
                 HStack(alignment: .bottom, spacing: Tokens.Abstand.s) {
                     Menu {
                         Button("Bilder", systemImage: "photo.on.rectangle") { fotoWahl = true }
@@ -55,6 +59,17 @@ struct ChatEingabe: View {
                         .disabled(modell.pausiert)
                         .accessibilityLabel("Nachricht")
                         .accessibilityIdentifier("eingabe")
+                    // Empty draft: microphone for a voice message (R-36) instead of „Senden“.
+                    if modell.entwurf.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !modell.sendet {
+                        Button { Task { _ = await aufnahme.starten() } } label: {
+                            Image(systemName: "mic.circle.fill").font(.title)
+                                .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
+                        }
+                        .foregroundStyle(modell.pausiert ? Color.leise : Color.akzent)
+                        .disabled(modell.pausiert)
+                        .accessibilityLabel("Sprachnachricht aufnehmen")
+                        .accessibilityIdentifier("aufnehmen")
+                    } else {
                     // Icon instead of a text button: on the iPhone SE the field otherwise gets
                     // so narrow that „Nachricht schreiben“ is cut off.
                     Button { Task { await modell.senden() } } label: {
@@ -71,10 +86,14 @@ struct ChatEingabe: View {
                     .disabled(!modell.sendenMoeglich)
                     .accessibilityLabel(modell.sendet ? "Wird gesendet" : "Senden")
                     .accessibilityIdentifier("senden")
+                    }
+                }
                 }
             }
         }
         .padding(.horizontal, Tokens.Abstand.m).padding(.vertical, Tokens.Abstand.s)
         .background(Color.kopf).background(.regularMaterial)
+        .onAppear { Sprachaufnahme.resteEntfernen() }
+        .onDisappear { if aufnahme.laeuft { aufnahme.abbrechen() } }
     }
 }
