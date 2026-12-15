@@ -30,6 +30,43 @@ struct ChatWarnungen: View {
     }
 }
 
+/// Compact banner at the chat top listing every warning (AE-20); „i“ shows the details.
+struct WarnBanner: View {
+    let warnungen: [Chatwarnung]
+    @State private var detail: Chatwarnung?
+
+    var body: some View {
+        if !warnungen.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(warnungen) { w in
+                    HStack(spacing: Tokens.Abstand.s) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.gefahr)
+                            .accessibilityHidden(true)
+                        Text(w.titel).font(.footnote.weight(.semibold)).foregroundStyle(Color.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button { detail = w } label: {
+                            Image(systemName: "info.circle")
+                                .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
+                        }
+                        .accessibilityLabel("Details: \(w.titel)")
+                        .accessibilityIdentifier("warnung-info-\(w.id)")
+                    }
+                    .accessibilityIdentifier("warnung-\(w.id)")
+                }
+            }
+            .padding(.leading, Tokens.Abstand.m)
+            .background(Color.gefahr.opacity(0.12))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("warnbanner")
+            .alert(detail?.titel ?? "", isPresented: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(detail?.text ?? "")
+            }
+        }
+    }
+}
+
 /// Self-destruct rule of this chat.
 struct RegelBogen: View {
     let modell: ChatModell

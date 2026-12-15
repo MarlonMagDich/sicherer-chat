@@ -4,15 +4,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Message list of a chat: day separators, bubbles, attachments.
-struct NachrichtenListe<Kopf: View>: View {
+struct NachrichtenListe: View {
     let modell: ChatModell
-    @ViewBuilder let kopf: () -> Kopf
 
     var body: some View {
         ScrollViewReader { leser in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-                    kopf()
                     if modell.nachrichten.isEmpty {
                         Text("Noch keine Nachrichten. Schreib die erste.").foregroundStyle(Color.leise)
                             .frame(maxWidth: .infinity).padding(.top, Tokens.Abstand.xl)

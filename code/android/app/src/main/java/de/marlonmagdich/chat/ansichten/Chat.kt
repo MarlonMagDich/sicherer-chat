@@ -12,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -131,6 +132,11 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
             Text(modell.regelKnopf, style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise, textAlign = TextAlign.Center)
             Icon(Icons.Outlined.Settings, null, Modifier.padding(start = 6.dp).size(16.dp).testTag("regel-zahnrad"), tint = Farbe.leise)
         }
+        // AE-20: all warnings at the chat top (they no longer scroll away with the messages).
+        WarnBanner(modell.warnungen)
+        Box(Modifier.fillMaxWidth().background(Farbe.kopf).padding(horizontal = Tokens.Abstand.M.dp)) {
+            ChatWarnungen(app, modell)
+        }
         MitLadeAnzeige(
             modell.istLaden && modell.nachrichten.isEmpty(), Modifier.weight(1f).fillMaxWidth(),
             text = "Nachrichten werden geladen …",
@@ -142,7 +148,6 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                     contentPadding = PaddingValues(Tokens.Abstand.M.dp),
                     verticalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp),
                 ) {
-                    item(key = "banner") { ChatWarnungen(app, modell) }
                     if (modell.nachrichten.isEmpty()) {
                         item(key = "leer") {
                             Text(

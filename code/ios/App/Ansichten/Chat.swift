@@ -16,7 +16,7 @@ struct ChatAnsicht: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            NachrichtenListe(modell: modell) { ChatWarnungen(modell: modell) }
+            NachrichtenListe(modell: modell)
             ChatEingabe(modell: modell, fotoWahl: $fotoWahl, dateiWahl: $dateiWahl)
         }
         .background(Color.hintergrund)
@@ -34,18 +34,24 @@ struct ChatAnsicht: View {
                 }
             }
         }
-        .safeAreaInset(edge: .top) {
-            Button { regelOffen = true } label: {
-                HStack(spacing: 6) {
-                    Text(modell.regelKnopf)
-                    Image(systemName: "gearshape").accessibilityHidden(true)
+        // AE-20: all warnings at the chat top (they no longer scroll away with the messages).
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                Button { regelOffen = true } label: {
+                    HStack(spacing: 6) {
+                        Text(modell.regelKnopf)
+                        Image(systemName: "gearshape").accessibilityHidden(true)
+                    }
                 }
+                    .font(.footnote).foregroundStyle(Color.leise)
+                    .accessibilityLabel("\(modell.regelKnopf), Einstellung öffnen")
+                    .accessibilityIdentifier("regel-oeffnen")
+                    .frame(maxWidth: .infinity).padding(.vertical, 6)
+                WarnBanner(warnungen: modell.warnungen)
+                ChatWarnungen(modell: modell)
+                    .padding(.horizontal, Tokens.Abstand.m)
             }
-                .font(.footnote).foregroundStyle(Color.leise)
-                .accessibilityLabel("\(modell.regelKnopf), Einstellung öffnen")
-                .accessibilityIdentifier("regel-oeffnen")
-                .frame(maxWidth: .infinity).padding(.vertical, 6)
-                .background(Color.kopf).background(.regularMaterial)
+            .background(Color.kopf).background(.regularMaterial)
         }
         .sheet(isPresented: $regelOffen) { RegelBogen(modell: modell) }
         .fullScreenCover(isPresented: Binding(get: { modell.offen != nil }, set: { if !$0 { Task { await modell.einmalSchliessen() } } })) {

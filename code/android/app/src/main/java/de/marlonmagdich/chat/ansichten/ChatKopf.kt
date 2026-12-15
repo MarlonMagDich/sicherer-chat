@@ -1,5 +1,19 @@
 package de.marlonmagdich.chat.ansichten
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import de.marlonmagdich.chat.gestaltung.Schrift
+import de.marlonmagdich.chat.logik.Chatwarnung
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +72,40 @@ fun ChatWarnungen(app: AppModell, modell: ChatModell) {
                 )
             }
         }
+    }
+}
+
+/** Compact banner at the chat top listing every warning (AE-20); „i“ shows the details. */
+@Composable
+fun WarnBanner(warnungen: List<Chatwarnung>) {
+    if (warnungen.isEmpty()) return
+    var detail by remember { mutableStateOf<Chatwarnung?>(null) }
+    Column(Modifier.fillMaxWidth().background(Farbe.gefahr.copy(alpha = 0.12f)).padding(start = Tokens.Abstand.M.dp).testTag("warnbanner")) {
+        warnungen.forEach { w ->
+            Row(Modifier.fillMaxWidth().testTag("warnung-${w.id}"), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Warning, null, Modifier.size(18.dp), tint = Farbe.gefahr)
+                Text(
+                    w.titel,
+                    style = Schrift.info.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                    color = Farbe.text,
+                    modifier = Modifier.weight(1f).padding(start = Tokens.Abstand.S.dp),
+                )
+                IconButton({ detail = w }, Modifier.size(Tokens.TIPPFLAECHE.dp).testTag("warnung-info-${w.id}")) {
+                    Icon(Icons.Outlined.Info, "Details: ${w.titel}", tint = Farbe.text)
+                }
+            }
+        }
+    }
+    detail?.let { d ->
+        AlertDialog(
+            onDismissRequest = { detail = null },
+            title = { Text(d.titel) },
+            text = { Text(d.text) },
+            confirmButton = { TextButton({ detail = null }) { Text("OK", color = Farbe.text) } },
+            containerColor = Farbe.flaeche,
+            titleContentColor = Farbe.text,
+            textContentColor = Farbe.text,
+        )
     }
 }
 
