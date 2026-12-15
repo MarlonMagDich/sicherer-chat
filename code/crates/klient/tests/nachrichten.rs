@@ -154,6 +154,84 @@ async fn dateien_senden_laden_quittieren() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mehrere_bilder_bis_25_mb() {
+    let s = Testserver::starten().await;
+    let (anna, bert, chat) = paar(&s, "anna", "bert").await;
+    let (a, b) = (anna.k.clone(), bert.k.clone());
+    let bild = |n: u8, groesse: usize| NeueDatei {
+        name: format!("bild{n}.jpg"),
+        typ: "image/jpeg".into(),
+        inhalt: vec![n; groesse],
+        vorschau: None,
+    };
+    // 3 × 9 MB = 27 MB together: refused before anything is uploaded.
+    let f = a
+        .dateien_senden(
+            chat.clone(),
+            (1..=3).map(|n| bild(n, 9 * 1024 * 1024)).collect(),
+            String::new(),
+            false,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        f.text(),
+        "Die Auswahl ist zusammen zu groß (27,0 MB). Erlaubt sind höchstens 25 MB pro Sendung."
+    );
+    assert_eq!(
+        s.z.db()
+            .query_row("SELECT COUNT(*) FROM dateien", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    let v = a
+        .dateien_senden(
+            chat.clone(),
+            (1..=3).map(|n| bild(n, 1000)).collect(),
+            "Urlaub".into(),
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(v.len(), 3);
+    assert!(v.iter().all(|n| !n.einmal));
+    b.synchronisieren().await.unwrap();
+    let m = b.nachrichten(chat.clone()).await.unwrap();
+    let namen: Vec<_> = m
+        .iter()
+        .map(|n| {
+            (
+                n.datei.as_ref().unwrap().name.clone(),
+                n.text.clone(),
+                n.einmal,
+            )
+        })
+        .collect();
+    assert_eq!(
+        namen,
+        [
+            ("bild1.jpg".into(), "Urlaub".into(), false),
+            ("bild2.jpg".into(), String::new(), false),
+            ("bild3.jpg".into(), String::new(), false),
+        ]
+    );
+    // The einmal toggle of the preview applies to every image of the batch.
+    let v = a
+        .dateien_senden(
+            chat.clone(),
+            (4..=5).map(|n| bild(n, 1000)).collect(),
+            String::new(),
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(v.iter().all(|n| n.einmal));
+    b.synchronisieren().await.unwrap();
+    let m = b.nachrichten(chat.clone()).await.unwrap();
+    assert_eq!(m.iter().filter(|n| n.einmal).count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn selbstloeschen_mit_dateicache() {
     let s = Testserver::starten().await;
     let (anna, bert, chat) = paar(&s, "anna", "bert").await;

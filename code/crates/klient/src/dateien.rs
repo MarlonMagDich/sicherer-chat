@@ -98,6 +98,41 @@ pub fn groesse_pruefen(groesse: u64) -> Ergebnis<()> {
     Ok(())
 }
 
+/// Most attachments in one send (multi-select, AE-21).
+pub const MAX_ANHAENGE: usize = 20;
+
+/// One send of several attachments (AE-21): each one valid, at most [`MAX_ANHAENGE`], and
+/// together at most 25 MB ([`MAX_DATEI`]).
+pub fn gesamt_pruefen(groessen: &[u64]) -> Ergebnis<()> {
+    if groessen.is_empty() {
+        return Err(fehler("Es ist nichts ausgewählt."));
+    }
+    if groessen.len() > MAX_ANHAENGE {
+        return Err(fehler(&format!(
+            "Es sind {} Anhänge ausgewählt. Erlaubt sind höchstens {MAX_ANHAENGE} pro Sendung.",
+            groessen.len()
+        )));
+    }
+    for g in groessen {
+        groesse_pruefen(*g)?;
+    }
+    let summe = groessen.iter().fold(0u64, |a, g| a.saturating_add(*g));
+    if groessen.len() > 1 && summe > MAX_DATEI {
+        return Err(fehler(&format!(
+            "Die Auswahl ist zusammen zu groß ({}). Erlaubt sind höchstens 25 MB pro Sendung.",
+            groesse_text(summe)
+        )));
+    }
+    Ok(())
+}
+
+/// [`gesamt_pruefen`] for the apps (preview before reading/sending): `None` = may be sent,
+/// else the German reason.
+#[uniffi::export]
+pub fn anhaenge_pruefen(groessen: Vec<u64>) -> Option<String> {
+    gesamt_pruefen(&groessen).err().map(|f| f.to_string())
+}
+
 fn nonce(i: usize) -> [u8; 12] {
     let mut n = [0u8; 12];
     n[4..].copy_from_slice(&(i as u64).to_be_bytes());
@@ -365,23 +400,61 @@ impl Klient {
         text: String,
         einmal: bool,
     ) -> Ergebnis<crate::nachrichten::NachrichtAnsicht> {
+        let mut v = self
+            .dateien_senden(gruppe, vec![datei], text, einmal)
+            .await?;
+        v.pop().ok_or_else(|| KlientFehler::server("intern"))
+    }
+
+    /// Sends several attachments in one go (AE-21: multi-select, ≤ 25 MB together, at most
+    /// [`MAX_ANHAENGE`]): one message per attachment in the given order, the caption on the
+    /// first one, the same `einmal` flag on all. Nothing is uploaded if the batch is refused.
+    pub async fn dateien_senden(
+        &self,
+        gruppe: String,
+        dateien: Vec<NeueDatei>,
+        text: String,
+        einmal: bool,
+    ) -> Ergebnis<Vec<crate::nachrichten::NachrichtAnsicht>> {
         let text = crate::nachrichten::senden::text_pruefen(&text, true)?;
-        groesse_pruefen(datei.inhalt.len() as u64)?;
+        let groessen: Vec<u64> = dateien.iter().map(|d| d.inhalt.len() as u64).collect();
+        gesamt_pruefen(&groessen)?;
         crate::nachrichten::mit_lauf!(self, l, {
-            crate::nachrichten::teilnahme::teilnahme(l.e, &gruppe)?;
-            let info = hochladen(&mut l, &gruppe, &datei).await?;
-            let n =
-                crate::nachrichten::senden::einreihen(&mut l, &gruppe, text, Some(info), einmal)?;
-            if !einmal {
-                // The sender keeps a local copy (encrypted store).
-                l.e.tresor
-                    .schreiben(&datei_name(&gruppe, &n.id), &datei.inhalt)?;
+            // Inner block so that a failed upload still finishes the run (queued ones are sent).
+            let r: Ergebnis<Vec<crate::nachrichten::inhalt::Nachricht>> = async {
+                crate::nachrichten::teilnahme::teilnahme(l.e, &gruppe)?;
+                let mut neu = Vec::with_capacity(dateien.len());
+                for (i, d) in dateien.iter().enumerate() {
+                    let info = hochladen(&mut l, &gruppe, d).await?;
+                    let t = if i == 0 { text.clone() } else { String::new() };
+                    let n = crate::nachrichten::senden::einreihen(
+                        &mut l,
+                        &gruppe,
+                        t,
+                        Some(info),
+                        einmal,
+                    )?;
+                    if !einmal {
+                        // The sender keeps a local copy (encrypted store).
+                        l.e.tresor
+                            .schreiben(&datei_name(&gruppe, &n.id), &d.inhalt)?;
+                    }
+                    neu.push(n);
+                }
+                Ok(neu)
             }
+            .await;
             let _ = crate::nachrichten::senden::ausgang(&mut l, &gruppe).await;
+            let neu = r?;
             let c = chat_laden(&l, &gruppe)?;
-            let n = c.nachrichten.iter().find(|x| x.id == n.id).unwrap_or(&n);
             let jetzt = l.jetzt();
-            Ok(crate::nachrichten::ansicht(l.e, &c, n, &[], jetzt))
+            Ok(neu
+                .iter()
+                .map(|n| {
+                    let n = c.nachrichten.iter().find(|x| x.id == n.id).unwrap_or(n);
+                    crate::nachrichten::ansicht(l.e, &c, n, &[], jetzt)
+                })
+                .collect())
         })
     }
 
@@ -396,6 +469,38 @@ mod tests {
     use super::*;
     use crate::api::b64;
     use serde_json::json;
+
+    #[test]
+    fn auswahl_gesamtgroesse() {
+        let mb = 1024 * 1024;
+        assert!(gesamt_pruefen(&[10 * mb, 10 * mb, 5 * mb]).is_ok());
+        assert!(gesamt_pruefen(&[MAX_DATEI]).is_ok());
+        let f = gesamt_pruefen(&[10 * mb, 10 * mb, 5 * mb + 1]).unwrap_err();
+        assert_eq!(
+            f.to_string(),
+            "Die Auswahl ist zusammen zu groß (25,0 MB). Erlaubt sind höchstens 25 MB pro Sendung."
+        );
+        // A single file keeps its own message.
+        assert!(
+            gesamt_pruefen(&[MAX_DATEI + 1])
+                .unwrap_err()
+                .to_string()
+                .starts_with("Die Datei ist zu groß")
+        );
+        assert_eq!(
+            gesamt_pruefen(&[mb, 0]).unwrap_err().to_string(),
+            "Die Datei ist leer."
+        );
+        assert_eq!(
+            gesamt_pruefen(&[]).unwrap_err().to_string(),
+            "Es ist nichts ausgewählt."
+        );
+        assert!(gesamt_pruefen(&[1; MAX_ANHAENGE]).is_ok());
+        assert!(gesamt_pruefen(&[1; MAX_ANHAENGE + 1]).is_err());
+        assert!(gesamt_pruefen(&[u64::MAX, u64::MAX]).is_err());
+        assert_eq!(anhaenge_pruefen(vec![mb, mb]), None);
+        assert!(anhaenge_pruefen(vec![20 * mb, 6 * mb]).is_some());
+    }
 
     #[test]
     fn info_und_namen() {
