@@ -163,7 +163,7 @@ class Registrierung(private val klient: Klient, private val bereich: CoroutineSc
     /** Invite code from a pasted link (`…#einladung=CODE`) or the bare code. */
     val einladungNormal: String
         get() {
-            val t = einladung.trim()
+            val t = Codes.bereinigen(einladung)
             val i = t.indexOf("#einladung=")
             return if (i >= 0) t.substring(i + "#einladung=".length) else t
         }

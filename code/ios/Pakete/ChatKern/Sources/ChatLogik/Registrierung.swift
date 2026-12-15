@@ -141,7 +141,7 @@ public final class Registrierung {
 
     /// Invite code from a pasted link (`…#einladung=CODE`) or the bare code.
     public var einladungNormal: String {
-        let t = einladung.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = Codes.bereinigen(einladung)
         if let r = t.range(of: "#einladung=") { return String(t[r.upperBound...]) }
         return t
     }

@@ -137,7 +137,7 @@ public final class KontaktHinzufuegen {
     }
 
     public func codeEinloesen(_ eingabe: String) async -> Bool {
-        var c = eingabe.trimmingCharacters(in: .whitespacesAndNewlines)
+        var c = Codes.bereinigen(eingabe)
         if let r = c.range(of: "#kontakt=") { c = String(c[r.upperBound...]) }
         guard !c.isEmpty, !laeuft else { return false }
         start()

@@ -170,7 +170,7 @@ class KontaktHinzufuegen(private val klient: Klient) {
     }
 
     suspend fun codeEinloesen(eingabe: String): Boolean {
-        var c = eingabe.trim()
+        var c = Codes.bereinigen(eingabe)
         val i = c.indexOf("#kontakt=")
         if (i >= 0) c = c.substring(i + "#kontakt=".length)
         if (c.isEmpty() || laeuft) return false
