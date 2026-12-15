@@ -3,6 +3,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+# /tmp (tmpfs) is often nearly full → server tests fail with speicher_voll; use disk-backed temp.
+export TMPDIR="${TMPDIR_PRUEFEN:-$PWD/target/tmp}"
+mkdir -p "$TMPDIR"
 
 protokoll="$(mktemp -d)"
 trap 'rm -rf "$protokoll"' EXIT
