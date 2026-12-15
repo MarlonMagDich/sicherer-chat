@@ -64,6 +64,13 @@ public final class ChatModell {
     public var istGruppe: Bool { zeile?.art == .gruppe }
     public var titel: String { zeile?.titel ?? kontakt?.name ?? gruppeInfo?.name ?? "" }
     public var schluesselGeaendert: Bool { kontakt?.zustand == .schluesselGeaendert }
+    /// 1:1: device level of the contact (loaded once per chat screen).
+    public private(set) var geraetestufe: Geraetestufe?
+    /// Banner at the chat top (AE-20): unsafe contact device, missing screenshot protection.
+    public var warnungen: [Chatwarnung] {
+        Chatwarnungen.liste(istGruppe: istGruppe, titel: titel, stufe: geraetestufe,
+                            ohneSchutz: zeile?.ohneBildschirmschutz ?? [])
+    }
     public var beendet: Bool { zeile?.beendet ?? false }
     public var gestoert: Bool { (zeile?.gestoert ?? false) && !beendet }
     public var pausiert: Bool { (zeile?.pausiert ?? false) || schluesselGeaendert || gestoert }
@@ -101,6 +108,9 @@ public final class ChatModell {
                 gruppeInfo = try? await klient.gruppe(gruppe: gruppe)
             } else {
                 kontakt = try? await klient.kontakte().first { $0.gruppe == gruppe }
+                if geraetestufe == nil, let k = kontakt {
+                    geraetestufe = try? await klient.kontaktGeraetestufe(name: k.name)
+                }
             }
             try? await klient.ansehen(gruppe: gruppe)
         } catch {

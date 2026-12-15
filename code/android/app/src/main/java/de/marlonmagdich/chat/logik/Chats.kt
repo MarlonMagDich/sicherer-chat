@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import uniffi.klient.Chatart
 import uniffi.klient.Chatzeile
 import uniffi.klient.EinmalInhalt
+import uniffi.klient.Geraetestufe
 import uniffi.klient.GruppeAnsicht
 import uniffi.klient.Klient
 import uniffi.klient.KontaktAnsicht
@@ -81,6 +82,14 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
     val istGruppe: Boolean get() = zeile?.art == Chatart.GRUPPE
     val titel: String get() = zeile?.titel ?: kontakt?.name ?: gruppeInfo?.name ?: ""
     val schluesselGeaendert: Boolean get() = kontakt?.zustand == Kontaktzustand.SCHLUESSEL_GEAENDERT
+
+    /** 1:1: device level of the contact (loaded once per chat screen). */
+    var geraetestufe: Geraetestufe? by mutableStateOf(null)
+        private set
+
+    /** Banner at the chat top (AE-20): unsafe contact device, missing screenshot protection. */
+    val warnungen: List<Chatwarnung>
+        get() = Chatwarnungen.liste(istGruppe, titel, geraetestufe, zeile?.ohneBildschirmschutz.orEmpty())
     val beendet: Boolean get() = zeile?.beendet ?: false
     val gestoert: Boolean get() = (zeile?.gestoert ?: false) && !beendet
     val pausiert: Boolean get() = (zeile?.pausiert ?: false) || schluesselGeaendert || gestoert
@@ -114,6 +123,8 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
                 gruppeInfo = versuch { klient.gruppe(gruppe) }
             } else {
                 kontakt = versuch { klient.kontakte().firstOrNull { it.gruppe == gruppe } }
+                val k = kontakt
+                if (geraetestufe == null && k != null) geraetestufe = versuch { klient.kontaktGeraetestufe(k.name) }
             }
             versuch { klient.ansehen(gruppe) }
         } catch (e: CancellationException) {
