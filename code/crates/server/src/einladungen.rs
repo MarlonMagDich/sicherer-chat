@@ -20,6 +20,7 @@ use axum::{Json, Router};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::begrenzung::grenze;
 use crate::konto::Sitzung;
@@ -244,11 +245,29 @@ fn kodieren(roh: &[u8]) -> String {
         .join("-")
 }
 
+/// Separators and invisible characters ignored in a typed or pasted code (R-34): every dash
+/// variant (hyphen, non-breaking hyphen, figure/en/em dash, horizontal bar, minus sign, small and
+/// fullwidth hyphen-minus), all whitespace, soft hyphen, zero-width characters and BOM.
+fn ist_trenner(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '-' | '\u{2010}'..='\u{2015}'
+                | '\u{2212}'
+                | '\u{FE63}'
+                | '\u{FF0D}'
+                | '\u{00AD}'
+                | '\u{200B}'..='\u{200D}'
+                | '\u{2060}'
+                | '\u{FEFF}'
+        )
+}
+
 fn dekodieren(text: &str) -> Option<Vec<u8>> {
     let mut bits = 0u32;
     let mut anzahl = 0;
     let mut roh = Vec::with_capacity(LAENGE);
-    for c in text.chars().filter(|c| !matches!(c, '-' | ' ')) {
+    for c in text.nfkc().filter(|&c| !ist_trenner(c)) {
         let c = match c.to_ascii_lowercase() {
             'o' => '0',
             'i' | 'l' => '1',
@@ -395,6 +414,32 @@ mod tests {
         assert_eq!(pruefen(&c.text, jetzt), Some(c.hash));
         let gross = c.text.to_uppercase().replace('-', " ");
         assert_eq!(pruefen(&gross, jetzt), Some(c.hash));
+        // Pasted or auto-corrected dashes, odd spaces and fullwidth characters (R-34).
+        for strich in [
+            "\u{2212}",
+            "\u{2013}",
+            "\u{2014}",
+            "\u{2010}",
+            "\u{2011}",
+            "\u{FE63}",
+            "\u{FF0D}",
+            " \u{2013} ",
+            "\u{00A0}",
+            "\u{200B}",
+        ] {
+            let text = c.text.replace('-', strich);
+            assert_eq!(pruefen(&text, jetzt), Some(c.hash), "{text:?}");
+        }
+        let breit: String = format!(" {}\n", c.text.to_uppercase())
+            .chars()
+            .map(|z| match z {
+                'A'..='Z' => char::from_u32(z as u32 - 'A' as u32 + 0xFF21).unwrap(),
+                '0'..='9' => char::from_u32(z as u32 - '0' as u32 + 0xFF10).unwrap(),
+                z => z,
+            })
+            .collect();
+        assert_eq!(pruefen(&breit, jetzt), Some(c.hash));
+        assert_eq!(pruefen(&c.text.replace('-', "_"), jetzt), None);
         assert_eq!(pruefen(&c.text, jetzt + 23 * 3600), Some(c.hash));
         assert_eq!(pruefen(&c.text, jetzt + 24 * 3600 + 3600), None);
         assert_eq!(pruefen("kurz", jetzt), None);
