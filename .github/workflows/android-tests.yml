@@ -11,6 +11,7 @@ on:
       - "code/crates/**"
       - "code/Cargo.lock"
       - "code/build/android.sh"
+      - "code/build/gradle_wiederholen.sh"
       - "code/build/bindings.sh"
       - "code/build/testumgebung.sh"
       - "code/web/src/stil/tokens.css"
@@ -55,6 +56,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            code/android/**/*.gradle.kts
+            code/android/gradle/libs.versions.toml
+            code/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Android SDK parts (NDK, platform 37.2)
         run: |
@@ -100,13 +106,13 @@ jobs:
         working-directory: code/android
         env:
           CHAT_UMGEBUNG: ""
-        run: ./gradlew :app:testDebugUnitTest --console=plain
+        run: bash ../build/gradle_wiederholen.sh :app:testDebugUnitTest --console=plain
 
       - name: Build app and UI tests (debug, test server on loopback)
         working-directory: code/android
         env:
           CHAT_TESTSERVER: http://127.0.0.1:${{ env.PORT }}
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+        run: bash ../build/gradle_wiederholen.sh :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
 
       - name: Enable KVM
         run: |

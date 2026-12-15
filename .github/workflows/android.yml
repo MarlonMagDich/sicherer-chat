@@ -17,6 +17,7 @@ on:
       - "code/rust-toolchain.toml"
       - "code/build/android.sh"
       - "code/build/android_release.sh"
+      - "code/build/gradle_wiederholen.sh"
       - "code/build/bindings.sh"
       - "code/build/Dockerfile.android"
       - ".github/workflows/android.yml"

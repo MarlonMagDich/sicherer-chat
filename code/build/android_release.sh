@@ -35,20 +35,8 @@ sdk="${ANDROID_HOME:-$HOME/android-sdk}"
 ANDROID_ABIS="arm64-v8a x86_64" bash build/android.sh >/dev/null
 
 cd android
-# Retry only when a download failed (repository briefly unreachable), never on real build errors.
-gradle_log="$(mktemp)"
-for versuch in 1 2 3; do
-  if ./gradlew --no-daemon --no-build-cache --console=plain -q \
-    -PVERSION_CODE="$VERSION_CODE" :app:assembleRelease :app:bundleRelease 2>&1 | tee "$gradle_log"; then
-    break
-  fi
-  if [ "$versuch" = 3 ] || ! grep -qiE 'could not (resolve|get|download|head)|was not found in any of the following sources' "$gradle_log"; then
-    exit 1
-  fi
-  echo "Download failed, retry $versuch/2 in $((versuch * 60)) s" >&2
-  sleep $((versuch * 60))
-done
-rm -f "$gradle_log"
+bash ../build/gradle_wiederholen.sh --no-daemon --no-build-cache --console=plain -q \
+  -PVERSION_CODE="$VERSION_CODE" :app:assembleRelease :app:bundleRelease
 apk=app/build/outputs/apk/release/app-release-unsigned.apk
 aab=app/build/outputs/bundle/release/app-release.aab
 [ -f "$apk" ] && [ -f "$aab" ] || { echo "Release-Ausgaben fehlen ($apk, $aab)" >&2; exit 1; }
