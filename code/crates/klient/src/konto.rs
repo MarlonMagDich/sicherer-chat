@@ -1,7 +1,7 @@
 //! Account flows (port of `web/src/lib/konto.ts` and `schluessel.ts`): register, unlock, lock,
 //! delete, invites, settings, own devices, key package top-up.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
@@ -25,6 +25,9 @@ pub struct Kontodaten {
     /// Codes of invites created on this device, by server id.
     #[serde(default)]
     pub einladungen: BTreeMap<String, Zeroizing<String>>,
+    /// Muted chats and groups (synced to the own devices, R-33).
+    #[serde(default)]
+    pub stumm: BTreeSet<String>,
 }
 
 impl Kontodaten {
@@ -204,6 +207,7 @@ pub async fn registrieren(
             ..Einstellungen::default()
         },
         einladungen: BTreeMap::new(),
+        stumm: BTreeSet::new(),
     };
     let verzeichnis = verzeichnis.to_owned();
     let passphrase = Zeroizing::new(passphrase.to_owned());

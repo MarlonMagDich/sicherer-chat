@@ -256,6 +256,7 @@ impl Klient {
             postfach_token: Zeroizing::new(b64(g.token.as_ref())),
             einstellungen: Einstellungen::default(),
             einladungen: Default::default(),
+            stumm: Default::default(),
         };
         self.sperren().await;
         let (v, argon2) = (self.verzeichnis().to_owned(), self.argon2);

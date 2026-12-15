@@ -160,6 +160,7 @@ fn anwenden(l: &mut Lauf<'_>, e: &Eintrag) -> Ergebnis<()> {
                 konto::speichern(l.e)?;
             }
         }
+        crate::stumm::ART => crate::stumm::anwenden(l, id, &e.w)?,
         "geoeffnet" if !e.w.is_null() => {
             if let Some((gruppe, nachricht)) = id.split_once(':') {
                 einmal::geoeffnet_anwenden(l, gruppe, nachricht)?;

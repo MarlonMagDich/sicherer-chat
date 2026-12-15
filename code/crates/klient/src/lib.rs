@@ -32,6 +32,7 @@ pub mod schluesselwechsel;
 pub mod selbstloeschen;
 pub mod sitzung;
 pub mod sperre;
+pub mod stumm;
 pub mod torsteuerung;
 pub mod tresor;
 pub mod woerter;

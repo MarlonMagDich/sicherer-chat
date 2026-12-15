@@ -104,3 +104,36 @@ async fn zweites_geraet_bekommt_chats_und_nachrichten() {
             .any(|n| n.text == "nach Entfernen")
     );
 }
+
+/// BA-30 (R-33): muting a chat reaches the own devices – in the pairing snapshot and later as
+/// sync item; unmuting travels back.
+#[tokio::test(flavor = "multi_thread")]
+async fn stummschalten_wird_abgeglichen() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let (a, b) = (anna.k.clone(), bert.k.clone());
+    let qr = a.eigener_kontakt_qr().await.unwrap();
+    let chat = b.kontakt_qr_scannen(qr, false).await.unwrap().gruppe;
+    a.eingang_abholen().await.unwrap();
+
+    assert!(a.stumme_chats().await.unwrap().is_empty());
+    a.chat_stumm_setzen(chat.clone(), true).await.unwrap();
+    assert_eq!(a.stumme_chats().await.unwrap(), vec![chat.clone()]);
+    assert!(a.chat_stumm_setzen("unbekannt".into(), true).await.is_err());
+
+    // Snapshot: the new device starts muted.
+    let anna2 = s.koppeln(&a).await;
+    let a2 = anna2.k.clone();
+    a2.synchronisieren().await.unwrap();
+    assert_eq!(a2.stumme_chats().await.unwrap(), vec![chat.clone()]);
+
+    // Unmuted on the second device → unmuted on the first.
+    a2.chat_stumm_setzen(chat.clone(), false).await.unwrap();
+    a.synchronisieren().await.unwrap();
+    assert!(a.stumme_chats().await.unwrap().is_empty());
+    // And muted again from the first → second.
+    a.chat_stumm_setzen(chat.clone(), true).await.unwrap();
+    a2.synchronisieren().await.unwrap();
+    assert_eq!(a2.stumme_chats().await.unwrap(), vec![chat.clone()]);
+}
