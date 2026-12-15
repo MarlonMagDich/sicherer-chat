@@ -10,7 +10,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.filled.ArrowCircleUp
 import androidx.compose.material.icons.filled.LooksOne
 import androidx.compose.material.icons.outlined.AttachFile
@@ -49,12 +57,19 @@ import kotlinx.coroutines.launch
 fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit, onKamera: (() -> Unit)? = null) {
     val bereich = rememberCoroutineScope()
     var menue by remember { mutableStateOf(false) }
+    // Voice message (R-36): microphone permission on first use, recording discarded on leave.
+    val c = LocalContext.current
+    val aufnahme = remember { Sprachaufnahme(c.applicationContext) }
+    val mikrofon = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ja ->
+        if (ja) aufnahme.starten() else aufnahme.fehler = "Ohne Mikrofonzugriff kann keine Sprachnachricht aufgenommen werden. Du kannst ihn in den Systemeinstellungen erlauben."
+    }
+    DisposableEffect(Unit) { onDispose { if (aufnahme.laeuft) aufnahme.abbrechen() } }
     Column(
         Modifier.fillMaxWidth().background(Farbe.kopf).imePadding()
             .padding(horizontal = Tokens.Abstand.M.dp, vertical = Tokens.Abstand.S.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Fehlerzeile(modell.fehler)
+        Fehlerzeile(modell.fehler ?: aufnahme.fehler)
         if (modell.beendet) {
             Fliesstext(
                 if (modell.istGruppe) {
@@ -67,6 +82,10 @@ fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit, onK
             return@Column
         }
         if (modell.einmal) EinmalSendeHinweis()
+        if (aufnahme.laeuft) {
+            AufnahmeLeiste(aufnahme, modell)
+            return@Column
+        }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Box {
                 IconButton(
@@ -119,6 +138,23 @@ fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit, onK
                     cursorColor = Farbe.akzent,
                 ),
             )
+            // Empty draft: microphone for a voice message (R-36) instead of „Senden“.
+            if (modell.entwurf.isBlank() && !modell.sendet) {
+                IconButton(
+                    {
+                        if (ContextCompat.checkSelfPermission(c, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) aufnahme.starten()
+                        else mikrofon.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    Modifier.size(Tokens.TIPPFLAECHE.dp).testTag("aufnehmen"),
+                    enabled = !modell.pausiert,
+                ) {
+                    Icon(
+                        Icons.Filled.Mic, contentDescription = "Sprachnachricht aufnehmen",
+                        tint = if (modell.pausiert) Farbe.leise else Farbe.akzent, modifier = Modifier.size(28.dp),
+                    )
+                }
+                return@Row
+            }
             // Icon instead of a text button so the field keeps its width on small phones.
             IconButton(
                 { bereich.launch { modell.senden() } },

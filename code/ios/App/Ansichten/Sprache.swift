@@ -222,6 +222,8 @@ struct SprachSpieler: View {
     let daten: Data?
     let sekunden: Int
     var laedt = false
+    /// Button and progress colour (own bubbles are accent-coloured).
+    var farbe: Color = .akzent
     var amEnde: (() -> Void)?
     var laden: (() async -> Data?)?
     @State private var wiedergabe = Sprachwiedergabe()
@@ -249,10 +251,12 @@ struct SprachSpieler: View {
                 }
                 .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
             }
+            .foregroundStyle(farbe)
             .accessibilityLabel(wiedergabe.spielt ? "Pause" : "Sprachnachricht abspielen")
             .accessibilityIdentifier("sprache-abspielen")
             ProgressView(value: wiedergabe.dauer > 0 ? min(wiedergabe.position / wiedergabe.dauer, 1) : 0)
                 .frame(minWidth: 80)
+                .tint(farbe)
                 .accessibilityHidden(true)
             Text(Texte.dauer(wiedergabe.spielt ? Int(wiedergabe.position) : sekunden)).monospacedDigit().font(.footnote)
         }
@@ -272,7 +276,7 @@ struct SprachAnhang: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SprachSpieler(daten: nil, sekunden: sekunden, laden: {
+            SprachSpieler(daten: nil, sekunden: sekunden, farbe: n.eigen ? .knopfText : .akzent, laden: {
                 do {
                     return try await modell.dateiLaden(n)
                 } catch {

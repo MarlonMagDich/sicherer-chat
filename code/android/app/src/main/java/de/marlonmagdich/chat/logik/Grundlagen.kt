@@ -143,6 +143,18 @@ object Texte {
 
     fun istBild(typ: String) = typ.startsWith("image/")
 
+    /** Longest voice message in seconds (R-36). */
+    const val MAX_SPRACHE = 300
+
+    /** „0:42“, „4:05“ (minutes:seconds). */
+    fun dauer(sekunden: Int): String {
+        val s = sekunden.coerceAtLeast(0)
+        return "${s / 60}:" + (s % 60).toString().padStart(2, '0')
+    }
+
+    /** Recording line: „0:42 · noch 4:18“. */
+    fun aufnahme(sekunden: Int) = "${dauer(sekunden)} · noch ${dauer(MAX_SPRACHE - sekunden)}"
+
     /** Chat list preview line. */
     fun vorschau(c: Chatzeile): String {
         if (c.beendet) return if (c.art == Chatart.GRUPPE) "Nicht mehr Mitglied" else "Chat beendet"
@@ -157,7 +169,11 @@ object Texte {
         val inhalt = when {
             n.einmal -> "Einmal-Nachricht"
             n.unbekannt -> "Nachricht einer neueren App-Version"
-            d != null && n.text.isEmpty() -> if (istBild(d.typ)) "Bild" else "Datei: ${d.name}"
+            d != null && n.text.isEmpty() -> when {
+                d.dauer != null -> "Sprachnachricht (${dauer(d.dauer!!.toInt())})"
+                istBild(d.typ) -> "Bild"
+                else -> "Datei: ${d.name}"
+            }
             else -> n.text
         }
         return praefix + inhalt.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")

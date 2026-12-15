@@ -103,7 +103,12 @@ fun EinmalAnsicht(inhalt: EinmalInhalt, schliessen: () -> Unit) {
                     style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise,
                 )
             }
-            inhalt.datei?.let { d ->
+            // One-time voice message (AE-21): closes – and is deleted – after playing.
+            val sprache = inhalt.dauer
+            if (sprache != null && inhalt.datei != null) {
+                SprachSpieler(sprache.toInt(), daten = inhalt.datei, amEnde = schliessen)
+                Text("Wird nach dem Abspielen gelöscht.", style = Schrift.info, color = Farbe.leise)
+            } else inhalt.datei?.let { d ->
                 val typ = inhalt.dateityp
                 val bild = remember(d) { if (typ != null && Texte.istBild(typ)) Vorschaubild.dekodieren(d, 2048)?.asImageBitmap() else null }
                 if (bild != null) {

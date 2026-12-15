@@ -221,6 +221,40 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
         }
     }
 
+    /** AE-21: voice message in the chat (player) and the recording bar with countdown. */
+    @Test
+    fun sprachnachricht() {
+        org.junit.Assume.assumeTrue(!vorfuehrung && (geraetName == "klein" || geraetName == "klein-hell"))
+        RuntimeEnvironment.setQualifiers("w390dp-h844dp-xxhdpi")
+        konto()
+        val k = app.klient!!
+        val (partner, code) = gegenstelle()
+        try {
+            val kontakt = runBlocking { k.kontaktcodeEinloesen(code) }
+            runBlocking { k.sprachnachrichtSenden(kontakt.gruppe, ByteArray(4000) { 1 }, "audio/mp4", 42u, false) }
+            val stapel = mutableStateListOf<Ziel>(Ziel.Chat(kontakt.gruppe))
+            bild(null) {
+                val nav = Navigation(listOf(stapel), {}, { 0 })
+                CompositionLocalProvider(LokaleNavigation provides nav) { ZielAnsicht(app, k, stapel.last()) }
+            }
+            regel.waitUntil(30_000) { da("sprache-abspielen") && da("aufnehmen") }
+            assertTrue(textDa("0:42"))
+            bildRuhig("sprachnachricht-390x844")
+
+            org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+            klickOhneScroll("aufnehmen")
+            regel.waitUntil(10_000) { da("aufnahme") }
+            assertTrue(textDa("· noch "))
+            bildRuhig("aufnahme-390x844")
+            klickOhneScroll("aufnahme-abbrechen")
+            regel.waitUntil(10_000) { da("aufnehmen") }
+            val ordner = java.io.File(RuntimeEnvironment.getApplication().cacheDir, "sprache")
+            assertEquals(0, ordner.listFiles()?.size ?: 0)
+        } finally {
+            partner.destroy()
+        }
+    }
+
     @Test
     fun hauptansicht() {
         nurVorfuehrungsgeraet()
@@ -251,7 +285,7 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
             regel.waitUntil(60_000) {
                 abholen()
                 textDa(if (vorfuehrung) "Super, dann bis Samstag!" else "Antwort: Hallo") && textDa("Einmal-Nachricht – antippen zum Öffnen") &&
-                    regel.onAllNodes(hasContentDescription("Senden")).fetchSemanticsNodes().isNotEmpty()
+                    regel.onAllNodes(hasContentDescription("Sprachnachricht aufnehmen")).fetchSemanticsNodes().isNotEmpty()
             }
             bildRuhig("chat")
 

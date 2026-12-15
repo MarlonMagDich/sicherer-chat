@@ -204,7 +204,7 @@ fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell) {
                         style = Schrift.text.copy(fontStyle = FontStyle.Italic), color = vordergrund,
                     )
                     else -> {
-                        n.datei?.let { Anhang(n, it, modell) }
+                        n.datei?.let { d -> d.dauer?.let { SprachAnhang(n, it.toInt(), modell) } ?: Anhang(n, d, modell) }
                         if (n.text.isNotEmpty()) {
                             if (n.eigen) {
                                 Text(Verlinkt.text(n.text), style = Schrift.text, color = vordergrund)

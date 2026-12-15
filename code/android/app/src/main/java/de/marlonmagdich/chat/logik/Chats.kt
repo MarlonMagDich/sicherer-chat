@@ -236,6 +236,26 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         }
     }
 
+    /** Sends a recorded voice message (AAC in MP4, R-36) with the composer's einmal state. */
+    suspend fun spracheSenden(daten: ByteArray, sekunden: Int): Boolean {
+        val alsEinmal = einmal
+        sendet = true
+        fehler = null
+        return try {
+            klient.sprachnachrichtSenden(gruppe, daten, "audio/mp4", sekunden.coerceIn(1, Texte.MAX_SPRACHE).toUInt(), alsEinmal)
+            einmal = false
+            laden()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fehler = Fehlertext.von(e, "Die Sprachnachricht konnte nicht gesendet werden.")
+            false
+        } finally {
+            sendet = false
+        }
+    }
+
     suspend fun dateiLaden(n: NachrichtAnsicht): ByteArray = klient.dateiLaden(gruppe, n.id)
 
     suspend fun regelSetzen(r: Regel?): Boolean = try {

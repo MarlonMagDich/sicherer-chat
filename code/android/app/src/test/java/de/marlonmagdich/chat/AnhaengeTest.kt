@@ -2,6 +2,7 @@ package de.marlonmagdich.chat
 
 import de.marlonmagdich.chat.logik.Anhangauswahl
 import de.marlonmagdich.chat.logik.Auswahlanhang
+import de.marlonmagdich.chat.logik.Texte
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,6 +28,15 @@ class AnhaengeTest {
         a = a.ohne(a.anhaenge[0].id).let { it.ohne(it.anhaenge[0].id) }
         assertFalse(a.sendbar)
         assertEquals("Es ist nichts ausgewählt.", a.problem)
+    }
+
+    @Test
+    fun sprachTexte() {
+        assertEquals("0:00", Texte.dauer(0))
+        assertEquals("0:42", Texte.dauer(42))
+        assertEquals("4:05", Texte.dauer(245))
+        assertEquals("0:42 · noch 4:18", Texte.aufnahme(42))
+        assertEquals("5:00 · noch 0:00", Texte.aufnahme(300))
     }
 
     @Test
