@@ -176,6 +176,71 @@ async fn einmal_datei_und_gruppe() {
     assert_eq!(von, vec!["bert".to_owned(), "cara".to_owned()]);
 }
 
+/// AE-21: voice messages (encrypted file with length), normal and one-time.
+#[tokio::test(flavor = "multi_thread")]
+async fn sprachnachricht_normal_und_einmal() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let g = kontakt(&anna, &bert).await;
+    let (a, b) = (anna.k.clone(), bert.k.clone());
+    let ton = b"AAC-SPRACHE-".repeat(500);
+
+    let f = a
+        .sprachnachricht_senden(g.clone(), ton.clone(), "audio/mp4".into(), 301, false)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        f.text(),
+        "Sprachnachrichten dürfen höchstens 5 Minuten lang sein."
+    );
+
+    let n = a
+        .sprachnachricht_senden(g.clone(), ton.clone(), "audio/mp4".into(), 42, false)
+        .await
+        .unwrap();
+    let d = n.datei.unwrap();
+    assert_eq!(
+        (d.typ.as_str(), d.dauer, d.lokal),
+        ("audio/mp4", Some(42), true)
+    );
+    b.synchronisieren().await.unwrap();
+    let m = b.nachrichten(g.clone()).await.unwrap();
+    let d = m[0].datei.clone().unwrap();
+    assert_eq!(
+        (d.name.as_str(), d.dauer),
+        ("sprachnachricht.m4a", Some(42))
+    );
+    assert_eq!(
+        b.datei_laden(g.clone(), m[0].id.clone()).await.unwrap(),
+        ton
+    );
+
+    // One-time: the sender keeps no copy, the recipient's copy is gone after closing.
+    let n = a
+        .sprachnachricht_senden(
+            g.clone(),
+            b"EINMAL-TON".repeat(300),
+            "audio/mp4".into(),
+            7,
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(n.einmal && n.datei.is_none());
+    assert!(im_speicher(&anna, "EINMAL-TON").await.is_empty());
+    b.synchronisieren().await.unwrap();
+    let m = b.nachrichten(g.clone()).await.unwrap();
+    let e = m.iter().find(|x| x.einmal).unwrap();
+    let o = b.einmal_oeffnen(g.clone(), e.id.clone()).await.unwrap();
+    assert_eq!(
+        (o.dateityp.as_deref(), o.dauer),
+        (Some("audio/mp4"), Some(7))
+    );
+    b.einmal_schliessen(g.clone(), e.id.clone()).await.unwrap();
+    assert!(im_speicher(&bert, "EINMAL-TON").await.is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn server_sieht_keinen_unterschied() {
     let s = Testserver::starten().await;

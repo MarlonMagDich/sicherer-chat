@@ -193,6 +193,8 @@ pub struct DateiAnsicht {
     pub vorschau: Option<String>,
     /// A decrypted copy is on this device.
     pub lokal: bool,
+    /// Voice message length in seconds (AE-21); `None` for images and files.
+    pub dauer: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -292,6 +294,7 @@ pub fn ansicht(
                 typ: d.typ.clone(),
                 groesse: d.groesse,
                 vorschau: d.vorschau.clone(),
+                dauer: d.dauer,
                 lokal: e
                     .tresor
                     .namen(&datei_name(&c.gruppe, &n.id))

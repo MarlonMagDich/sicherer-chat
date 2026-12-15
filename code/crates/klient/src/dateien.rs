@@ -34,6 +34,8 @@ const KONTEXT: &[u8] = b"sicherer-chat/datei/v1";
 pub const MAX_DATEI: u64 = 25 * 1024 * 1024;
 pub const MAX_VORSCHAU: usize = 12_000;
 pub const MAX_DATEINAME: usize = 200;
+/// Longest voice message: 5 minutes (R-36).
+pub const MAX_SPRACHE_S: u32 = 300;
 
 /// File reference inside a message (wire names as in the web client).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +55,9 @@ pub struct Dateiinfo {
     /// Optional data URL (image/jpeg or image/webp) made by the sender.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vorschau: Option<String>,
+    /// Voice message length in seconds (1…[`MAX_SPRACHE_S`], AE-21); `None` for other files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dauer: Option<u32>,
 }
 
 fn vorschau_gueltig(v: &str) -> bool {
@@ -250,6 +255,7 @@ pub async fn hochladen(l: &mut Lauf<'_>, gruppe: &str, d: &NeueDatei) -> Ergebni
         typ: d.typ.chars().take(100).collect(),
         groesse: d.inhalt.len() as u64,
         vorschau: None,
+        dauer: None,
     };
     if info.typ.is_empty() {
         info.typ = "application/octet-stream".into();
@@ -351,6 +357,11 @@ pub fn dateiinfo_lesen(o: &Value) -> Option<Dateiinfo> {
             .and_then(Value::as_str)
             .filter(|v| vorschau_gueltig(v))
             .map(str::to_owned),
+        dauer: o
+            .get("dauer")
+            .and_then(Value::as_u64)
+            .filter(|d| (1..=u64::from(MAX_SPRACHE_S)).contains(d))
+            .map(|d| d as u32),
     };
     for x in [&info.verweis, &info.schluessel, &info.hash] {
         if aus_b64(x).ok()?.len() != 32 {
@@ -419,43 +430,30 @@ impl Klient {
         let text = crate::nachrichten::senden::text_pruefen(&text, true)?;
         let groessen: Vec<u64> = dateien.iter().map(|d| d.inhalt.len() as u64).collect();
         gesamt_pruefen(&groessen)?;
-        crate::nachrichten::mit_lauf!(self, l, {
-            // Inner block so that a failed upload still finishes the run (queued ones are sent).
-            let r: Ergebnis<Vec<crate::nachrichten::inhalt::Nachricht>> = async {
-                crate::nachrichten::teilnahme::teilnahme(l.e, &gruppe)?;
-                let mut neu = Vec::with_capacity(dateien.len());
-                for (i, d) in dateien.iter().enumerate() {
-                    let info = hochladen(&mut l, &gruppe, d).await?;
-                    let t = if i == 0 { text.clone() } else { String::new() };
-                    let n = crate::nachrichten::senden::einreihen(
-                        &mut l,
-                        &gruppe,
-                        t,
-                        Some(info),
-                        einmal,
-                    )?;
-                    if !einmal {
-                        // The sender keeps a local copy (encrypted store).
-                        l.e.tresor
-                            .schreiben(&datei_name(&gruppe, &n.id), &d.inhalt)?;
-                    }
-                    neu.push(n);
-                }
-                Ok(neu)
-            }
-            .await;
-            let _ = crate::nachrichten::senden::ausgang(&mut l, &gruppe).await;
-            let neu = r?;
-            let c = chat_laden(&l, &gruppe)?;
-            let jetzt = l.jetzt();
-            Ok(neu
-                .iter()
-                .map(|n| {
-                    let n = c.nachrichten.iter().find(|x| x.id == n.id).unwrap_or(n);
-                    crate::nachrichten::ansicht(l.e, &c, n, &[], jetzt)
-                })
-                .collect())
-        })
+        senden_mit(self, gruppe, dateien, None, text, einmal).await
+    }
+
+    /// Sends a voice message (R-36): AAC audio (`audio/mp4` or `audio/aac`), 1…300 s, ≤ 25 MB,
+    /// encrypted like a file; `einmal` = one-time (deleted after playing on all own devices).
+    pub async fn sprachnachricht_senden(
+        &self,
+        gruppe: String,
+        inhalt: Vec<u8>,
+        typ: String,
+        dauer_s: u32,
+        einmal: bool,
+    ) -> Ergebnis<crate::nachrichten::NachrichtAnsicht> {
+        sprache_pruefen(&typ, dauer_s)?;
+        groesse_pruefen(inhalt.len() as u64)?;
+        let endung = if typ == "audio/aac" { "aac" } else { "m4a" };
+        let d = NeueDatei {
+            name: format!("sprachnachricht.{endung}"),
+            typ,
+            inhalt,
+            vorschau: None,
+        };
+        let mut v = senden_mit(self, gruppe, vec![d], Some(dauer_s), String::new(), einmal).await?;
+        v.pop().ok_or_else(|| KlientFehler::server("intern"))
     }
 
     /// Content of an attached file (local copy, or download, check, decrypt, cache, ack).
@@ -464,11 +462,84 @@ impl Klient {
     }
 }
 
+/// Uploads and queues `dateien` (already checked) as one message each; `dauer` marks voice
+/// messages. Caption on the first, the same `einmal` flag on all.
+async fn senden_mit(
+    k: &Klient,
+    gruppe: String,
+    dateien: Vec<NeueDatei>,
+    dauer: Option<u32>,
+    text: String,
+    einmal: bool,
+) -> Ergebnis<Vec<crate::nachrichten::NachrichtAnsicht>> {
+    crate::nachrichten::mit_lauf!(k, l, {
+        // Inner block so that a failed upload still finishes the run (queued ones are sent).
+        let r: Ergebnis<Vec<crate::nachrichten::inhalt::Nachricht>> = async {
+            crate::nachrichten::teilnahme::teilnahme(l.e, &gruppe)?;
+            let mut neu = Vec::with_capacity(dateien.len());
+            for (i, d) in dateien.iter().enumerate() {
+                let mut info = hochladen(&mut l, &gruppe, d).await?;
+                info.dauer = dauer;
+                let t = if i == 0 { text.clone() } else { String::new() };
+                let n =
+                    crate::nachrichten::senden::einreihen(&mut l, &gruppe, t, Some(info), einmal)?;
+                if !einmal {
+                    // The sender keeps a local copy (encrypted store).
+                    l.e.tresor
+                        .schreiben(&datei_name(&gruppe, &n.id), &d.inhalt)?;
+                }
+                neu.push(n);
+            }
+            Ok(neu)
+        }
+        .await;
+        let _ = crate::nachrichten::senden::ausgang(&mut l, &gruppe).await;
+        let neu = r?;
+        let c = chat_laden(&l, &gruppe)?;
+        let jetzt = l.jetzt();
+        Ok(neu
+            .iter()
+            .map(|n| {
+                let n = c.nachrichten.iter().find(|x| x.id == n.id).unwrap_or(n);
+                crate::nachrichten::ansicht(l.e, &c, n, &[], jetzt)
+            })
+            .collect())
+    })
+}
+
+/// Voice message check (R-36): AAC container type and 1…300 s.
+pub fn sprache_pruefen(typ: &str, dauer_s: u32) -> Ergebnis<()> {
+    if typ != "audio/mp4" && typ != "audio/aac" {
+        return Err(fehler("Die Sprachnachricht hat ein unbekanntes Format."));
+    }
+    if dauer_s == 0 {
+        return Err(fehler("Die Sprachnachricht ist zu kurz."));
+    }
+    if dauer_s > MAX_SPRACHE_S {
+        return Err(fehler(
+            "Sprachnachrichten dürfen höchstens 5 Minuten lang sein.",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::b64;
     use serde_json::json;
+
+    #[test]
+    fn sprache_grenzen() {
+        assert!(sprache_pruefen("audio/mp4", 1).is_ok());
+        assert!(sprache_pruefen("audio/aac", MAX_SPRACHE_S).is_ok());
+        assert_eq!(
+            sprache_pruefen("audio/mp4", 301).unwrap_err().to_string(),
+            "Sprachnachrichten dürfen höchstens 5 Minuten lang sein."
+        );
+        assert!(sprache_pruefen("audio/mp4", 0).is_err());
+        assert!(sprache_pruefen("video/mp4", 10).is_err());
+    }
 
     #[test]
     fn auswahl_gesamtgroesse() {

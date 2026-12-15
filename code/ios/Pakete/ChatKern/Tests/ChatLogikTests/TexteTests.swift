@@ -27,7 +27,7 @@ final class TexteTests: XCTestCase {
                               ungelesen: 1, aktivitaetMs: 0, pausiert: false, beendet: false, gestoert: false,
                               ohneBildschirmschutz: [])
         XCTAssertEqual(Texte.vorschau(zeile), "Einmal-Nachricht")
-        let bild = DateiAnsicht(name: "a.jpg", typ: "image/jpeg", groesse: 10, vorschau: nil, lokal: true)
+        let bild = DateiAnsicht(name: "a.jpg", typ: "image/jpeg", groesse: 10, vorschau: nil, lokal: true, dauer: nil)
         var z2 = zeile
         z2.letzte = nachricht(eigen: true, einmal: false, text: "", datei: bild)
         XCTAssertEqual(Texte.vorschau(z2), "Du: Bild")

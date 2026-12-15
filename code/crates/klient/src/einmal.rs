@@ -31,6 +31,8 @@ pub struct EinmalInhalt {
     pub datei: Option<Vec<u8>>,
     pub dateiname: Option<String>,
     pub dateityp: Option<String>,
+    /// Voice message length in seconds (AE-21).
+    pub dauer: Option<u32>,
 }
 
 /// Drops the readable content; only the placeholder stays.
@@ -87,6 +89,7 @@ pub async fn oeffnen(l: &mut Lauf<'_>, gruppe: &str, id: &str) -> Ergebnis<Einma
         text: n.text,
         dateiname: n.datei.as_ref().map(|d| d.name.clone()),
         dateityp: n.datei.as_ref().map(|d| d.typ.clone()),
+        dauer: n.datei.as_ref().and_then(|d| d.dauer),
         datei,
     })
 }

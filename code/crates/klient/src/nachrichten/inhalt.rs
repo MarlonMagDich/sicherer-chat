@@ -4,8 +4,10 @@
 //! Content is UTF-8 JSON, padded by the kern. Version 1 is the web client's format. Version 2
 //! (BA-19, AE-04) adds the one-time flag `"einmal": true` on `text`/`datei` and the receipt
 //! `{"v":2,"art":"geoeffnet","id","zeit","nachricht"}`; both live only inside the encrypted
-//! content, so the server sees no difference. A content with a higher version (valid id and
-//! time) is kept as a placeholder („neuere App-Version nötig“) instead of being dropped.
+//! content, so the server sees no difference. Version 3 (BA-31, AE-21) adds voice messages
+//! `{"v":3,"art":"sprache","id","zeit","text":"","datei":{…,"dauer":<s>},"einmal"?}`. A content
+//! with a higher version (valid id and time) is kept as a placeholder („neuere App-Version
+//! nötig“) instead of being dropped.
 
 use std::collections::BTreeMap;
 
@@ -16,7 +18,7 @@ use crate::dateien::{Dateiinfo, dateiinfo_lesen};
 use crate::selbstloeschen::{Regel, regel_lesen};
 
 /// Highest content version this core understands.
-pub const VERSION: u64 = 2;
+pub const VERSION: u64 = 3;
 /// Max characters of one text message (fits the 16 KiB padding bucket).
 pub const MAX_TEXT: usize = 4000;
 /// Maximum sync items per message.
@@ -276,6 +278,11 @@ impl Inhalt {
                     v["v"] = json!(2);
                     v["einmal"] = json!(true);
                 }
+                // Voice message (v3, AE-21): older cores show „Nicht unterstützte Nachricht“.
+                if datei.dauer.is_some() {
+                    v["v"] = json!(3);
+                    v["art"] = json!("sprache");
+                }
                 v
             }
             Self::Regel { id, zeit, regel } => {
@@ -362,9 +369,23 @@ impl Inhalt {
                 id,
                 zeit,
                 text: text()?,
-                datei: dateiinfo_lesen(o.get("datei")?)?,
+                // Only `sprache` carries a length.
+                datei: Dateiinfo {
+                    dauer: None,
+                    ..dateiinfo_lesen(o.get("datei")?)?
+                },
                 einmal,
             }),
+            "sprache" if version >= 3 => {
+                let datei = dateiinfo_lesen(o.get("datei")?)?;
+                (datei.dauer.is_some() && datei.typ.starts_with("audio/")).then(|| Self::Datei {
+                    id,
+                    zeit,
+                    text: String::new(),
+                    datei,
+                    einmal,
+                })
+            }
             "abgleich" => {
                 let e = o.get("eintraege")?.as_array()?;
                 (e.len() <= MAX_ABGLEICH).then(|| Self::Abgleich {
@@ -502,7 +523,7 @@ mod tests {
         };
         assert_eq!(Inhalt::lesen(&g.kodieren()), Some(g));
         assert_eq!(
-            Inhalt::aus_json(&json!({"v": 3, "art": "neu", "id": ID, "zeit": 1})),
+            Inhalt::aus_json(&json!({"v": 4, "art": "neu", "id": ID, "zeit": 1})),
             Some(Inhalt::Unbekannt {
                 id: ID.into(),
                 zeit: 1
@@ -518,6 +539,65 @@ mod tests {
             assert_eq!(Inhalt::aus_json(&falsch), None, "{falsch}");
         }
         assert!(Inhalt::lesen(&[0xff, 0xfe]).is_none());
+    }
+
+    #[test]
+    fn sprachnachricht_v3() {
+        let k = crate::api::b64(&[1u8; 32]);
+        let info = json!({"ref": k, "schluessel": k, "hash": k, "name": "sprachnachricht.m4a",
+            "typ": "audio/mp4", "groesse": 5000, "dauer": 42});
+        let datei = dateiinfo_lesen(&info).unwrap();
+        assert_eq!(datei.dauer, Some(42));
+        let s = Inhalt::Datei {
+            id: ID.into(),
+            zeit: 1,
+            text: String::new(),
+            datei: datei.clone(),
+            einmal: true,
+        };
+        let v = s.json();
+        assert_eq!(
+            (v["v"].as_u64(), v["art"].as_str(), v["einmal"].as_bool()),
+            (Some(3), Some("sprache"), Some(true))
+        );
+        assert_eq!(v["datei"]["dauer"], json!(42));
+        assert_eq!(Inhalt::lesen(&s.kodieren()), Some(s));
+        // A plain file never carries a length; `sprache` needs one, audio, and v3.
+        let d = Inhalt::aus_json(
+            &json!({"v": 1, "art": "datei", "id": ID, "zeit": 1, "text": "", "datei": info}),
+        );
+        assert!(matches!(
+            d,
+            Some(Inhalt::Datei {
+                datei: Dateiinfo { dauer: None, .. },
+                ..
+            })
+        ));
+        let ohne = json!({"ref": k, "schluessel": k, "hash": k, "name": "a", "typ": "audio/mp4", "groesse": 5});
+        assert!(
+            Inhalt::aus_json(
+                &json!({"v": 3, "art": "sprache", "id": ID, "zeit": 1, "datei": ohne})
+            )
+            .is_none()
+        );
+        let bild = json!({"ref": k, "schluessel": k, "hash": k, "name": "a", "typ": "image/jpeg", "groesse": 5, "dauer": 3});
+        assert!(
+            Inhalt::aus_json(
+                &json!({"v": 3, "art": "sprache", "id": ID, "zeit": 1, "datei": bild})
+            )
+            .is_none()
+        );
+        assert!(
+            Inhalt::aus_json(
+                &json!({"v": 2, "art": "sprache", "id": ID, "zeit": 1, "datei": info})
+            )
+            .is_none()
+        );
+        // Out-of-range lengths are dropped.
+        for d in [0, 301] {
+            let i = json!({"ref": k, "schluessel": k, "hash": k, "name": "a", "typ": "audio/mp4", "groesse": 5, "dauer": d});
+            assert_eq!(dateiinfo_lesen(&i).unwrap().dauer, None);
+        }
     }
 
     #[test]
