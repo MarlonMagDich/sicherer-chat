@@ -128,6 +128,7 @@ private struct Vorschaukachel: View {
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 104, maxHeight: 104)
             .background(Color.flaeche)
             .clipShape(RoundedRectangle(cornerRadius: Tokens.radius))
+            .overlay(RoundedRectangle(cornerRadius: Tokens.radius).stroke(Color.rand))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(anhang.istBild ? "Bild, \(Texte.groesse(anhang.groesse))" : "\(anhang.name), \(Texte.groesse(anhang.groesse))")
             Button(action: entfernen) {

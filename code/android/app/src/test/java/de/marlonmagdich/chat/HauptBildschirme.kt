@@ -22,7 +22,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import de.marlonmagdich.chat.ansichten.AnhangVorschau
 import de.marlonmagdich.chat.ansichten.Hauptansicht
+import de.marlonmagdich.chat.logik.Auswahlanhang
+import de.marlonmagdich.chat.logik.ChatModell
+import androidx.compose.ui.test.assertIsNotEnabled
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -162,6 +166,56 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
             regel.onNodeWithTag("stummschalten").performScrollTo().performClick()
             regel.waitUntil(30_000) { kontakt.gruppe !in runBlocking { k.stummeChats() } }
             assertTrue(gruppe in runBlocking { k.stummeChats() })
+        } finally {
+            partner.destroy()
+        }
+    }
+
+    /** AE-21: preview before sending – total limit, remove single images, einmal toggle, send. */
+    @Test
+    fun anhangVorschau() {
+        org.junit.Assume.assumeTrue(!vorfuehrung && (geraetName == "klein" || geraetName == "klein-hell"))
+        RuntimeEnvironment.setQualifiers("w390dp-h844dp-xxhdpi")
+        konto()
+        val k = app.klient!!
+        val (partner, code) = gegenstelle()
+        try {
+            val kontakt = runBlocking { k.kontaktcodeEinloesen(code) }
+            val m = ChatModell(k, kontakt.gruppe)
+            fun jpeg(farbe: Int) = java.io.ByteArrayOutputStream().also { o ->
+                android.graphics.Bitmap.createBitmap(400, 300, android.graphics.Bitmap.Config.ARGB_8888)
+                    .apply { eraseColor(farbe) }.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, o)
+            }.toByteArray()
+            val gross = { Auswahlanhang("gross.jpg", "image/jpeg", ByteArray(13 * 1024 * 1024) { 1 }, null) }
+            m.vorschauOeffnen(
+                listOf(
+                    Auswahlanhang("bild.jpg", "image/jpeg", jpeg(0xFF3366CC.toInt()), null),
+                    Auswahlanhang("bild.jpg", "image/jpeg", jpeg(0xFF33AA66.toInt()), null),
+                    gross(), gross(),
+                ),
+            )
+            bild(null) { AnhangVorschau(m) }
+            regel.waitUntil(10_000) { da("auswahl-problem") }
+            assertTrue(textDa("Die Auswahl ist zusammen zu groß"))
+            regel.onNodeWithTag("auswahl-senden").assertIsNotEnabled()
+            bildRuhig("anhang-vorschau-zu-gross-390x844")
+
+            // Remove the two large items in the preview: now sendable.
+            repeat(2) {
+                regel.onAllNodes(hasTestTag("auswahl-entfernen"))[2].performClick()
+                regel.waitForIdle()
+            }
+            assertTrue(!da("auswahl-problem"))
+            assertTrue(textDa("2 Bilder"))
+            klick("auswahl-einmal")
+            assertEquals(true, m.auswahl?.einmal)
+            bildRuhig("anhang-vorschau-390x844")
+
+            klick("auswahl-senden")
+            regel.waitUntil(60_000) { m.auswahl == null }
+            val gesendet = runBlocking { k.nachrichten(kontakt.gruppe) }.filter { it.eigen && !it.system }
+            assertEquals(2, gesendet.size)
+            assertTrue(gesendet.all { it.einmal })
         } finally {
             partner.destroy()
         }

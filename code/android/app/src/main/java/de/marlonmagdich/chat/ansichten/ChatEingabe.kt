@@ -81,7 +81,7 @@ fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit) {
                     }
                 }
                 DropdownMenu(menue, { menue = false }, containerColor = Farbe.flaeche) {
-                    DropdownMenuItem(text = { Text("Bild", color = Farbe.text) }, onClick = { menue = false; onBild() })
+                    DropdownMenuItem(text = { Text("Bilder", color = Farbe.text) }, onClick = { menue = false; onBild() })
                     DropdownMenuItem(text = { Text("Datei", color = Farbe.text) }, onClick = { menue = false; onDatei() })
                 }
             }

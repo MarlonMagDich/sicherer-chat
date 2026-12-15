@@ -86,6 +86,11 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
     }
 
     val anhang = rememberAnhangWahl(modell)
+    // AE-21: picked attachments are checked in the preview before sending.
+    if (modell.auswahl != null) {
+        AnhangVorschau(modell)
+        return
+    }
     val liste = rememberLazyListState()
     val letzte = modell.nachrichten.lastOrNull()?.id
     LaunchedEffect(letzte) {

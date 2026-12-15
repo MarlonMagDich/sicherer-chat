@@ -192,6 +192,50 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         }
     }
 
+    /** Attachments waiting in the preview (R-35); null = no preview open. */
+    var auswahl: Anhangauswahl? by mutableStateOf(null)
+
+    /** Opens the preview with [neu] (or adds to an open one); einmal starts as in the composer. */
+    fun vorschauOeffnen(neu: List<Auswahlanhang>) {
+        if (neu.isEmpty()) return
+        auswahl = auswahl?.mit(neu) ?: Anhangauswahl(neu, einmal)
+    }
+
+    fun auswahlVerwerfen() {
+        auswahl = null
+    }
+
+    /**
+     * Sends the preview's attachments in one go (caption = draft, einmal from the preview).
+     * Returns true when sent; on refusal the preview stays open with the reason in [fehler].
+     */
+    suspend fun auswahlSenden(): Boolean {
+        val a = auswahl ?: return false
+        if (a.anhaenge.isEmpty()) return false
+        a.problem?.let {
+            fehler = it
+            return false
+        }
+        val text = entwurf.trim()
+        sendet = true
+        fehler = null
+        return try {
+            klient.dateienSenden(gruppe, a.anhaenge.map { NeueDatei(it.name, it.typ, it.inhalt, it.vorschau) }, text, a.einmal)
+            auswahl = null
+            entwurf = ""
+            einmal = false
+            laden()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fehler = Fehlertext.von(e, "Die Anhänge konnten nicht gesendet werden.")
+            false
+        } finally {
+            sendet = false
+        }
+    }
+
     suspend fun dateiLaden(n: NachrichtAnsicht): ByteArray = klient.dateiLaden(gruppe, n.id)
 
     suspend fun regelSetzen(r: Regel?): Boolean = try {
