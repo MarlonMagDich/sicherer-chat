@@ -1,6 +1,16 @@
 package de.marlonmagdich.chat
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import de.marlonmagdich.chat.ansichten.LokaleNavigation
+import de.marlonmagdich.chat.ansichten.Navigation
+import de.marlonmagdich.chat.ansichten.Ziel
+import de.marlonmagdich.chat.ansichten.ZielAnsicht
+import org.robolectric.RuntimeEnvironment
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -109,6 +119,52 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
         klick("notfall-speichern")
         regel.waitUntil(30_000) { textDa("Die Notfall-Passphrase ist eingerichtet.") }
         assertTrue(app.klient!!.notfallEingerichtet())
+    }
+
+    private val geraetName = geraet
+
+    /**
+     * BA-30 „Stummschalten“ in the contact info and the group info on a 390×844 dp phone: the
+     * switch syncs through the core, the state survives a reload, the chat list shows the icon.
+     */
+    @Test
+    fun stummschalten() {
+        org.junit.Assume.assumeTrue(!vorfuehrung && (geraetName == "klein" || geraetName == "klein-hell"))
+        RuntimeEnvironment.setQualifiers("w390dp-h844dp-xxhdpi")
+        konto()
+        val k = app.klient!!
+        val (partner, code) = gegenstelle()
+        try {
+            val kontakt = runBlocking { k.kontaktcodeEinloesen(code) }
+            val gruppe = runBlocking { k.gruppeAnlegen("Grillabend", listOf(kontakt.gruppe)) }.gruppe
+            val stapel = mutableStateListOf<Ziel>(Ziel.Kontakt(kontakt.gruppe))
+            bild(null) {
+                val nav = Navigation(listOf(stapel), {}, { 0 })
+                CompositionLocalProvider(LokaleNavigation provides nav) { ZielAnsicht(app, k, stapel.last()) }
+            }
+            regel.waitUntil(30_000) { da("stummschalten") }
+            regel.onNodeWithTag("stummschalten").performScrollTo().assertIsOff().performClick()
+            regel.waitUntil(30_000) { regel.onNodeWithTag("stummschalten").fetchSemanticsNode().config[SemanticsProperties.ToggleableState] == ToggleableState.On }
+            assertTrue(kontakt.gruppe in runBlocking { k.stummeChats() })
+            bildRuhig("kontakt-stumm-390x844")
+
+            stapel.add(Ziel.Gruppe(gruppe))
+            regel.waitUntil(30_000) { da("stummschalten") && da("gruppe-info") }
+            regel.onNodeWithTag("stummschalten").performScrollTo().assertIsOff().performClick()
+            regel.waitUntil(30_000) { gruppe in runBlocking { k.stummeChats() } }
+            regel.onNodeWithTag("stummschalten").assertIsOn()
+            bildRuhig("gruppe-stumm-390x844")
+
+            stapel.clear()
+            stapel.add(Ziel.Kontakt(kontakt.gruppe))
+            regel.waitUntil(30_000) { da("stummschalten") }
+            regel.waitUntil(10_000) { regel.onNodeWithTag("stummschalten").fetchSemanticsNode().config[SemanticsProperties.ToggleableState] == ToggleableState.On }
+            regel.onNodeWithTag("stummschalten").performScrollTo().performClick()
+            regel.waitUntil(30_000) { kontakt.gruppe !in runBlocking { k.stummeChats() } }
+            assertTrue(gruppe in runBlocking { k.stummeChats() })
+        } finally {
+            partner.destroy()
+        }
     }
 
     @Test

@@ -192,6 +192,7 @@ fun KontaktDetail(app: AppModell, k: Klient, gruppe: String) {
                         }
                     }
                     Knopf("Chat öffnen", Modifier.testTag("chat-oeffnen"), Knopfart.ZWEIT) { nav.zu(Ziel.Chat(gruppe)) }
+                    StummKarte(k, gruppe, app.kontakteStand, gruppenchat = false)
                     Karte {
                         Abschnitt("Sicherheitsnummer")
                         Fliesstext(

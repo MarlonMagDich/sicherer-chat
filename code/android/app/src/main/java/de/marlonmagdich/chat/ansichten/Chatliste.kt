@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,7 +100,7 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
                                 app.sicht.zeileSichtbar(c.gruppe, "Chatliste")
                                 onDispose { app.sicht.zeileWeg(c.gruppe) }
                             }
-                            ChatZeile(c) { nav.zu(Ziel.Chat(c.gruppe)) }
+                            ChatZeile(c, c.gruppe in modell.stumm) { nav.zu(Ziel.Chat(c.gruppe)) }
                             HorizontalDivider(color = Farbe.rand)
                         }
                         modell.fehler?.let { f -> item { Box(Modifier.padding(Tokens.Abstand.M.dp)) { de.marlonmagdich.chat.gestaltung.Fehlerzeile(f) } } }
@@ -109,7 +113,7 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
 
 /** One line of the chat list: title, preview, time and state/unread badge. */
 @Composable
-fun ChatZeile(c: Chatzeile, oeffnen: () -> Unit) {
+fun ChatZeile(c: Chatzeile, stumm: Boolean = false, oeffnen: () -> Unit) {
     val ungelesen = c.ungelesen > 0u
     Row(
         Modifier.fillMaxWidth().clickable(onClick = oeffnen)
@@ -126,6 +130,12 @@ fun ChatZeile(c: Chatzeile, oeffnen: () -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 if (c.art == Chatart.GRUPPE) Marke("Gruppe")
+                if (stumm) {
+                    Icon(
+                        Icons.Outlined.NotificationsOff, contentDescription = "Stummgeschaltet", tint = Farbe.leise,
+                        modifier = Modifier.size(16.dp).testTag("stumm-${c.titel}"),
+                    )
+                }
             }
             Text(
                 Texte.vorschau(c),

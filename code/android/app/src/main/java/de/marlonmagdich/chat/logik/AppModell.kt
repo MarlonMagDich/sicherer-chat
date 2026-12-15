@@ -150,17 +150,35 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         pushAnmelden()
     }
 
-    /** Sends the token to the server (`PUT /api/push`, art „fcm“). Failures are silent. */
+    /**
+     * Sends the token to the server (`PUT /api/push`, art „fcm“, ton „standard“: the sound is
+     * chosen on the device, BA-30), or removes this device's subscription when notifications are
+     * off. Failures are silent.
+     */
     suspend fun pushAnmelden() {
         val k = klient ?: return
-        val t = pushToken ?: return
         if (phase != Phase.Offen && phase != Phase.Einfuehrung) return
-        versuch { k.pushSetzen("fcm", t) }
+        if (!Benachrichtigungen.an) {
+            versuch { k.pushAus() }
+            return
+        }
+        val t = pushToken ?: return
+        versuch { k.pushSetzen("fcm", t, "standard") }
     }
 
-    /** A push woke the app (content-free data message): fetch if unlocked. */
-    suspend fun geweckt() {
-        versuch { klient?.geweckt() }
+    /** „Benachrichtigungen“ switched on or off (BA-30): stored on the device, server updated right away. */
+    suspend fun benachrichtigungenSetzen(c: android.content.Context, an: Boolean) {
+        Benachrichtigungen.anSetzen(c, an)
+        pushAnmelden()
+    }
+
+    /**
+     * A push woke the app (content-free data message): fetch if unlocked. Returns whether to show
+     * the notification – true when there is no core, it is locked or the fetch failed (BA-30).
+     */
+    suspend fun geweckt(): Boolean {
+        val k = klient ?: return true
+        return versuch { k.geweckt() } ?: true
     }
 
     suspend fun einfuehrungFertig() {

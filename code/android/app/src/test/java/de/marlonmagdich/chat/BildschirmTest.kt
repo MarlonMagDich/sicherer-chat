@@ -119,11 +119,11 @@ abstract class BildschirmTest(private val geraet: String, private val qualifier:
         return p.getProperty(KONTO_PASSPHRASE)
     }
 
-    /** Renders [inhalt] and stores `<name>-<geraet>.png`. */
-    fun bild(name: String, inhalt: @Composable () -> Unit) {
+    /** Renders [inhalt] and stores `<name>-<geraet>.png` (nothing stored for `name = null`). */
+    fun bild(name: String?, inhalt: @Composable () -> Unit) {
         regel.setContent { SichererChatThema(dunkel = dunkel) { inhalt() } }
         regel.waitForIdle()
-        speichern(name)
+        if (name != null) speichern(name)
     }
 
     /** Stores the current screen. */

@@ -107,6 +107,7 @@ fun GruppeInfoAnsicht(app: AppModell, k: Klient, gruppe: String) {
                             }
                         }
                     }
+                    if (!g.verlassen) StummKarte(k, g.gruppe, app.kontakteStand, gruppenchat = true)
                     Abschnitt(modell.mitgliederTitel)
                     Column {
                         g.mitglieder.forEach { m ->

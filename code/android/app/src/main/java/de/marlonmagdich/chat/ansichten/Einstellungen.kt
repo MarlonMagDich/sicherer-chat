@@ -100,6 +100,12 @@ fun EinstellungenAnsicht(app: AppModell, k: Klient) {
                     Knopf("Geräte verwalten", Modifier.testTag("geraete-verwalten"), Knopfart.ZWEIT) { nav.zu(Ziel.Geraete) }
                 }
 
+                Einstellungskarte("Benachrichtigungen", "Ton, Vibration oder ganz aus. Gilt nur für dieses Gerät.") {
+                    Knopf("Benachrichtigungen einstellen", Modifier.testTag("benachrichtigungen-einstellen"), Knopfart.ZWEIT) {
+                        nav.zu(Ziel.Benachrichtigungen)
+                    }
+                }
+
                 Abschnitt("Einladungen")
                 Einladungen(modell)
 

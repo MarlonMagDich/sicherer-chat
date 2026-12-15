@@ -28,6 +28,7 @@ class Anwendung : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        de.marlonmagdich.chat.logik.Benachrichtigungen.laden(this)
         app = AppModell(Dienste.konfiguration(this))
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) {

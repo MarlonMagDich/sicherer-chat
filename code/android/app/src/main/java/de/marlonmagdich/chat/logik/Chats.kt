@@ -21,6 +21,9 @@ import uniffi.klient.regelText
 class Chatliste(private val klient: Klient) {
     var chats: List<Chatzeile> by mutableStateOf(emptyList())
         private set
+    /** Muted chats/groups (BA-30): a small icon in the row. */
+    var stumm: Set<String> by mutableStateOf(emptySet())
+        private set
     var geladen by mutableStateOf(false)
         private set
     var fehler: String? by mutableStateOf(null)
@@ -33,6 +36,7 @@ class Chatliste(private val klient: Klient) {
         istLaden = true
         try {
             chats = klient.chats().sortedByDescending { it.aktivitaetMs }
+            stumm = versuch { klient.stummeChats().toSet() } ?: stumm
             fehler = null
         } catch (e: CancellationException) {
             throw e

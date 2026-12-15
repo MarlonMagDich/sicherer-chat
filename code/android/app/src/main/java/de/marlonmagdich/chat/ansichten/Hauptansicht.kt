@@ -65,6 +65,7 @@ sealed interface Ziel {
     data object Notfall : Ziel
     data class Melden(val gruppe: String) : Ziel
     data object Verbindungsprobleme : Ziel
+    data object Benachrichtigungen : Ziel
 }
 
 /** Back stack of the current tab plus tab switching; screens get it via [LokaleNavigation]. */
@@ -191,6 +192,7 @@ fun ZielAnsicht(app: AppModell, k: Klient, ziel: Ziel) {
         Ziel.Sicherheit -> SicherheitAnsicht(app, k)
         Ziel.Notfall -> NotfallAnsicht(app, k)
         is Ziel.Melden -> MeldenAnsicht(app, k, ziel.gruppe)
+        Ziel.Benachrichtigungen -> BenachrichtigungenAnsicht(app)
         Ziel.Verbindungsprobleme -> {
             Column(Modifier.fillMaxSize()) {
                 Kopfzeile(uniffi.klient.torTexte().fehlerTitel)
