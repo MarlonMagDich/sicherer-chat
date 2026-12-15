@@ -147,6 +147,7 @@ object Texte {
     fun vorschau(c: Chatzeile): String {
         if (c.beendet) return if (c.art == Chatart.GRUPPE) "Nicht mehr Mitglied" else "Chat beendet"
         val n = c.letzte ?: return "Noch keine Nachrichten"
+        if (n.system) return n.text
         val praefix = when {
             n.eigen -> "Du: "
             c.art == Chatart.GRUPPE -> "${n.absender ?: "Unbekannt"}: "

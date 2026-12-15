@@ -115,6 +115,8 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         vorschlaege: false,
         welcome_ausgang: Vec::new(),
         gestoert: false,
+        ohne_schutz: Default::default(),
+        schutz_gesendet: None,
     })
 }
 
@@ -216,6 +218,8 @@ pub struct NachrichtAnsicht {
     pub unbekannt: bool,
     /// Time until the message deletes itself (ms).
     pub loescht_in_ms: u64,
+    /// System line (screenshot notice, AE-20): show `text` centered, no bubble, no menu.
+    pub system: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -232,6 +236,8 @@ pub struct Chatzeile {
     pub beendet: bool,
     /// The members cannot follow the server any more (PB-01).
     pub gestoert: bool,
+    /// Names of other members (1:1: the contact) with screenshot protection off (AE-20).
+    pub ohne_bildschirmschutz: Vec<String>,
 }
 
 /// Marker of a member whose username equals a contact's name but whose account differs.
@@ -293,6 +299,7 @@ pub fn ansicht(
         geoeffnet_von: einmal.geoeffnet_von,
         unbekannt: n.unbekannt,
         loescht_in_ms: loeschzeit(n.empfangen, n.angesehen, &regel(e, c)).saturating_sub(jetzt),
+        system: n.system,
     }
 }
 
@@ -314,6 +321,7 @@ pub fn uebersicht(l: &Lauf<'_>) -> Ergebnis<Vec<Chatzeile>> {
         aktivitaet_ms: c.aktivitaet.max(angelegt),
         beendet: c.beendet,
         gestoert: c.gestoert,
+        ohne_bildschirmschutz: steuerung::ohne_schutz_namen(&c),
         gruppe: c.gruppe,
         titel,
         art,
@@ -357,6 +365,8 @@ pub async fn synchronisieren(l: &mut Lauf<'_>) -> Ergebnis<()> {
     for g in teilnahme::alle_chats(l.e)? {
         let mut c = chat_laden(l, &g)?;
         let _ = empfangen::abholen_jetzt(l, &mut c).await;
+        // New chats (pairing, new group) and missed changes get the own protection state.
+        steuerung::schutz_einreihen(l, &mut c)?;
         let _ = senden::ausgang_jetzt(l, &mut c).await;
         let _ = senden::pflegen_jetzt(l, &mut c).await;
         chat_sichern(l, &c)?;
@@ -651,6 +661,30 @@ impl Klient {
             self,
             l,
             steuerung::fuer_alle_loeschen(&mut l, &gruppe, &nachricht).await
+        )
+    }
+
+    /// Screenshot notice (AE-20): system line and encrypted notice in every given chat;
+    /// `beschreibung` says what was captured („Kontaktliste“, „Chat mit …“).
+    pub async fn bildschirmfoto_melden(
+        &self,
+        gruppen: Vec<String>,
+        beschreibung: String,
+    ) -> Ergebnis<()> {
+        mit_lauf!(
+            self,
+            l,
+            steuerung::bildschirmfoto_melden(&mut l, &gruppen, &beschreibung).await
+        )
+    }
+
+    /// Reports this device's screenshot protection (AE-20) to every chat – call at unlock and
+    /// on every change; new chats get it with the next sync.
+    pub async fn schutzstatus_setzen(&self, bildschirmschutz: bool) -> Ergebnis<()> {
+        mit_lauf!(
+            self,
+            l,
+            steuerung::schutzstatus_setzen(&mut l, bildschirmschutz).await
         )
     }
 }

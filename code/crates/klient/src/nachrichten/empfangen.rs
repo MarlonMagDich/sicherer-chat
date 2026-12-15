@@ -181,7 +181,8 @@ fn verarbeiten(
         name: m.benutzername.clone(),
         identitaet: b64(&m.identitaet),
     });
-    inhalt_anwenden(l, c, &t, inhalt, eigen, absender)
+    let geraet = b64(&m.geraet_id);
+    inhalt_anwenden(l, c, &t, inhalt, eigen, absender, &geraet)
 }
 
 fn inhalt_anwenden(
@@ -191,6 +192,7 @@ fn inhalt_anwenden(
     i: Inhalt,
     eigen: bool,
     absender: Option<Absender>,
+    geraet: &str,
 ) -> Ergebnis<bool> {
     if t.ist_konto() {
         if let Inhalt::Abgleich { eintraege, .. } = i
@@ -217,6 +219,26 @@ fn inhalt_anwenden(
         }
         Inhalt::Loeschen { nachricht, .. } => {
             return steuerung::loeschen_anwenden(l, c, &nachricht, eigen, absender.as_ref());
+        }
+        Inhalt::Bildschirmfoto {
+            id,
+            zeit,
+            beschreibung,
+        } => {
+            let wer = steuerung::anzeigename(t, absender.as_ref());
+            return steuerung::bildschirmfoto_anwenden(l, c, id, zeit, &beschreibung, eigen, &wer);
+        }
+        Inhalt::Schutzstatus {
+            bildschirmschutz, ..
+        } => {
+            let wer = steuerung::anzeigename(t, absender.as_ref());
+            return Ok(steuerung::schutzstatus_anwenden(
+                c,
+                geraet,
+                &wer,
+                bildschirmschutz,
+                eigen,
+            ));
         }
         Inhalt::Text {
             id,
@@ -251,6 +273,7 @@ fn inhalt_anwenden(
         quittiert: false,
         einmal: einmal.then(Einmal::default),
         unbekannt,
+        system: false,
     };
     if einmal {
         // The sender side (own other devices too) keeps only the placeholder; a message already

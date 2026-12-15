@@ -7,6 +7,8 @@
 //! content, so the server sees no difference. A content with a higher version (valid id and
 //! time) is kept as a placeholder („neuere App-Version nötig“) instead of being dropped.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -20,6 +22,8 @@ pub const MAX_TEXT: usize = 4000;
 /// Maximum sync items per message.
 pub const MAX_ABGLEICH: usize = 5000;
 pub const MAX_EIGENE_SEQS: usize = 500;
+/// Max characters of a screenshot description (AE-20).
+pub const MAX_BESCHREIBUNG: usize = 200;
 /// How far a sender clock may run ahead of the local one for a rule to count (PC-04).
 pub const MAX_VORLAUF: u64 = 5 * 60_000;
 
@@ -82,6 +86,9 @@ pub struct Nachricht {
     /// Content of a newer version this core cannot show (placeholder).
     #[serde(default)]
     pub unbekannt: bool,
+    /// System line (screenshot notice, AE-20): `text` is the finished German line.
+    #[serde(default)]
+    pub system: bool,
 }
 
 /// Own commit deposited without a known outcome.
@@ -151,6 +158,13 @@ pub struct Chat {
     /// server any more, nothing is sent in this chat (PB-01).
     #[serde(default)]
     pub gestoert: bool,
+    /// Other members' devices reporting screenshot protection off: device id → display name
+    /// (AE-20; from `schutzstatus`, last report per device wins).
+    #[serde(default)]
+    pub ohne_schutz: BTreeMap<String, String>,
+    /// Own screenshot protection state last queued in this chat (sent again on change).
+    #[serde(default)]
+    pub schutz_gesendet: Option<bool>,
 }
 
 pub fn chat_name(gruppe: &str) -> String {
@@ -203,6 +217,18 @@ pub enum Inhalt {
         zeit: u64,
         nachricht: String,
     },
+    /// The sender took a screenshot of `beschreibung` („Kontaktliste“, „Chat mit …“) (v2, AE-20).
+    Bildschirmfoto {
+        id: String,
+        zeit: u64,
+        beschreibung: String,
+    },
+    /// The sending device's screenshot protection is on/off (v2, AE-20).
+    Schutzstatus {
+        id: String,
+        zeit: u64,
+        bildschirmschutz: bool,
+    },
     /// Newer content version: shown as a placeholder.
     Unbekannt { id: String, zeit: u64 },
 }
@@ -216,6 +242,8 @@ impl Inhalt {
             | Self::Abgleich { id, .. }
             | Self::Geoeffnet { id, .. }
             | Self::Loeschen { id, .. }
+            | Self::Bildschirmfoto { id, .. }
+            | Self::Schutzstatus { id, .. }
             | Self::Unbekannt { id, .. } => id,
         }
     }
@@ -271,6 +299,20 @@ impl Inhalt {
                 nachricht,
             } => {
                 json!({"v": 2, "art": "loeschen", "id": id, "zeit": zeit, "nachricht": nachricht})
+            }
+            Self::Bildschirmfoto {
+                id,
+                zeit,
+                beschreibung,
+            } => {
+                json!({"v": 2, "art": "bildschirmfoto", "id": id, "zeit": zeit, "beschreibung": beschreibung})
+            }
+            Self::Schutzstatus {
+                id,
+                zeit,
+                bildschirmschutz,
+            } => {
+                json!({"v": 2, "art": "schutzstatus", "id": id, "zeit": zeit, "bildschirmschutz": bildschirmschutz})
             }
             Self::Unbekannt { id, zeit } => json!({"v": VERSION + 1, "id": id, "zeit": zeit}),
         }
@@ -360,6 +402,21 @@ impl Inhalt {
                     nachricht: n.to_owned(),
                 })
             }
+            "bildschirmfoto" if version >= 2 => {
+                let b = o.get("beschreibung")?.as_str()?;
+                (b.chars().count() <= MAX_BESCHREIBUNG && !b.chars().any(char::is_control)).then(
+                    || Self::Bildschirmfoto {
+                        id,
+                        zeit,
+                        beschreibung: b.to_owned(),
+                    },
+                )
+            }
+            "schutzstatus" if version >= 2 => Some(Self::Schutzstatus {
+                id,
+                zeit,
+                bildschirmschutz: o.get("bildschirmschutz")?.as_bool()?,
+            }),
             _ => None,
         }
     }

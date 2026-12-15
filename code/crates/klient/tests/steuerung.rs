@@ -115,3 +115,68 @@ async fn fuer_alle_loeschen_gruppe() {
         assert_eq!(texte(x, &g).await, vec!["Von Anna"]);
     }
 }
+
+async fn ohne_schutz(g: &Geraet, chat: &str) -> Vec<String> {
+    g.k.chats()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|z| z.gruppe == chat)
+        .unwrap()
+        .ohne_bildschirmschutz
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bildschirmfoto_und_schutzstatus() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let ab = kontakt(&anna, &bert).await;
+    let bert2 = s.koppeln(&bert.k).await;
+    bert2.k.synchronisieren().await.unwrap();
+
+    // Screenshot notice: system line on both sides and on the own other device.
+    anna.k
+        .bildschirmfoto_melden(vec![ab.clone()], "Chat mit bert".into())
+        .await
+        .unwrap();
+    let m = anna.k.nachrichten(ab.clone()).await.unwrap();
+    assert!(m[0].system && m[0].eigen);
+    assert_eq!(m[0].text, "Du hast einen Screenshot gemacht: Chat mit bert");
+    for g in [&bert, &bert2] {
+        g.k.synchronisieren().await.unwrap();
+        let m = g.k.nachrichten(ab.clone()).await.unwrap();
+        assert_eq!(m.len(), 1);
+        assert!(m[0].system && !m[0].eigen);
+        assert_eq!(
+            m[0].text,
+            "anna hat einen Screenshot gemacht: Chat mit bert"
+        );
+    }
+    assert!(
+        anna.k
+            .bildschirmfoto_melden(vec![ab.clone()], " \n ".into())
+            .await
+            .is_err()
+    );
+
+    // Protection state: warning on the peer side only, cleared when switched back on.
+    assert!(ohne_schutz(&bert, &ab).await.is_empty());
+    anna.k.schutzstatus_setzen(false).await.unwrap();
+    bert.k.synchronisieren().await.unwrap();
+    assert_eq!(ohne_schutz(&bert, &ab).await, vec!["anna"]);
+    assert!(ohne_schutz(&anna, &ab).await.is_empty());
+
+    // A new contact gets the state with the next sync (pairing).
+    let cara = s.konto("cara").await;
+    let ac = kontakt(&anna, &cara).await;
+    anna.k.synchronisieren().await.unwrap();
+    cara.k.synchronisieren().await.unwrap();
+    assert_eq!(ohne_schutz(&cara, &ac).await, vec!["anna"]);
+
+    anna.k.schutzstatus_setzen(true).await.unwrap();
+    bert.k.synchronisieren().await.unwrap();
+    cara.k.synchronisieren().await.unwrap();
+    assert!(ohne_schutz(&bert, &ab).await.is_empty());
+    assert!(ohne_schutz(&cara, &ac).await.is_empty());
+}

@@ -51,6 +51,7 @@ public enum Texte {
     public static func vorschau(_ c: Chatzeile) -> String {
         if c.beendet { return c.art == .gruppe ? "Nicht mehr Mitglied" : "Chat beendet" }
         guard let n = c.letzte else { return "Noch keine Nachrichten" }
+        if n.system { return n.text }
         let praefix = n.eigen ? "Du: " : (c.art == .gruppe ? "\(n.absender ?? "Unbekannt"): " : "")
         let inhalt: String
         if n.einmal {

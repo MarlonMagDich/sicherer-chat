@@ -62,6 +62,7 @@ pub fn einreihen(
         quittiert: false,
         einmal: einmal.then(Default::default),
         unbekannt: false,
+        system: false,
     };
     c.nachrichten.push(n.clone());
     c.aktivitaet = jetzt;

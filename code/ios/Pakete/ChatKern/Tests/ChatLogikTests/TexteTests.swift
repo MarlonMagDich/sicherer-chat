@@ -8,7 +8,7 @@ final class TexteTests: XCTestCase {
                            text: String = "geheim", datei: DateiAnsicht? = nil) -> NachrichtAnsicht {
         NachrichtAnsicht(id: "n1", eigen: eigen, text: text, zeitMs: 0, zustand: eigen ? .gesendet : nil,
                          absender: eigen ? nil : "anna", absenderMarke: "", absenderWarnung: nil, datei: datei,
-                         einmal: einmal, geoeffnet: geoeffnet, geoeffnetVon: von, unbekannt: false, loeschtInMs: 0)
+                         einmal: einmal, geoeffnet: geoeffnet, geoeffnetVon: von, unbekannt: false, loeschtInMs: 0, system: false)
     }
 
     func testEinmalPlatzhalter() {
@@ -24,7 +24,8 @@ final class TexteTests: XCTestCase {
 
     func testVorschauVerraetEinmalInhaltNicht() {
         let zeile = Chatzeile(gruppe: "g", titel: "anna", art: .kontakt, letzte: nachricht(eigen: false),
-                              ungelesen: 1, aktivitaetMs: 0, pausiert: false, beendet: false, gestoert: false)
+                              ungelesen: 1, aktivitaetMs: 0, pausiert: false, beendet: false, gestoert: false,
+                              ohneBildschirmschutz: [])
         XCTAssertEqual(Texte.vorschau(zeile), "Einmal-Nachricht")
         let bild = DateiAnsicht(name: "a.jpg", typ: "image/jpeg", groesse: 10, vorschau: nil, lokal: true)
         var z2 = zeile
