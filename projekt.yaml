@@ -25,7 +25,7 @@ ablauf:
   parallel_worktrees: true
   max_parallel: 2
   fehler_abnahme: false
-  selbst_ausrollen: true
+  selbst_ausrollen: false # FE-03: the target below deploys after every passed review
   # modell_wahl: auto        # BA-20; fest | auto; missing = Werkstatt default (off = fest)
 
 sprache: {} # BA-13; missing = Werkstatt default (Werkstatt settings)
@@ -53,8 +53,8 @@ ziele:
     ssh_schluessel: ssh-deploy
     ausnahmen: [ "/.env", "/tunnel.token", "/daten/", "/tor-daten/" ]
     nach_deploy: "bash scripts/install-backup.sh && docker compose up -d --build --remove-orphans"
-    # explicit releases (BA-17: web client off, image = server binary only)
-    auto_nach_pruefung: false
+    # FE-03 (admin, 2026-12-15): automatic rollout after a passed review; a DB backup runs first
+    auto_nach_pruefung: true
 
 #  - name: produktiv
 #    host: 10.0.0.12
