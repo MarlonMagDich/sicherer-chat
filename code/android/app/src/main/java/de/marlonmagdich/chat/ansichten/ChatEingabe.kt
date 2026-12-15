@@ -46,7 +46,7 @@ import de.marlonmagdich.chat.logik.ChatModell
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit) {
+fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit, onKamera: (() -> Unit)? = null) {
     val bereich = rememberCoroutineScope()
     var menue by remember { mutableStateOf(false) }
     Column(
@@ -82,6 +82,9 @@ fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit) {
                 }
                 DropdownMenu(menue, { menue = false }, containerColor = Farbe.flaeche) {
                     DropdownMenuItem(text = { Text("Bilder", color = Farbe.text) }, onClick = { menue = false; onBild() })
+                    if (onKamera != null) {
+                        DropdownMenuItem(text = { Text("Kamera", color = Farbe.text) }, onClick = { menue = false; onKamera() }, modifier = Modifier.testTag("anhang-kamera"))
+                    }
                     DropdownMenuItem(text = { Text("Datei", color = Farbe.text) }, onClick = { menue = false; onDatei() })
                 }
             }

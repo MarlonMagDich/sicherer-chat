@@ -1,6 +1,8 @@
 package de.marlonmagdich.chat.ansichten
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -32,6 +34,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -61,19 +67,52 @@ import de.marlonmagdich.chat.logik.versuch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
 
 /** Most images per pick (the klient core also caps a send at 20 attachments and 25 MB). */
 const val MAX_BILDAUSWAHL = 20
 
 /** Attachment actions of the composer (pickers; results go to the preview). */
-class AnhangWahl(val bild: () -> Unit, val datei: () -> Unit)
+class AnhangWahl(val bild: () -> Unit, val datei: () -> Unit, val kamera: (() -> Unit)?)
 
-/** Pickers for images (several, AE-21) and files of one chat; results open the preview. */
+/** Pickers for images (several, AE-21), camera and files of one chat; results open the preview. */
 @Composable
 fun rememberAnhangWahl(modell: ChatModell): AnhangWahl {
     val c = LocalContext.current
     val bereich = rememberCoroutineScope()
+    // Camera (AE-21): the camera app writes into cache/kamera/ through our FileProvider; the file
+    // is read into memory and deleted right away (also on cancel), no gallery copy.
+    var fotoPfad by rememberSaveable { mutableStateOf<String?>(null) }
+    val kamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val datei = fotoPfad?.let(::File)
+        fotoPfad = null
+        bereich.launch {
+            val daten = if (ok && datei != null) withContext(Dispatchers.IO) { versuch { datei.readBytes() } } else null
+            Kamerafoto.loeschen(datei)
+            if (daten != null && daten.isNotEmpty()) modell.vorschauOeffnen(listOf(Anhangaufbereitung.bild(daten)))
+            else if (ok) modell.fehler = "Das Foto konnte nicht gelesen werden."
+        }
+    }
+    fun kameraStarten() {
+        val f = Kamerafoto.neu(c)
+        fotoPfad = f.path
+        try {
+            kamera.launch(FileProvider.getUriForFile(c, "${c.packageName}.dateien", f))
+        } catch (_: Exception) {
+            Kamerafoto.loeschen(f)
+            fotoPfad = null
+            modell.fehler = "Die Kamera konnte nicht geöffnet werden."
+        }
+    }
+    // The manifest declares CAMERA (QR scanner), so the camera intent needs the permission too.
+    val erlaubnis = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ja ->
+        if (ja) kameraStarten() else modell.fehler = "Ohne Kamerazugriff kann kein Foto aufgenommen werden. Du kannst ihn in den Systemeinstellungen erlauben."
+    }
+    val kameraDa = remember { c.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     val fotoWahl = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_BILDAUSWAHL)) { uris ->
         if (uris.isNotEmpty()) bereich.launch { modell.vorschauOeffnen(Anhangaufbereitung.bilder(c, modell, uris)) }
     }
@@ -83,7 +122,45 @@ fun rememberAnhangWahl(modell: ChatModell): AnhangWahl {
     return AnhangWahl(
         bild = { fotoWahl.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         datei = { dateiWahl.launch(arrayOf("*/*")) },
+        kamera = if (!kameraDa) null else {
+            {
+                if (ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) kameraStarten()
+                else erlaubnis.launch(Manifest.permission.CAMERA)
+            }
+        },
     )
+}
+
+/** Temporary camera photo in `cache/kamera/` (the only FileProvider path). */
+object Kamerafoto {
+    fun ordner(c: Context) = File(c.cacheDir, "kamera")
+
+    /** New empty target file; leftovers of an earlier run (process death) are wiped first. */
+    fun neu(c: Context): File {
+        val o = ordner(c)
+        o.listFiles()?.forEach { loeschen(it) }
+        o.mkdirs()
+        return File(o, "foto-${UUID.randomUUID()}.jpg")
+    }
+
+    /** Overwrites and deletes [datei] (no plaintext photo left in the cache). */
+    fun loeschen(datei: File?) {
+        if (datei == null || !datei.exists()) return
+        try {
+            val n = datei.length()
+            java.io.RandomAccessFile(datei, "rw").use { r ->
+                val null64 = ByteArray(64 * 1024)
+                var rest = n
+                while (rest > 0) {
+                    val k = minOf(rest, null64.size.toLong()).toInt()
+                    r.write(null64, 0, k)
+                    rest -= k
+                }
+            }
+        } catch (_: Exception) {
+        }
+        datei.delete()
+    }
 }
 
 /** Turns picked content into preview attachments (AE-21). */

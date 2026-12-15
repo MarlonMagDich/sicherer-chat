@@ -163,6 +163,6 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                 }
             }
         }
-        ChatEingabe(modell, onBild = anhang.bild, onDatei = anhang.datei)
+        ChatEingabe(modell, onBild = anhang.bild, onDatei = anhang.datei, onKamera = anhang.kamera)
     }
 }

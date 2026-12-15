@@ -62,6 +62,17 @@
             </intent-filter>
         </service>
 
+        <!-- Camera photo (BA-31): the camera app writes into the app cache only (res/xml/dateipfade.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.dateien"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/dateipfade" />
+        </provider>
+
         <!-- Firebase initialises itself only with google-services values; here it is started by hand (Pushdienst). -->
         <provider
             android:name="com.google.firebase.provider.FirebaseInitProvider"
