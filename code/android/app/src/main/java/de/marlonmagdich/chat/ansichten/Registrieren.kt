@@ -6,7 +6,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +22,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +67,7 @@ import de.marlonmagdich.chat.logik.Adressen
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.Registrierung
 import de.marlonmagdich.chat.logik.Ton
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.klient.Vorschlag
 import uniffi.klient.torTexte
@@ -161,6 +166,7 @@ private fun Formular(modell: Registrierung) {
         ungueltig = modell.namePruefung == Registrierung.NamePruefung.Ungueltig || modell.namePruefung == Registrierung.NamePruefung.Vergeben,
         tastatur = KeyboardType.Ascii, tag = "benutzername",
     )
+    Fliesstext("Am besten nicht deinen Klarnamen verwenden.", Modifier.testTag("klarnamen-hinweis"), leise = true)
     PassphraseKarte(modell.vorschlag) { modell.neuerVorschlag() }
     Column(
         Modifier.fillMaxWidth()
@@ -178,7 +184,15 @@ private fun Formular(modell: Registrierung) {
         Haken("Verstanden, ich bewahre die Passphrase sicher auf.", modell.verstanden, "verstanden") { modell.verstanden = it }
     }
     AufbewahrungsHinweis()
-    Fehlerzeile(modell.fehler)
+    // AE-20: back on the form with an error (e.g. wrong recall answer) → scroll to the error.
+    val fehlerSicht = remember { BringIntoViewRequester() }
+    Box(Modifier.fillMaxWidth().bringIntoViewRequester(fehlerSicht).testTag("formular-fehler")) { Fehlerzeile(modell.fehler) }
+    LaunchedEffect(modell.fehler) {
+        if (!modell.fehler.isNullOrEmpty()) {
+            delay(350)
+            fehlerSicht.bringIntoView()
+        }
+    }
     Knopf("Weiter", Modifier.testTag("weiter"), aktiv = modell.weiterMoeglich) { modell.zurAbfrage() }
     Knopf("Zurück", art = Knopfart.ZWEIT) { modell.schritt = Registrierung.Schritt.HINWEISE }
 }

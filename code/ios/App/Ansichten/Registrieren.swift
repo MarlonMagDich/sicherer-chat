@@ -10,17 +10,32 @@ struct RegistrierenAnsicht: View {
     @State private var fragt = false
 
     var body: some View {
-        Blatt {
-            Text("Konto erstellen").titel()
-            switch modell.schritt {
-            case .frage: frage
-            case .hinweise: hinweise
-            case .formular: formular
-            case .abfrage: abfrage
+        ScrollViewReader { leser in
+            Blatt {
+                Text("Konto erstellen").titel()
+                switch modell.schritt {
+                case .frage: frage
+                case .hinweise: hinweise
+                case .formular: formular
+                case .abfrage: abfrage
+                }
             }
+            .animation(.default, value: modell.schritt)
+            // AE-20: back on the form with an error (e.g. wrong recall answer) → jump to the error.
+            .onChange(of: modell.schritt) { _, _ in zumFehler(leser) }
+            .onChange(of: modell.fehler) { _, _ in zumFehler(leser) }
         }
-        .animation(.default, value: modell.schritt)
     }
+
+    private func zumFehler(_ leser: ScrollViewProxy) {
+        guard modell.schritt == .formular, modell.fehler != nil else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation { leser.scrollTo(Self.formularFehler, anchor: .center) }
+        }
+    }
+
+    static let formularFehler = "formular-fehler"
 
     private var frage: some View {
         VStack(alignment: .leading, spacing: Tokens.Abstand.m) {
@@ -75,6 +90,9 @@ struct RegistrierenAnsicht: View {
                     .textContentType(.username)
                     .accessibilityIdentifier("benutzername")
             }
+            Text("Am besten nicht deinen Klarnamen verwenden.")
+                .font(.info).foregroundStyle(Color.leise)
+                .accessibilityIdentifier("klarnamen-hinweis")
             PassphraseKarte(vorschlag: modell.vorschlag) { modell.neuerVorschlag() }
             VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                 (Text("Passphrase vergessen = Konto und Verlauf weg. ").bold().foregroundColor(.gefahr)
@@ -85,6 +103,7 @@ struct RegistrierenAnsicht: View {
             .warnkasten()
             AufbewahrungsHinweis()
             Fehlerzeile(text: modell.fehler)
+                .id(Self.formularFehler)
             Button("Weiter") { modell.zurAbfrage() }
                 .buttonStyle(.haupt).disabled(!modell.weiterMoeglich)
                 .accessibilityIdentifier("weiter")
