@@ -47,7 +47,7 @@ RSA-2048 is not broken (no published factorisation). Record is RSA-896 (2026-09-
 | R-04 | Safety number (fingerprint over both accounts' Ed25519 + ML-DSA-65 identity keys, digits + QR) per contact; visible states verified / unverified / key changed; key change pauses the chat until acknowledged (re-verify for verified contacts) | 03, 06 |
 | R-05 | 1:1 messaging as a 2-member MLS group with the X-Wing suite (D-19); forward secrecy via MLS epochs, post-compromise recovery via Update commits (7 days / 100 messages) | 03, 07 |
 | R-06 | Groups up to 50 members as native MLS groups (add/remove/leave by commit, server orders commits per group); removed members cannot read new epochs | 03, 04, 08 |
-| R-07 | Images and files up to 25 MB: encrypted client-side with a random key, key sent inside the message, blob deleted after all recipients fetched or after 4 days; no server-side previews | 04, 08 |
+| R-07 | Images and files up to 25 MB: encrypted client-side with a random key, key sent inside the message, blob deleted after all recipients fetched or after 4 days; no server-side previews; multi-select limit is 25 MB total per send (AE-21) | 04, 08, 31 |
 | R-08 | Self-destruct: default 1 day after viewing, 4 days if never viewed; default and per-chat values changeable; setting travels encrypted, every device deletes itself | 07 |
 | R-09 | Server deletes delivered items immediately and undelivered ones after 4 days | 04 |
 | R-10 | Metadata: MLS PrivateMessage (encrypted sender data) deposited without sender identity, random group ids and exporter-derived mailbox tokens, Welcome via sender-less X-Wing envelope, contact list only on devices, padding to fixed block sizes | 03, 04, 06, 07 |
@@ -73,6 +73,10 @@ RSA-2048 is not broken (no published factorisation). Record is RSA-896 (2026-09-
 | R-30 | Store and legal duties (AE-11); audit package and AI re-review of the new client (AE-12, AE-14) | 23, 25, 26 |
 | R-31 | Delete own messages for everyone (encrypted control message); Löschdauer with gear icon, save spinner, unsaved-changes notice (AE-20) | 29 |
 | R-32 | Screenshot notices to affected contacts (iOS, Android 14+), peer warning for missing screenshot protection, all warnings as banner at the chat top (AE-20) | 29 |
+| R-33 | Notification settings changeable later in Einstellungen: global on/off (system settings link), mute per chat/group (synced end-to-end), sound/vibration, own app notification sound (AE-21) | 30 |
+| R-34 | Code entry tolerant of Unicode dashes/minus signs (U+2010–2015, U+2212, U+FE63, U+FF0D) and spaces, in clients and server (AE-21) | 30 |
+| R-35 | Preview before sending attachments with einmal toggle; multi-select images up to 25 MB total per send; camera capture (AE-21) | 31 |
+| R-36 | Voice messages up to 5 min (AAC), encrypted like files, einmal possible (AE-21) | 31 |
 
 ## Out of scope
 - No server-side history, no cloud backup, no recovery of a forgotten passphrase.
