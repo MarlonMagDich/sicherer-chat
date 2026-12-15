@@ -97,9 +97,9 @@ class SicherheitsEinstellungen(val klient: Klient) {
         ausfuehren { klient.fehlversucheLoeschenSetzen(n) }
     }
 
-    suspend fun selbstloeschenSetzen(r: Regel) {
-        val e = einstellungen?.copy(selbstloeschen = r) ?: return
-        ausfuehren { klient.einstellungenSetzen(e) }
+    suspend fun selbstloeschenSetzen(r: Regel): Boolean {
+        val e = einstellungen?.copy(selbstloeschen = r) ?: return false
+        return ausfuehren { klient.einstellungenSetzen(e) }
     }
 
     /** Generated new passphrase with recall check (AE-19). */

@@ -35,8 +35,15 @@ struct ChatAnsicht: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            Button(modell.regelKnopf) { regelOffen = true }
+            Button { regelOffen = true } label: {
+                HStack(spacing: 6) {
+                    Text(modell.regelKnopf)
+                    Image(systemName: "gearshape").accessibilityHidden(true)
+                }
+            }
                 .font(.footnote).foregroundStyle(Color.leise)
+                .accessibilityLabel("\(modell.regelKnopf), Einstellung öffnen")
+                .accessibilityIdentifier("regel-oeffnen")
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
                 .background(Color.kopf).background(.regularMaterial)
         }

@@ -92,6 +92,10 @@ struct SicherheitsKarten: View {
     @Environment(Geraeteeinstellungen.self) private var geraet
     let modell: SicherheitsEinstellungen
     @State private var alt = ""
+    /// Unsaved Löschdauer choice (AE-20: save explicitly, with spinner and confirmation).
+    @State private var regelEntwurf: Regel?
+    @State private var regelSpeichert = false
+    @State private var regelGespeichert = false
 
     var body: some View {
         bildschutzKarte
@@ -139,17 +143,51 @@ struct SicherheitsKarten: View {
     }
 
     @ViewBuilder private var selbstloeschung: some View {
-        if let r = modell.einstellungen?.selbstloeschen {
+        if let gespeichert = modell.einstellungen?.selbstloeschen {
+            let r = regelEntwurf ?? gespeichert
+            let geaendert = r.nachAnsehen != gespeichert.nachAnsehen || r.ungesehen != gespeichert.ungesehen
             Einstellungskarte("Selbstlöschung", "Standard für alle Chats ohne eigene Einstellung. Im Chat kannst du für euch beide etwas anderes festlegen.") {
                 Picker("Nach dem Lesen löschen nach", selection: Binding(get: { r.nachAnsehen }, set: { w in
-                    Task { await modell.selbstloeschenSetzen(Regel(nachAnsehen: w, ungesehen: r.ungesehen)) }
+                    regelEntwurf = Regel(nachAnsehen: w, ungesehen: r.ungesehen)
+                    regelGespeichert = false
                 })) {
                     ForEach(Texte.wahl(regelWahlNachAnsehen(), aktuell: r.nachAnsehen), id: \.self) { Text(dauerText(ms: $0)).tag($0) }
                 }
+                .disabled(regelSpeichert)
                 Picker("Ungelesen löschen nach", selection: Binding(get: { r.ungesehen }, set: { w in
-                    Task { await modell.selbstloeschenSetzen(Regel(nachAnsehen: r.nachAnsehen, ungesehen: w)) }
+                    regelEntwurf = Regel(nachAnsehen: r.nachAnsehen, ungesehen: w)
+                    regelGespeichert = false
                 })) {
                     ForEach(Texte.wahl(regelWahlUngesehen(), aktuell: r.ungesehen), id: \.self) { Text(dauerText(ms: $0)).tag($0) }
+                }
+                .disabled(regelSpeichert)
+                if geaendert && !regelSpeichert {
+                    Text("Ungespeicherte Änderungen – speichern oder verwerfen?").font(.info).foregroundStyle(Color.gefahr)
+                        .accessibilityIdentifier("regel-ungespeichert")
+                }
+                Button {
+                    Task {
+                        regelSpeichert = true
+                        if await modell.selbstloeschenSetzen(r) {
+                            regelEntwurf = nil
+                            regelGespeichert = true
+                        }
+                        regelSpeichert = false
+                    }
+                } label: {
+                    HStack(spacing: Tokens.Abstand.s) {
+                        if regelSpeichert { ProgressView() }
+                        Text(regelSpeichert ? "Wird gespeichert …" : "Speichern")
+                    }
+                }
+                .buttonStyle(.haupt).disabled(!geaendert || regelSpeichert)
+                .accessibilityIdentifier("standardregel-speichern")
+                if geaendert && !regelSpeichert {
+                    Button("Verwerfen") { regelEntwurf = nil }.buttonStyle(.zweit)
+                }
+                if regelGespeichert {
+                    Label("Gespeichert", systemImage: "checkmark.circle.fill").foregroundStyle(Color.gut)
+                        .accessibilityIdentifier("standardregel-gespeichert")
                 }
             }
         }

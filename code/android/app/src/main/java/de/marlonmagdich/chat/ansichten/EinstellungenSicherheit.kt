@@ -47,6 +47,9 @@ fun SicherheitsKarten(modell: SicherheitsEinstellungen) {
     val nav = LokaleNavigation.current
     val bereich = rememberCoroutineScope()
     var alt by remember { mutableStateOf("") }
+    var regelEntwurf by remember { mutableStateOf<Regel?>(null) }
+    var regelSpeichert by remember { mutableStateOf(false) }
+    var regelGespeichert by remember { mutableStateOf(false) }
     Einstellungskarte(
         "Notfall-Passphrase",
         if (modell.notfall) {
@@ -66,18 +69,43 @@ fun SicherheitsKarten(modell: SicherheitsEinstellungen) {
         }
         Fliesstext("Achtung: Ohne zweites Gerät sind Chats und Kontakte danach endgültig weg.", klein = true)
     }
-    modell.einstellungen?.selbstloeschen?.let { r ->
+    modell.einstellungen?.selbstloeschen?.let { gespeichert ->
+        // AE-20: choose, then save explicitly (spinner, confirmation, unsaved-changes notice).
+        val r = regelEntwurf ?: gespeichert
+        val geaendert = r != gespeichert
         Einstellungskarte("Selbstlöschung", "Standard für alle Chats ohne eigene Einstellung. Im Chat kannst du für euch beide etwas anderes festlegen.") {
             Menueauswahl(
                 "Nach dem Lesen löschen nach",
                 Texte.wahl(regelWahlNachAnsehen(), r.nachAnsehen).map { it to dauerText(it) },
-                r.nachAnsehen, tag = "standard-nach-ansehen", aktiv = !modell.laeuft,
-            ) { w -> bereich.launch { modell.selbstloeschenSetzen(Regel(w, r.ungesehen)) } }
+                r.nachAnsehen, tag = "standard-nach-ansehen", aktiv = !regelSpeichert,
+            ) { w -> regelEntwurf = Regel(w, r.ungesehen); regelGespeichert = false }
             Menueauswahl(
                 "Ungelesen löschen nach",
                 Texte.wahl(regelWahlUngesehen(), r.ungesehen).map { it to dauerText(it) },
-                r.ungesehen, tag = "standard-ungesehen", aktiv = !modell.laeuft,
-            ) { w -> bereich.launch { modell.selbstloeschenSetzen(Regel(r.nachAnsehen, w)) } }
+                r.ungesehen, tag = "standard-ungesehen", aktiv = !regelSpeichert,
+            ) { w -> regelEntwurf = Regel(r.nachAnsehen, w); regelGespeichert = false }
+            if (geaendert && !regelSpeichert) {
+                Fliesstext("Ungespeicherte Änderungen – speichern oder verwerfen?", Modifier.testTag("regel-ungespeichert"), klein = true, farbe = Farbe.gefahr)
+            }
+            Knopf(
+                if (regelSpeichert) "Wird gespeichert …" else "Speichern", Modifier.testTag("standardregel-speichern"),
+                aktiv = geaendert && !regelSpeichert, laeuft = regelSpeichert,
+            ) {
+                bereich.launch {
+                    regelSpeichert = true
+                    if (modell.selbstloeschenSetzen(r)) {
+                        regelEntwurf = null
+                        regelGespeichert = true
+                    }
+                    regelSpeichert = false
+                }
+            }
+            if (geaendert && !regelSpeichert) {
+                Knopf("Verwerfen", art = Knopfart.ZWEIT) { regelEntwurf = null }
+            }
+            if (regelGespeichert) {
+                Fliesstext("✓ Gespeichert", Modifier.testTag("standardregel-gespeichert"), farbe = Farbe.gut)
+            }
         }
     }
     Einstellungskarte("Passphrase ändern", "Die Passphrase schützt nur dieses Gerät. Die neue wird zufällig erzeugt – erzeuge so oft neu, bis sie dir gefällt.") {

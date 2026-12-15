@@ -37,6 +37,32 @@ struct RegelBogen: View {
     @State private var nachAnsehen: UInt64 = 0
     @State private var ungesehen: UInt64 = 0
     @State private var fehler: String?
+    @State private var anfang: Regel?
+    @State private var speichert = false
+    @State private var gespeichert = false
+    @State private var nachfrage = false
+
+    /// Picker differs from the rule shown when the sheet opened (AE-20: unsaved-changes notice).
+    private var geaendert: Bool {
+        guard let a = anfang, !gespeichert else { return false }
+        return a.nachAnsehen != nachAnsehen || a.ungesehen != ungesehen
+    }
+
+    /// Saves with spinner, shows „Gespeichert“ briefly, then closes (AE-20).
+    private func speichern(_ r: Regel?) async {
+        speichert = true
+        fehler = nil
+        let ok = await modell.regelSetzen(r)
+        speichert = false
+        guard ok else { fehler = "Das hat nicht geklappt."; return }
+        gespeichert = true
+        try? await Task.sleep(for: .milliseconds(900))
+        schliessen()
+    }
+
+    private func abbrechen() {
+        if geaendert { nachfrage = true } else { schliessen() }
+    }
 
     var body: some View {
         NavigationStack {
@@ -53,29 +79,94 @@ struct RegelBogen: View {
                         ForEach(Texte.wahl(regelWahlUngesehen(), aktuell: ungesehen), id: \.self) { Text(dauerText(ms: $0)).tag($0) }
                     }
                 }
+                .disabled(speichert || gespeichert)
                 Section {
-                    Button("Speichern") {
-                        Task {
-                            if await modell.regelSetzen(Regel(nachAnsehen: nachAnsehen, ungesehen: ungesehen)) { schliessen() } else { fehler = "Das hat nicht geklappt." }
+                    Button {
+                        Task { await speichern(Regel(nachAnsehen: nachAnsehen, ungesehen: ungesehen)) }
+                    } label: {
+                        HStack(spacing: Tokens.Abstand.s) {
+                            if speichert { ProgressView() }
+                            Text(speichert ? "Wird gespeichert …" : "Speichern")
                         }
                     }
+                    .disabled(speichert || gespeichert)
+                    .accessibilityIdentifier("regel-speichern")
+                    if gespeichert {
+                        Label("Gespeichert", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Color.akzent)
+                            .accessibilityIdentifier("regel-gespeichert")
+                    }
                     if modell.regel != nil {
-                        Button("Standard verwenden") {
-                            Task { if await modell.regelSetzen(nil) { schliessen() } else { fehler = "Das hat nicht geklappt." } }
-                        }
+                        Button("Standard verwenden") { Task { await speichern(nil) } }
+                            .disabled(speichert || gespeichert)
                     }
                     Fehlerzeile(text: fehler)
                 }
             }
             .navigationTitle("Selbstlöschung für diesen Chat")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { schliessen() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { abbrechen() } } }
             .onAppear {
                 let r = modell.regel ?? modell.standardRegel ?? Regel(nachAnsehen: 86_400_000, ungesehen: 345_600_000)
                 nachAnsehen = r.nachAnsehen
                 ungesehen = r.ungesehen
+                anfang = r
+            }
+            .confirmationDialog("Ungespeicherte Änderungen – speichern oder verwerfen?", isPresented: $nachfrage, titleVisibility: .visible) {
+                Button("Speichern") { Task { await speichern(Regel(nachAnsehen: nachAnsehen, ungesehen: ungesehen)) } }
+                Button("Verwerfen", role: .destructive) { schliessen() }
+                Button("Weiter bearbeiten", role: .cancel) {}
             }
         }
         .presentationDetents([.medium, .large])
+        // Swipe down / tap into the chat with unsaved changes: ask instead of closing.
+        .interactiveDismissDisabled(geaendert || speichert)
+        .background(SchliessVersuch(aktiv: geaendert && !speichert) { nachfrage = true })
+    }
+}
+
+/// Reports a blocked swipe-/tap-to-dismiss of the surrounding sheet (UIKit delegate; SwiftUI has
+/// no callback). Forwards everything else to SwiftUI's own delegate so the binding stays correct.
+struct SchliessVersuch: UIViewControllerRepresentable {
+    let aktiv: Bool
+    let versuch: () -> Void
+
+    func makeUIViewController(context: Context) -> Halter { Halter() }
+
+    func updateUIViewController(_ halter: Halter, context: Context) {
+        halter.aktiv = aktiv
+        halter.versuch = versuch
+    }
+
+    final class Halter: UIViewController, UIAdaptivePresentationControllerDelegate {
+        var aktiv = false
+        var versuch: () -> Void = {}
+        private weak var vorher: UIAdaptivePresentationControllerDelegate?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            var oben: UIViewController = self
+            while let p = oben.parent { oben = p }
+            guard let pc = oben.presentationController, pc.delegate !== self else { return }
+            vorher = pc.delegate
+            pc.delegate = self
+        }
+
+        func presentationControllerShouldDismiss(_ pc: UIPresentationController) -> Bool {
+            !aktiv && (vorher?.presentationControllerShouldDismiss?(pc) ?? true)
+        }
+
+        func presentationControllerDidAttemptToDismiss(_ pc: UIPresentationController) {
+            if aktiv { versuch() }
+            vorher?.presentationControllerDidAttemptToDismiss?(pc)
+        }
+
+        func presentationControllerWillDismiss(_ pc: UIPresentationController) {
+            vorher?.presentationControllerWillDismiss?(pc)
+        }
+
+        func presentationControllerDidDismiss(_ pc: UIPresentationController) {
+            vorher?.presentationControllerDidDismiss?(pc)
+        }
     }
 }

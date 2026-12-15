@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -35,10 +37,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -111,14 +115,17 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                 }
             }
         }
-        Text(
-            modell.regelKnopf,
-            style = Schrift.info.copy(fontSize = 13.sp),
-            color = Farbe.leise,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().background(Farbe.kopf).clickable { regelOffen = true }
-                .padding(vertical = 10.dp).testTag("regel"),
-        )
+        // Löschdauer of this chat; the gear opens the setting (AE-20).
+        Row(
+            Modifier.fillMaxWidth().background(Farbe.kopf).clickable { regelOffen = true }
+                .padding(vertical = 10.dp).testTag("regel")
+                .semantics(mergeDescendants = true) { contentDescription = "${modell.regelKnopf}, Einstellung öffnen" },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(modell.regelKnopf, style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise, textAlign = TextAlign.Center)
+            Icon(Icons.Outlined.Settings, null, Modifier.padding(start = 6.dp).size(16.dp).testTag("regel-zahnrad"), tint = Farbe.leise)
+        }
         MitLadeAnzeige(
             modell.istLaden && modell.nachrichten.isEmpty(), Modifier.weight(1f).fillMaxWidth(),
             text = "Nachrichten werden geladen …",

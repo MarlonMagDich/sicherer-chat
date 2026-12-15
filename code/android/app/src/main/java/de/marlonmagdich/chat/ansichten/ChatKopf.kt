@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +27,7 @@ import de.marlonmagdich.chat.gestaltung.Tokens
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.ChatModell
 import de.marlonmagdich.chat.logik.Texte
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.klient.Regel
 import uniffi.klient.dauerText
@@ -65,9 +69,57 @@ fun RegelBogen(modell: ChatModell, schliessen: () -> Unit) {
     var nachAnsehen by remember { mutableStateOf(start.nachAnsehen) }
     var ungesehen by remember { mutableStateOf(start.ungesehen) }
     var fehler by remember { mutableStateOf<String?>(null) }
-    BackHandler(onBack = schliessen)
+    var speichert by remember { mutableStateOf(false) }
+    var gespeichert by remember { mutableStateOf(false) }
+    var nachfrage by remember { mutableStateOf(false) }
+    val geaendert = !gespeichert && (nachAnsehen != start.nachAnsehen || ungesehen != start.ungesehen)
+
+    // AE-20: spinner while saving, „Gespeichert“ briefly, then close.
+    fun speichern(r: Regel?) {
+        bereich.launch {
+            speichert = true
+            fehler = null
+            val ok = modell.regelSetzen(r)
+            speichert = false
+            if (!ok) {
+                fehler = "Das hat nicht geklappt."
+                return@launch
+            }
+            gespeichert = true
+            delay(900)
+            schliessen()
+        }
+    }
+
+    // Back to the chat with unsaved changes: ask instead of closing (AE-20).
+    val abbrechen = {
+        when {
+            speichert -> Unit
+            geaendert -> nachfrage = true
+            else -> schliessen()
+        }
+    }
+    BackHandler(onBack = abbrechen)
+    if (nachfrage) {
+        AlertDialog(
+            onDismissRequest = { nachfrage = false },
+            title = { Text("Ungespeicherte Änderungen – speichern oder verwerfen?") },
+            confirmButton = {
+                TextButton({ nachfrage = false; speichern(Regel(nachAnsehen, ungesehen)) }, Modifier.testTag("nachfrage-speichern")) {
+                    Text("Speichern", color = Farbe.text)
+                }
+            },
+            dismissButton = {
+                TextButton({ nachfrage = false; schliessen() }, Modifier.testTag("nachfrage-verwerfen")) {
+                    Text("Verwerfen", color = Farbe.gefahr)
+                }
+            },
+            containerColor = Farbe.flaeche,
+            titleContentColor = Farbe.text,
+        )
+    }
     Column(Modifier.fillMaxSize().background(Farbe.hintergrund)) {
-        BogenKopf("Selbstlöschung für diesen Chat", "Abbrechen", "regel-abbrechen", schliessen)
+        BogenKopf("Selbstlöschung für diesen Chat", "Abbrechen", "regel-abbrechen", abbrechen)
         Blatt {
             Fliesstext(
                 if (modell.istGruppe) {
@@ -80,22 +132,22 @@ fun RegelBogen(modell: ChatModell, schliessen: () -> Unit) {
             Menueauswahl(
                 "Nach dem Lesen löschen nach",
                 Texte.wahl(regelWahlNachAnsehen(), nachAnsehen).map { it to dauerText(it) },
-                nachAnsehen, tag = "regel-nach-ansehen",
+                nachAnsehen, tag = "regel-nach-ansehen", aktiv = !speichert && !gespeichert,
             ) { nachAnsehen = it }
             Menueauswahl(
                 "Ungelesen löschen nach",
                 Texte.wahl(regelWahlUngesehen(), ungesehen).map { it to dauerText(it) },
-                ungesehen, tag = "regel-ungesehen",
+                ungesehen, tag = "regel-ungesehen", aktiv = !speichert && !gespeichert,
             ) { ungesehen = it }
-            Knopf("Speichern", Modifier.testTag("regel-speichern")) {
-                bereich.launch {
-                    if (modell.regelSetzen(Regel(nachAnsehen, ungesehen))) schliessen() else fehler = "Das hat nicht geklappt."
-                }
+            Knopf(
+                if (speichert) "Wird gespeichert …" else "Speichern", Modifier.testTag("regel-speichern"),
+                aktiv = !speichert && !gespeichert, laeuft = speichert,
+            ) { speichern(Regel(nachAnsehen, ungesehen)) }
+            if (gespeichert) {
+                Fliesstext("✓ Gespeichert", Modifier.testTag("regel-gespeichert"), farbe = Farbe.gut)
             }
             if (modell.regel != null) {
-                Knopf("Standard verwenden", art = Knopfart.ZWEIT) {
-                    bereich.launch { if (modell.regelSetzen(null)) schliessen() else fehler = "Das hat nicht geklappt." }
-                }
+                Knopf("Standard verwenden", art = Knopfart.ZWEIT, aktiv = !speichert && !gespeichert) { speichern(null) }
             }
             Fehlerzeile(fehler)
         }

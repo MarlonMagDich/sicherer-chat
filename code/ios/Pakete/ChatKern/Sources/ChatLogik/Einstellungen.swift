@@ -88,10 +88,11 @@ public final class SicherheitsEinstellungen {
         await ausfuehren { try await klient.fehlversucheLoeschenSetzen(anzahl: n) }
     }
 
-    public func selbstloeschenSetzen(_ r: Regel) async {
-        guard var e = einstellungen else { return }
+    @discardableResult
+    public func selbstloeschenSetzen(_ r: Regel) async -> Bool {
+        guard var e = einstellungen else { return false }
         e.selbstloeschen = r
-        await ausfuehren { try await klient.einstellungenSetzen(e: e) }
+        return await ausfuehren { try await klient.einstellungenSetzen(e: e) }
     }
 
     /// Generated new passphrase with recall check (AE-19).
