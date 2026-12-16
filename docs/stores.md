@@ -66,8 +66,11 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
   tokens (403). The server needs a separate, role-less account of `mmd-chat-1`: entry `play-integrity-dienstkonto-datei`;
   never the Play release account. Without it every Android registration is refused, for testers and Google's reviewers
   alike. Submit the release only after that.
-- The API refuses `edits.testers` (403 „upgraded to use open or closed testing“) until „Google Groups“ is selected once in
-  the Play Console (closed test → „Tester“).
+- The API refuses `edits.testers` on commit (403 „upgraded to use open or closed testing“) until „Google Groups“ is selected
+  once in the Play Console; done for `alpha` (AU-33), `internal` has its own tester list there.
+- Order before the closed test: device trial over the internal track (registration = real Play Integrity verdict), then
+  submit the `alpha` release, then share the join link and one code per tester. CI uploads to `internal`; move a version to
+  `alpha` with `play-api.sh PUT /edits/<id>/tracks/alpha` (same versionCode, no second upload).
 - Personal developer accounts created after 2023-11-13 need a closed test (track „alpha“) with ≥ 12 testers who stay
   opted in for 14 days before production access (T09; tester list: admin decision).
 - Production after admin acceptance: dispatch with `spur: production`, or promote in Play Console. Rollback: halt

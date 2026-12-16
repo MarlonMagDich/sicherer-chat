@@ -44,7 +44,7 @@ if [[ "${1:-}" == "--rauchtest" ]]; then
 	trap 'ssh-agent -k >/dev/null 2>&1 || true' EXIT
 	ssh-add -q - <<<"$(werkstatt-zugang wert ssh-deploy schluessel)" 2>/dev/null
 	ssh -o BatchMode=yes "root@${HOST}" \
-		'cd /opt/sicherer-chat && for i in 1 2; do docker compose exec -T server server einladung; done' |
+		'cd /opt/sicherer-chat && for i in 1 2; do docker compose exec -T server /app/server einladung; done' |
 		paste -sd, - | gh secret set RAUCHTEST_EINLADUNGEN -R "$REPO"
 	echo "set RAUCHTEST_EINLADUNGEN (2 fresh invites)"
 	exit 0
