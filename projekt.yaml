@@ -1,7 +1,7 @@
 # Read by Werkstatt-Web and written via the settings page.
 schema: 1
 id: "sicherer-chat"
-name: "Sicherer Chat"
+name: "mmd. chat"
 kurz: "Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de"
 erstellt: "2026-12-04"
 status: aktiv # aktiv | pausiert | archiviert

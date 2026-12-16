@@ -1,4 +1,4 @@
-# Sicherer Chat
+# mmd. chat
 
 Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de
 
