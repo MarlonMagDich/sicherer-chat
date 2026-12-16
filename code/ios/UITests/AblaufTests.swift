@@ -428,9 +428,13 @@ final class AblaufTests: XCTestCase {
         let fenster = app.windows.firstMatch
         var runden = 0
         // "Hittable" is already true with one visible point; keep it clear of the bottom edge.
-        while (!e.isHittable || e.frame.maxY > fenster.frame.maxY - 100) && runden < 8 {
-            fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-                .press(forDuration: 0.05, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+        while (!e.isHittable || e.frame.maxY > fenster.frame.maxY - 100) && runden < 20 {
+            // Towards the element, and held at the end: a fling would carry it past the window.
+            let darueber = e.frame.midY < fenster.frame.midY
+            fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: darueber ? 0.3 : 0.75))
+                .press(forDuration: 0.05,
+                       thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: darueber ? 0.75 : 0.3)),
+                       withVelocity: .default, thenHoldForDuration: 0.2)
             runden += 1
         }
         XCTAssertTrue(e.isHittable, "nicht erreichbar: \(e)")
