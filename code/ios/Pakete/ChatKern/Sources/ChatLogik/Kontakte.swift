@@ -118,7 +118,7 @@ public final class KontaktHinzufuegen {
                 : "\(k.name) ist jetzt ein verifizierter Kontakt."
             return true
         } catch {
-            fehler = Fehlertext.von(error, sonst: "Das ist kein Kontakt-QR-Code von Sicherer Chat.")
+            fehler = Fehlertext.von(error, sonst: "Das ist kein Kontakt-QR-Code von mmd. chat.")
             return false
         }
     }
@@ -238,7 +238,7 @@ public final class SicherheitsnummerModell {
             case .falsch:
                 fehler = "Die Sicherheitsnummern stimmen nicht überein. Prüft, ob ihr den richtigen Kontakt vor euch habt."
             case .unbekannt:
-                fehler = "Das ist kein Sicherheitsnummer-QR-Code von Sicherer Chat."
+                fehler = "Das ist kein Sicherheitsnummer-QR-Code von mmd. chat."
             }
         } catch {
             fehler = Fehlertext.von(error)

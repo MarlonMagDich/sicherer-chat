@@ -47,11 +47,11 @@ public enum UnsicheresGeraet: String, CaseIterable, Sendable {
 public enum Geraetewarnung {
     public static let titel = "Unsicheres Gerät"
     public static let grundsatz = "Auf gejailbreakten oder gerooteten Geräten kann die Verschlüsselung umgangen werden."
-    public static let befund = "Sicherer Chat hat Hinweise darauf gefunden, dass dieses iPhone gejailbreakt ist. Andere Apps könnten dann deine Nachrichten und Schlüssel mitlesen."
-    public static let ohneBefund = "Sicherer Chat hat keine Hinweise auf einen Jailbreak gefunden. Eine Garantie ist das nicht."
+    public static let befund = "mmd. chat hat Hinweise darauf gefunden, dass dieses iPhone gejailbreakt ist. Andere Apps könnten dann deine Nachrichten und Schlüssel mitlesen."
+    public static let ohneBefund = "mmd. chat hat keine Hinweise auf einen Jailbreak gefunden. Eine Garantie ist das nicht."
     public static let einstellung = "Auf unsicheren Geräten nicht entsperren"
     public static let einstellungText = "Ist die Einstellung an, lässt sich der Chat auf einem Gerät mit Hinweisen auf einen Jailbreak nicht mehr öffnen. Sonst erscheint beim Start eine Warnung."
-    public static let gesperrt = "Du hast eingestellt, dass Sicherer Chat sich auf unsicheren Geräten nicht entsperren lässt. Auf diesem iPhone gibt es Hinweise auf einen Jailbreak. Dein Konto bleibt auf deinen anderen Geräten erhalten; die Daten auf diesem Gerät kannst du löschen."
+    public static let gesperrt = "Du hast eingestellt, dass mmd. chat sich auf unsicheren Geräten nicht entsperren lässt. Auf diesem iPhone gibt es Hinweise auf einen Jailbreak. Dein Konto bleibt auf deinen anderen Geräten erhalten; die Daten auf diesem Gerät kannst du löschen."
 }
 
 /// What the screen protection shows, derived from scene state, recording and the setting.
@@ -73,11 +73,11 @@ public enum Bildschutz {
         return aktiv || ohneInhalt ? .frei : .abgedeckt
     }
 
-    public static let aufnahmeText = "Der Bildschirm wird aufgenommen oder geteilt. Solange das läuft, verdeckt Sicherer Chat deine Nachrichten."
+    public static let aufnahmeText = "Der Bildschirm wird aufgenommen oder geteilt. Solange das läuft, verdeckt mmd. chat deine Nachrichten."
     /// Notice after a screenshot; honest if this iOS version offers no protected layer.
     public static func bildschirmfotoText(geschuetzt: Bool) -> String {
         geschuetzt
-            ? "Bildschirmfoto erkannt. Deine Nachrichten sind darauf nicht zu sehen. Ein Foto mit einem anderen Gerät kann Sicherer Chat aber nicht verhindern."
-            : "Bildschirmfoto erkannt. Auf diesem iPhone kann Sicherer Chat Bildschirmfotos nicht blockieren – es liegt jetzt unverschlüsselt in deiner Fotomediathek."
+            ? "Bildschirmfoto erkannt. Deine Nachrichten sind darauf nicht zu sehen. Ein Foto mit einem anderen Gerät kann mmd. chat aber nicht verhindern."
+            : "Bildschirmfoto erkannt. Auf diesem iPhone kann mmd. chat Bildschirmfotos nicht blockieren – es liegt jetzt unverschlüsselt in deiner Fotomediathek."
     }
 }
