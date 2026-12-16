@@ -8,7 +8,7 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
 
 ## Play Console – app setup
 - New private developer account (AU-15). Store title and home-screen name „mmd. chat“ like iOS (AU-14, admin: „Ja“
-  to „Auch auf Android „mmd. chat““; texts inside the app keep „Sicherer Chat“), package `de.marlonmagdich.chat`,
+  to „Auch auf Android „mmd. chat““; texts inside the app too since BA-32, D-39), package `de.marlonmagdich.chat`,
   default language de-DE, app (not game), free.
 - Countries: Germany, Austria, Switzerland only (admin, AU-11: „nimm mal bitte alle Länder außer Deutschland ,
   Schweiz und Österreich raus.“).
@@ -114,7 +114,7 @@ No third-party SDKs with own manifests (Rust code is linked statically as `klien
 ## App Store Connect – app setup (T06, D-29)
 - New app: platform iOS, name „Sicherer Chat“, primary language Deutsch, bundle id `de.marlonmagdich.chat`,
   SKU `sicherer-chat-ios`, full access. Bundle id capabilities: App Attest, Associated Domains, Push Notifications.
-- Created by the admin on 10.12.2026 (AU-04) as **„mmd. chat“**, Apple id `6845412558`; `fastlane/metadata/de-DE/name.txt` matches. Home-screen name (`CFBundleDisplayName`) also „mmd. chat“ (AU-05 „Ja“); in-app texts keep „Sicherer Chat“.
+- Created by the admin on 10.12.2026 (AU-04) as **„mmd. chat“**, Apple id `6845412558`; `fastlane/metadata/de-DE/name.txt` matches. Home-screen name (`CFBundleDisplayName`) also „mmd. chat“ (AU-05 „Ja“); in-app texts too since BA-32 (D-39).
 - Pricing: free, base territory DEU (price schedule set via API 11.12.2026). Availability: **Germany, Austria, Switzerland only**, no automatic new territories (D-32; set via `asc-api.sh POST /v2/appAvailabilities` with all 175 territories, `available` true for DEU/AUT/CHE).
 - Submission (BA-27/T11): version 1.0, build 21, submitted for App Review 11.12.2026 13:54 UTC via `PATCH /v1/reviewSubmissions/26bca897-… submitted=true` → `WAITING_FOR_REVIEW`. Export compliance unchanged (key NO, D-31; availability checked: DEU/AUT/CHE, no France).
 - Age rating: no objectionable content; „Unrestricted Web Access“ No; user-generated content / messaging: Yes
@@ -151,7 +151,7 @@ on the LXC `docker compose exec -T server /app/server einladung`, revoke the old
 and PATCH it into the review notes with `asc-api.sh PATCH /v1/appStoreReviewDetails/<id>` (code piped, never printed).
 
 **Review notes** (paste, German UI, English notes):
-> mmd. chat (in-app name „Sicherer Chat“) is an end-to-end encrypted messenger (MLS, post-quantum hybrid key exchange). Registration is
+> mmd. chat is an end-to-end encrypted messenger (MLS, post-quantum hybrid key exchange). Registration is
 > invite-only; please use this invite code: <code>.
 > Steps: „Konto erstellen“ → allow or skip notifications → enter the invite code → choose any username → the app
 > shows a 12-word passphrase; save it (e.g. screenshot is fine for review) and answer the recall question.
