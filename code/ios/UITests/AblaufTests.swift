@@ -426,9 +426,17 @@ final class AblaufTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 5))
         tastaturWeg()
         let fenster = app.windows.firstMatch
+        // Page content scrolls behind the title bar, still counts as "hittable" there, and the
+        // tap then lands on the bar (toolbar buttons never go through this helper).
+        let leiste = app.navigationBars.firstMatch
+        let oben = leiste.exists ? leiste.frame.maxY : fenster.frame.minY
         var runden = 0
+        var vorher: CGFloat?
         // "Hittable" is already true with one visible point; keep it clear of the bottom edge.
-        while (!e.isHittable || e.frame.maxY > fenster.frame.maxY - 100) && runden < 20 {
+        while (!e.isHittable || e.frame.minY < oben || e.frame.maxY > fenster.frame.maxY - 100) && runden < 20 {
+            // Reachable and the last drag moved nothing: end of the page.
+            if e.isHittable, let v = vorher, abs(v - e.frame.minY) < 1 { break }
+            vorher = e.frame.minY
             // Towards the element, and held at the end: a fling would carry it past the window.
             let darueber = e.frame.midY < fenster.frame.midY
             fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: darueber ? 0.3 : 0.75))
