@@ -49,16 +49,7 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    env:
-      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-      ANDROID_KEYSTORE_PASSWORT: ${{ secrets.ANDROID_KEYSTORE_PASSWORT }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      PLAY_DIENSTKONTO_JSON: ${{ secrets.PLAY_DIENSTKONTO_JSON }}
-      FCM_PROJEKT: ${{ secrets.FCM_PROJEKT }}
-      FCM_APP_ID: ${{ secrets.FCM_APP_ID }}
-      FCM_API_KEY: ${{ secrets.FCM_API_KEY }}
-      FCM_ABSENDER: ${{ secrets.FCM_ABSENDER }}
-      INTEGRITY_PROJEKT: ${{ secrets.INTEGRITY_PROJEKT }}
+    # Secrets only in the steps that need them, never job-wide (third-party actions).
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,6 +57,10 @@ jobs:
 
       - name: Secrets present?
         id: zugang
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORT: ${{ secrets.ANDROID_KEYSTORE_PASSWORT }}
+          PLAY_DIENSTKONTO_JSON: ${{ secrets.PLAY_DIENSTKONTO_JSON }}
         run: |
           schluessel=false; play=false
           if [ -n "$ANDROID_KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORT" ]; then schluessel=true; fi
@@ -88,6 +83,12 @@ jobs:
           cache-to: type=gha,scope=android-image,mode=max
 
       - name: Reproducible release build (unsigned APK + AAB, checksums)
+        env:
+          FCM_PROJEKT: ${{ secrets.FCM_PROJEKT }}
+          FCM_APP_ID: ${{ secrets.FCM_APP_ID }}
+          FCM_API_KEY: ${{ secrets.FCM_API_KEY }}
+          FCM_ABSENDER: ${{ secrets.FCM_ABSENDER }}
+          INTEGRITY_PROJEKT: ${{ secrets.INTEGRITY_PROJEKT }}
         run: |
           mkdir -p "$RUNNER_TEMP/aus"
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
@@ -107,6 +108,10 @@ jobs:
 
       - name: Sign the AAB with the upload key
         if: steps.zugang.outputs.schluessel == 'true'
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORT: ${{ secrets.ANDROID_KEYSTORE_PASSWORT }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           ks="$RUNNER_TEMP/upload.p12"
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$ks"
@@ -130,6 +135,7 @@ jobs:
         if: steps.zugang.outputs.da == 'true'
         working-directory: code/android
         env:
+          PLAY_DIENSTKONTO_JSON: ${{ secrets.PLAY_DIENSTKONTO_JSON }}
           PLAY_SPUR: ${{ inputs.spur || 'internal' }}
           PLAY_STATUS: ${{ inputs.status || 'draft' }}
           PLAY_EINTRAG: ${{ inputs.eintrag && 'true' || 'false' }}
