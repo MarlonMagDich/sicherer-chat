@@ -351,6 +351,20 @@ pub fn pruefer_einladung_anlegen(conn: &Connection, jetzt: u64) -> Result<String
     Ok(c.text)
 }
 
+/// Tester invites for the closed Play test (BA-25 T09, D-38): the test runs 14 days and starts
+/// only when all testers have joined, so the usual 7 days are too short.
+pub const TESTER_STUNDEN: u64 = 60 * 24;
+
+/// Operator invite for one tester: single-use, attestation stays required.
+pub fn tester_einladung_anlegen(conn: &Connection, jetzt: u64) -> Result<String, Fehler> {
+    let c = erzeugen(jetzt, TESTER_STUNDEN);
+    conn.execute(
+        "INSERT INTO einladungen (hash, konto, ablauf_tag) VALUES (?1, NULL, ?2)",
+        params![c.hash, c.ablauf_tag],
+    )?;
+    Ok(c.text)
+}
+
 /// Whether `text` is an open invite that waives attestation (D-30). Only operator invites can.
 pub fn einladung_ohne_attestierung(
     conn: &Connection,
@@ -458,6 +472,18 @@ mod tests {
         let text = kodieren(&roh);
         assert_eq!(text.len(), 24 + 5);
         assert_eq!(pruefen(&text, jetzt), Some(hash(&roh)));
+    }
+
+    #[test]
+    fn tester_einladung_einmalig_und_60_tage() {
+        let conn = db::im_speicher().unwrap();
+        let jetzt = 1_800_000_000u64;
+        let c = tester_einladung_anlegen(&conn, jetzt).unwrap();
+        assert!(!einladung_ohne_attestierung(&conn, &c, jetzt).unwrap());
+        assert!(einladung_gueltig(&conn, &c, jetzt + 59 * 86400).unwrap());
+        assert!(!einladung_gueltig(&conn, &c, jetzt + 60 * 86400).unwrap());
+        einladung_einloesen(&conn, &c, jetzt + 59 * 86400).unwrap();
+        assert!(einladung_einloesen(&conn, &c, jetzt + 59 * 86400).is_err());
     }
 
     #[test]

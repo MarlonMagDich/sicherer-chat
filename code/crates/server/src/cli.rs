@@ -2,6 +2,7 @@
 //!
 //! - `server einladung` prints a new one-time registration invite (valid 7 days).
 //! - `server einladung pruefer` prints a reusable store-review invite (180 days, 25 uses).
+//! - `server einladung tester` prints a single-use invite for the closed Play test (60 days).
 //! - `server einladung zurueckziehen <code|id>` revokes an unused invite of any creator (BA-17).
 //! - `server registrierung` prints the current registration mode.
 //! - `server registrierung offen|einladung` switches it (overrides `CHAT_REGISTRIERUNG`).
@@ -15,6 +16,7 @@ pub const HILFE: &str = "usage: server                                 run the s
        server einladung                       new registration invite (7 days)
        server einladung pruefkontakt          invite for the App Review test contact (no attestation, D-30)
        server einladung pruefer               reusable store-review invite (180 days, 25 uses)
+       server einladung tester                single-use invite for a closed-test tester (60 days)
        server einladung zurueckziehen <code>  revoke an unused invite (code or id)
        server registrierung [offen|einladung] show or set the registration mode
        server meldungen [loeschen <id>]       list sealed reports or delete one
@@ -42,6 +44,9 @@ fn befehl(z: &Zustand, befehl: &str, rest: &[String]) -> Result<String, String> 
         }
         ("einladung", [p]) if p == "pruefer" => {
             einladungen::pruefer_einladung_anlegen(&z.db(), z.jetzt()).map_err(|e| format!("{e:?}"))
+        }
+        ("einladung", [p]) if p == "tester" => {
+            einladungen::tester_einladung_anlegen(&z.db(), z.jetzt()).map_err(|e| format!("{e:?}"))
         }
         ("einladung", [z2, code]) if z2 == "zurueckziehen" => {
             match einladungen::einladung_loeschen(&z.db(), code, z.jetzt())

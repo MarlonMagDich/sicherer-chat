@@ -58,6 +58,11 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
 - First upload of a new app is manual in Play Console (AU-29, 12.12.2026): versionCode 688 signed locally with the upload
   key, handed over as a draft GitHub release; later versions via the workflow. Testers: Google group (AU-19, AU-28),
   set on the track `alpha` (Play Console „Tester“ or API `edits.testers`).
+- Play API from the Werkstatt: `code/werkzeuge/play-api.sh` (needs the „Google Play Android Developer API“ enabled in the
+  Google Cloud project; the service account may not enable it itself). Tester codes: `server einladung tester` (single-use,
+  60 days, D-38), access entry `play-tester-codes`.
+- Android registration needs the Firebase service account on the server (`firebase-dienstkonto-datei`, AU-27): without it
+  every Play Integrity attestation is refused, for testers and Google's reviewers alike. Submit the release only after that.
 - Personal developer accounts created after 2023-11-13 need a closed test (track „alpha“) with ≥ 12 testers who stay
   opted in for 14 days before production access (T09; tester list: admin decision).
 - Production after admin acceptance: dispatch with `spur: production`, or promote in Play Console. Rollback: halt
