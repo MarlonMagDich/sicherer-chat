@@ -198,3 +198,6 @@ entry `pruefkontakt`); check with `… status`; after the review decision `… s
   build passes Beta App Review. A new build: `POST /v1/betaGroups/<id>/relationships/builds`, then
   `POST /v1/betaAppReviewSubmissions` for it. Testers still need an app invite code to register.
   16.12.2026: build 30 (1.0.1) added to the group and submitted for beta review (admin request); testers see it once Apple approves.
+  Build 31 (1.0.1, BA-32, first one with „mmd. chat“ inside the app) is in internal testing only; group „Tester“ still has build 30.
+- Open for the next App Store version (BA-32): live 1.0 still has the old description („Sicherer Chat ist …“). Dispatch `ios.yml`
+  with `eintrag: true` for the new text and PATCH the review notes above (they no longer mention an in-app name).
