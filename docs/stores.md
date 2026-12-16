@@ -71,13 +71,14 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
 - Order before the closed test: device trial over the internal track (registration = real Play Integrity verdict), then
   submit the `alpha` release, then share the join link and one code per tester. CI uploads to `internal`; move a version to
   `alpha` with `play-api.sh PUT /edits/<id>/tracks/alpha` (same versionCode, no second upload).
-- Store listing: the Console held only the title (16.12.2026). `code/werkzeuge/play-eintrag.sh` uploads texts and images
+- Store listing saved with AU-37 approval (16.12.2026, AU-38). `code/werkzeuge/play-eintrag.sh` uploads texts and images
   without a new build; the default is a dry run (validated by Google, discarded). `--speichern` commits, and Google then
   sends the changes for review automatically, so run it only together with the submission of the closed test.
   There is no „save without review“: Google refuses `changesNotSentForReview` for this app (400, tried 16.12.2026).
 - Draft app (never published outside internal testing): on `alpha` the API accepts only `draft` („Only releases with status
   draft may be created on draft app“), so submitting the closed test is a click in the Play Console. On `internal` a
-  release with `completed` validates (dry run 16.12.2026).
+  release with `completed` validated. On 16.12.2026 the API returned `completed` for 814 on both `internal` and `alpha`.
+  Check review approval and continuous opt-ins separately in the Console (AU-38).
 - Personal developer accounts created after 2023-11-13 need a closed test (track „alpha“) with ≥ 12 testers who stay
   opted in for 14 days before production access (T09; tester list: admin decision).
 - Production after admin acceptance: dispatch with `spur: production`, or promote in Play Console. Rollback: halt
