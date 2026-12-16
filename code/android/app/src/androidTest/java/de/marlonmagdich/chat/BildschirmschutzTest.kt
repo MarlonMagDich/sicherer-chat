@@ -1,6 +1,7 @@
 package de.marlonmagdich.chat
 
 import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -51,6 +52,7 @@ class BildschirmschutzTest {
             }
             // Let the first screen render, then capture the whole display as the system would.
             instrumentierung.waitForIdleSync()
+            systemdialogeSchliessen()
             Thread.sleep(3_000)
             val bild = instrumentierung.uiAutomation.takeScreenshot() ?: error("kein Bildschirmfoto")
             val farben = farbenImAppBereich(bild)
@@ -59,6 +61,21 @@ class BildschirmschutzTest {
             File(ordner, "schutz-${if (schutz) "an" else "aus"}-$farben.png").outputStream()
                 .use { bild.compress(Bitmap.CompressFormat.PNG, 100, it) }
             return flagge to farben
+        }
+    }
+
+    /**
+     * Closes system dialogs that were open before `hide_error_dialogs` took effect („Pixel Launcher isn't
+     * responding“ on a slow emulator): they are drawn over the blanked app area and are no app content.
+     */
+    private fun systemdialogeSchliessen() {
+        for (befehl in listOf(
+            "am force-stop com.google.android.apps.nexuslauncher",
+            "am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS",
+        )) {
+            // Reading to the end waits for the command.
+            ParcelFileDescriptor.AutoCloseInputStream(instrumentierung.uiAutomation.executeShellCommand(befehl))
+                .use { it.readBytes() }
         }
     }
 
