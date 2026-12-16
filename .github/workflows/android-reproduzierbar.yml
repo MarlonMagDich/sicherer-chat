@@ -33,4 +33,10 @@ jobs:
         env:
           REPRO_ORDNER: ${{ runner.temp }}
           COMMIT: ${{ inputs.commit }}
+          # Same build inputs as android.yml, so the checksums match the published ones.
+          FCM_PROJEKT: ${{ secrets.FCM_PROJEKT }}
+          FCM_APP_ID: ${{ secrets.FCM_APP_ID }}
+          FCM_API_KEY: ${{ secrets.FCM_API_KEY }}
+          FCM_ABSENDER: ${{ secrets.FCM_ABSENDER }}
+          INTEGRITY_PROJEKT: ${{ secrets.INTEGRITY_PROJEKT }}
         run: bash tests/reproduzierbar-android.sh --docker ${COMMIT:+"$COMMIT"} | tee "$GITHUB_STEP_SUMMARY"

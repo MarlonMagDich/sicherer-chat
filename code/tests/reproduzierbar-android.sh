@@ -26,6 +26,7 @@ for d in a bb; do
   echo "Build $d: $arbeit/$d" >&2
   if [ "$docker" = 1 ]; then
     docker run --rm --user "$(id -u):$(id -g)" -e VERSION_CODE -e HOME=/tmp \
+      -e FCM_PROJEKT -e FCM_APP_ID -e FCM_API_KEY -e FCM_ABSENDER -e INTEGRITY_PROJEKT \
       -v "$arbeit/$d:/src" -v "$wurzel/.git:$wurzel/.git:ro" -w /src/code sicherer-chat-android \
       bash build/android_release.sh /src/aus >"$arbeit/$d.log" 2>&1 || { tail -30 "$arbeit/$d.log" >&2; exit 1; }
     mv "$arbeit/$d/aus" "$arbeit/aus-$d"
