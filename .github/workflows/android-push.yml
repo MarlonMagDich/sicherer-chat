@@ -1,0 +1,53 @@
+# BA-25/T05: does the published (minified) release APK get an FCM registration token? The APK of a
+# GitHub release is signed with a throwaway key and started on an emulator with Google services; the app
+# asks Firebase for a token at start, before any account exists. The token itself is never printed.
+name: Android Push-Token
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "GitHub release tag (default: the newest android-*)"
+        required: false
+        default: ""
+  push:
+    branches: ["ci/**"]
+    paths: [".github/workflows/android-push.yml", "code/tests/android-push.sh"]
+
+permissions:
+  contents: read
+
+jobs:
+  token:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release APK, signed with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          tag="${TAG:-$(gh release list -L 50 --json tagName -q '[.[].tagName | select(startswith("android-"))][0]')}"
+          echo "release: $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release download "$tag" -p '*-unsigned.apk' -D "$RUNNER_TEMP/apk"
+          werkzeuge="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass wegwerf -alias t \
+            -keyalg RSA -keysize 2048 -validity 2 -dname CN=test
+          "$werkzeuge/zipalign" -p 4 "$RUNNER_TEMP"/apk/*-unsigned.apk "$RUNNER_TEMP/app.apk"
+          "$werkzeuge/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass pass:wegwerf "$RUNNER_TEMP/app.apk"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Token on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash code/tests/android-push.sh "$RUNNER_TEMP/app.apk"
