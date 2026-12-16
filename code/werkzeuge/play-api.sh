@@ -5,6 +5,7 @@
 #   werkzeuge/play-api.sh GET  /edits/<id>/tracks/alpha
 #   werkzeuge/play-api.sh PUT  /edits/<id>/testers/alpha '<json>'
 #   werkzeuge/play-api.sh POST /edits/<id>:commit              (DELETE /edits/<id> discards the edit)
+#   werkzeuge/play-api.sh BILD /edits/<id>/listings/de-DE/icon datei.png   (media upload: icon, featureGraphic, phoneScreenshots)
 # Prints the JSON response; exit 1 on HTTP >= 400.
 set -euo pipefail
 
@@ -26,6 +27,15 @@ token="$(printf 'grant_type=urn%%3Aietf%%3Aparams%%3Aoauth%%3Agrant-type%%3Ajwt-
 d=json.load(sys.stdin)
 if "access_token" not in d: sys.exit("token: %s %s" % (d.get("error"), d.get("error_description")))
 sys.stdout.write(d["access_token"])')"
+
+if [[ "$methode" == BILD ]]; then
+	antwort="$(curl -sS -w '\n%{http_code}' -H @<(printf 'Authorization: Bearer %s\n' "$token") -H 'Content-Type: image/png' \
+		--data-binary "@$body" "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/$paket$pfad?uploadType=media")"
+	code="${antwort##*$'\n'}"
+	printf '%s\n' "${antwort%$'\n'*}"
+	[[ "$code" -lt 400 ]]
+	exit
+fi
 
 args=(-sS -w '\n%{http_code}' -X "$methode" -H 'Content-Type: application/json')
 antwort="$(printf '%s' "$body" | curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "$token") --data-binary @- \
