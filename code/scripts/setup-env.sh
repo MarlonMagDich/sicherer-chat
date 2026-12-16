@@ -8,8 +8,9 @@
 # Writes on the LXC (all excluded from deploy via projekt.yaml `ausnahmen`):
 #   daten/         owner 10001:10001 (container user "chat"), mode 700 – SQLite DB and blobs
 #   .env           root, 600 – CHAT_VAPID_PRIVAT from vault entry vapid/privat (Web Push),
-#                  CHAT_FCM_DIENSTKONTO + CHAT_PLAY_INTEGRITY_DIENSTKONTO (base64 of the JSON) from
-#                  firebase-dienstkonto-datei/json if present (package from play-integrity/paket),
+#                  CHAT_FCM_DIENSTKONTO (base64 of the JSON) from firebase-dienstkonto-datei/json,
+#                  CHAT_PLAY_INTEGRITY_DIENSTKONTO from play-integrity-dienstkonto-datei/json, each
+#                  if present (package from play-integrity/paket),
 #                  CHAT_GERAETE_SCHLUESSEL from geraete-signatur/passwort; if present (BA-21):
 #                  app-attest (apps), gemeinsam/apns-schluessel (p8,
 #                  schluessel_id, team; topic fixed to the bundle id)
@@ -51,15 +52,18 @@ echo "daten/ ready on ${HOST}:${ZIEL} (owner 10001:10001, mode 700)."
 {
 	printf '# Rendered by scripts/setup-env.sh – do not edit, do not commit.\n'
 	printf 'CHAT_VAPID_PRIVAT=%s\n' "$(werkstatt-zugang wert vapid privat)"
-	# Google service account (FCM push, BA-14; Play Integrity, BA-21): the complete JSON key file in
-	# firebase-dienstkonto-datei/json (BA-25 T09 – the older entries hold only the private key).
-	# Optional: without it the server offers no `fcm` push and skips Play Integrity.
+	# FCM push (BA-14): complete JSON key file of the Firebase service account (project mmd-chat01).
+	# Optional: without it the server offers no `fcm` push.
 	if werkstatt-zugang liste 2>/dev/null | grep -q '/firebase-dienstkonto-datei '; then
-		dienstkonto="$(werkstatt-zugang wert firebase-dienstkonto-datei json | base64 -w0)"
-		printf 'CHAT_FCM_DIENSTKONTO=%s\n' "$dienstkonto"
-		printf 'CHAT_PLAY_INTEGRITY_DIENSTKONTO=%s\n' "$dienstkonto"
+		printf 'CHAT_FCM_DIENSTKONTO=%s\n' "$(werkstatt-zugang wert firebase-dienstkonto-datei json | base64 -w0)"
+	fi
+	# Play Integrity (BA-21): its own account of the Cloud project the app requests tokens for
+	# (play-integrity/projekt_nummer, not the Firebase project), without any role. Never the Play
+	# release account (play-dienstkonto-datei). CHAT_ANDROID_PAKET only together with it: the server
+	# would otherwise fall back to the FCM account, which Google refuses here (BA-25 T09).
+	if werkstatt-zugang liste 2>/dev/null | grep -q '/play-integrity-dienstkonto-datei '; then
+		printf 'CHAT_PLAY_INTEGRITY_DIENSTKONTO=%s\n' "$(werkstatt-zugang wert play-integrity-dienstkonto-datei json | base64 -w0)"
 		printf 'CHAT_ANDROID_PAKET=%s\n' "$(werkstatt-zugang wert play-integrity paket)"
-		unset dienstkonto
 	fi
 	# Device confirmations (BA-21): the apps pin the matching public key.
 	printf 'CHAT_GERAETE_SCHLUESSEL=%s\n' "$(werkstatt-zugang wert geraete-signatur passwort)"
@@ -79,7 +83,7 @@ echo "daten/ ready on ${HOST}:${ZIEL} (owner 10001:10001, mode 700)."
 		printf 'CHAT_APNS_THEMA=%s\n' "de.marlonmagdich.chat"
 	fi
 } | "${SSH[@]}" "set -e; umask 077; cat > '$ZIEL/.env.neu'; grep -q '^CHAT_VAPID_PRIVAT=.' '$ZIEL/.env.neu'; chown root:root '$ZIEL/.env.neu'; chmod 600 '$ZIEL/.env.neu'; mv -f '$ZIEL/.env.neu' '$ZIEL/.env'"
-echo ".env written (mode 600, CHAT_VAPID_PRIVAT$(werkstatt-zugang liste 2>/dev/null | grep -q "/fcm-dienstkonto " && echo ", CHAT_FCM_DIENSTKONTO"))."
+echo ".env written (mode 600, CHAT_VAPID_PRIVAT$(werkstatt-zugang liste 2>/dev/null | grep -q "/firebase-dienstkonto-datei " && echo ", CHAT_FCM_DIENSTKONTO")$(werkstatt-zugang liste 2>/dev/null | grep -q "/play-integrity-dienstkonto-datei " && echo ", CHAT_PLAY_INTEGRITY_DIENSTKONTO"))."
 
 # Tunnel token as a compose secret file, readable only by the cloudflared user.
 werkstatt-zugang wert cloudflare-tunnel passwort | tr -d '\n' |
