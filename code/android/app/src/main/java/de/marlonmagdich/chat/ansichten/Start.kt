@@ -90,7 +90,7 @@ fun Verweis(text: String, url: String) {
 @Composable
 fun Willkommen(app: AppModell) {
     Blatt {
-        Titel("Sicherer Chat", Modifier.testTag("willkommen"))
+        Titel("mmd. chat", Modifier.testTag("willkommen"))
         Fliesstext("Ende-zu-Ende- und quantensicher verschlüsselter Chat mit deinen Kontakten.", leise = true)
         app.hinweis?.let { Warnkasten(it) }
         Spacer(Modifier.height(Tokens.Abstand.L.dp))
@@ -217,7 +217,7 @@ fun VerbindungsproblemeAnsicht(app: AppModell, schliessen: (() -> Unit)? = null)
 @Composable
 fun Defekt(text: String) {
     Blatt {
-        Titel("Sicherer Chat lässt sich nicht öffnen")
+        Titel("mmd. chat lässt sich nicht öffnen")
         Fliesstext(text, leise = true)
     }
 }

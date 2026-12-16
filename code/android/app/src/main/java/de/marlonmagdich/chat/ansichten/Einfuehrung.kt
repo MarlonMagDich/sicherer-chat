@@ -120,7 +120,7 @@ fun KoppelnAnsicht(app: AppModell, modell: Koppeln) {
         Titel("Mit bestehendem Konto verbinden")
         when (modell.phase) {
             Koppeln.Phase.CODE -> {
-                Fliesstext("Öffne Sicherer Chat auf einem Gerät, das schon angemeldet ist, gehe zu Einstellungen → Geräte → „Gerät hinzufügen“ und scanne diesen Code.")
+                Fliesstext("Öffne mmd. chat auf einem Gerät, das schon angemeldet ist, gehe zu Einstellungen → Geräte → „Gerät hinzufügen“ und scanne diesen Code.")
                 val qr = modell.qr
                 if (qr != null) {
                     QrCodeBild(qr, "Code zum Verbinden dieses Geräts", Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally))

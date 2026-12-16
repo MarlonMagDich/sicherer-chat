@@ -48,7 +48,7 @@ fun EinmalSendeHinweis() {
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("einmal-hinweis"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Einmal-Nachricht", style = Schrift.info.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Farbe.text)
         Text(
-            "Text, Bild oder Datei lässt sich nur ein einziges Mal öffnen und ist danach auf allen Geräten weg – auch bei dir. Bildschirmfotos oder ein Foto mit einem anderen Gerät kann Sicherer Chat nicht verhindern.",
+            "Text, Bild oder Datei lässt sich nur ein einziges Mal öffnen und ist danach auf allen Geräten weg – auch bei dir. Bildschirmfotos oder ein Foto mit einem anderen Gerät kann mmd. chat nicht verhindern.",
             style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise,
         )
     }
@@ -99,7 +99,7 @@ fun EinmalAnsicht(inhalt: EinmalInhalt, schliessen: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Nur jetzt sichtbar", style = Schrift.info.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Farbe.text)
                 Text(
-                    "Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Bildschirmfotos sind während der Anzeige gesperrt. Ein Foto mit einem anderen Gerät kann Sicherer Chat aber nicht verhindern.",
+                    "Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Bildschirmfotos sind während der Anzeige gesperrt. Ein Foto mit einem anderen Gerät kann mmd. chat aber nicht verhindern.",
                     style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise,
                 )
             }

@@ -200,7 +200,7 @@ fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell) {
                 when {
                     n.einmal -> EinmalBlase(n) { bereich.launch { modell.einmalOeffnen(n) } }
                     n.unbekannt -> Text(
-                        "Diese Nachricht stammt aus einer neueren App-Version. Bitte aktualisiere Sicherer Chat.",
+                        "Diese Nachricht stammt aus einer neueren App-Version. Bitte aktualisiere mmd. chat.",
                         style = Schrift.text.copy(fontStyle = FontStyle.Italic), color = vordergrund,
                     )
                     else -> {

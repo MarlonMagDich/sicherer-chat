@@ -143,7 +143,7 @@ fun EinstellungenAnsicht(app: AppModell, k: Klient) {
                 KontoLoeschenKarte(app, modell)
                 modell.meldung?.let { Fliesstext(it, farbe = Farbe.gut) }
                 Fehlerzeile(modell.fehler)
-                Text("Sicherer Chat $version · Kern ${kernVersion()}", style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise)
+                Text("mmd. chat $version · Kern ${kernVersion()}", style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise)
                 Knopf("Jetzt sperren", Modifier.testTag("jetzt-sperren"), Knopfart.ZWEIT) { bereich.launch { app.sperren() } }
             }
         }
@@ -393,7 +393,7 @@ fun GeraeteAnsicht(app: AppModell, k: Klient) {
                             Knopf("Gerät hinzufügen", Modifier.testTag("geraet-hinzufuegen")) { modell.scannenStarten() }
                         }
                         GeraeteModell.Koppeln.Scannen -> {
-                            Fliesstext("Öffne Sicherer Chat auf dem neuen Gerät, wähle „Mit bestehendem Konto verbinden“ und scanne den angezeigten Code.", klein = true)
+                            Fliesstext("Öffne mmd. chat auf dem neuen Gerät, wähle „Mit bestehendem Konto verbinden“ und scanne den angezeigten Code.", klein = true)
                             QrScanner { text, _ -> modell.gescannt(text) }
                             Knopf("Abbrechen", art = Knopfart.ZWEIT) { modell.abbrechen() }
                         }

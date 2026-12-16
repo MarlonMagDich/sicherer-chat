@@ -211,7 +211,7 @@ fun teilen(c: Context, text: String) {
 
 /** Plain clipboard for non-secret codes (secrets go through `Zwischenablage`). */
 fun kopieren(c: Context, text: String) {
-    c.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Sicherer Chat", text))
+    c.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("mmd. chat", text))
 }
 
 /** The activity behind a Compose context. */
