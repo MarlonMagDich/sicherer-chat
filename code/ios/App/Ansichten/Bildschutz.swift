@@ -61,7 +61,7 @@ private struct Abdeckung: View {
         VStack(spacing: Tokens.Abstand.m) {
             Image(systemName: aufnahme ? "record.circle" : "lock.fill")
                 .font(.system(size: 44)).foregroundStyle(Color.akzent)
-            Text("Sicherer Chat").titel()
+            Text("mmd. chat").titel()
             if aufnahme {
                 Text(Bildschutz.aufnahmeText)
                     .multilineTextAlignment(.center).foregroundStyle(Color.leise)

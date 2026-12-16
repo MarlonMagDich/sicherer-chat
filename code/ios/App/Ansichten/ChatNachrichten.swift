@@ -111,7 +111,7 @@ struct Blase: View {
                 if n.einmal {
                     EinmalBlase(n: n) { Task { await modell.einmalOeffnen(n) } }
                 } else if n.unbekannt {
-                    Text("Diese Nachricht stammt aus einer neueren App-Version. Bitte aktualisiere Sicherer Chat.")
+                    Text("Diese Nachricht stammt aus einer neueren App-Version. Bitte aktualisiere mmd. chat.")
                         .italic()
                 } else {
                     if let d = n.datei {

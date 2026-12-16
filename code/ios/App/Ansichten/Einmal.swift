@@ -8,7 +8,7 @@ struct EinmalSendeHinweis: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Einmal-Nachricht").font(.footnote.weight(.semibold))
-            Text("Text, Bild oder Datei lässt sich nur ein einziges Mal öffnen und ist danach auf allen Geräten weg – auch bei dir. Bildschirmfotos oder ein Foto mit einem anderen Gerät kann Sicherer Chat nicht verhindern.")
+            Text("Text, Bild oder Datei lässt sich nur ein einziges Mal öffnen und ist danach auf allen Geräten weg – auch bei dir. Bildschirmfotos oder ein Foto mit einem anderen Gerät kann mmd. chat nicht verhindern.")
                 .font(.footnote).foregroundStyle(Color.leise)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -51,8 +51,8 @@ struct EinmalAnsicht: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Nur jetzt sichtbar").font(.footnote.weight(.semibold))
                     Text(Fensterschutz.aktiv
-                         ? "Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Auf Bildschirmfotos ist sie nicht zu sehen; ein Foto mit einem anderen Gerät kann Sicherer Chat nicht verhindern."
-                         : "Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Bildschirmfotos kann Sicherer Chat nicht verhindern, und der Absender erfährt davon nichts.")
+                         ? "Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Auf Bildschirmfotos ist sie nicht zu sehen; ein Foto mit einem anderen Gerät kann mmd. chat nicht verhindern."
+                         : "Nach dem Schließen ist diese Nachricht weg – auch auf deinen anderen Geräten. Bildschirmfotos kann mmd. chat nicht verhindern, und der Absender erfährt davon nichts.")
                         .font(.footnote).foregroundStyle(Color.leise)
                 }
                 if bildschirmfoto {

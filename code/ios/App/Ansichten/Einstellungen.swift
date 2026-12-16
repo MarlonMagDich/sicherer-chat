@@ -67,7 +67,7 @@ struct EinstellungenAnsicht: View {
             KontoLoeschenKarte(modell: modell)
             if let m = modell.meldung { Text(m).foregroundStyle(Color.gut) }
             Fehlerzeile(text: modell.fehler)
-            Text("Sicherer Chat \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · Kern \(kernVersion())")
+            Text("mmd. chat \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · Kern \(kernVersion())")
                 .font(.footnote).foregroundStyle(Color.leise)
             Button("Jetzt sperren") { Task { await app.sperren() } }.buttonStyle(.zweit)
         }

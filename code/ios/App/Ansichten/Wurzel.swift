@@ -29,7 +29,7 @@ struct Wurzel: View {
                 Hauptansicht()
             case let .defekt(text):
                 VStack(alignment: .leading, spacing: Tokens.Abstand.m) {
-                    Text("Sicherer Chat lässt sich nicht öffnen").titel()
+                    Text("mmd. chat lässt sich nicht öffnen").titel()
                     Text(text).foregroundStyle(Color.leise)
                 }
                 .padding().frame(maxHeight: .infinity).seite()
@@ -94,7 +94,7 @@ struct Willkommen: View {
 
     var body: some View {
         Blatt {
-            Text("Sicherer Chat").titel().accessibilityIdentifier("willkommen")
+            Text("mmd. chat").titel().accessibilityIdentifier("willkommen")
             Text("Ende-zu-Ende- und quantensicher verschlüsselter Chat mit deinen Kontakten.")
                 .foregroundStyle(Color.leise)
             if let h = app.hinweis {

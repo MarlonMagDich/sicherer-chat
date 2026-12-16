@@ -41,13 +41,13 @@ final class Geraeteschluessel: Plattformschluessel, @unchecked Sendable {
         var fehler: NSError?
         guard k.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &fehler) else {
             if fehler?.code == LAError.biometryNotAvailable.rawValue {
-                return "\(biometrieName) ist für Sicherer Chat nicht erlaubt. Du kannst es in den iOS-Einstellungen unter „Sicherer Chat“ erlauben."
+                return "\(biometrieName) ist für mmd. chat nicht erlaubt. Du kannst es in den iOS-Einstellungen unter „mmd. chat“ erlauben."
             }
             return "Auf diesem iPhone ist kein \(biometrieName) eingerichtet."
         }
         do {
             _ = try await k.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
-                                           localizedReason: "\(biometrieName) zum Entsperren von Sicherer Chat einrichten")
+                                           localizedReason: "\(biometrieName) zum Entsperren von mmd. chat einrichten")
             return nil
         } catch let e as LAError where [.userCancel, .systemCancel, .appCancel, .userFallback].contains(e.code) {
             return ""
@@ -78,7 +78,7 @@ final class Geraeteschluessel: Plattformschluessel, @unchecked Sendable {
 
     func entpacken(verpackt: Data) throws -> Data {
         let kontext = LAContext()
-        kontext.localizedReason = "Sicherer Chat entsperren"
+        kontext.localizedReason = "mmd. chat entsperren"
         kontext.localizedCancelTitle = "Passphrase verwenden"
         guard let privat = try vorhandener(kontext: kontext) else {
             throw Self.fehler("Auf diesem Gerät ist kein Geräteschlüssel mehr vorhanden. Bitte mit der Passphrase entsperren.")

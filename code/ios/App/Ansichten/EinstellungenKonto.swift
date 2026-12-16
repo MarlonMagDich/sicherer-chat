@@ -47,7 +47,7 @@ struct GeraeteAnsicht: View {
                     Text("Verbinde ein weiteres Handy oder Tablet mit deinem Konto.").font(.info)
                     Button("Gerät hinzufügen") { modell.scannenStarten() }.buttonStyle(.haupt)
                 case .scannen:
-                    Text("Öffne Sicherer Chat auf dem neuen Gerät, wähle „Mit bestehendem Konto verbinden“ und scanne den angezeigten Code.")
+                    Text("Öffne mmd. chat auf dem neuen Gerät, wähle „Mit bestehendem Konto verbinden“ und scanne den angezeigten Code.")
                         .font(.info)
                     QrScanner { text, _ in
                         Task { _ = await modell.gescannt(text) }

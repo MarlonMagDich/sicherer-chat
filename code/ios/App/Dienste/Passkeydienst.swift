@@ -22,7 +22,7 @@ final class Passkeydienst: NSObject, Passkeys, @unchecked Sendable {
     }
 
     /// Account name shown in the passkey manager (set after unlock/registration).
-    var kontoName = "Sicherer Chat"
+    var kontoName = "mmd. chat"
 
     func anlegen(eingabe: Data) throws -> PasskeyAntwort {
         guard #available(iOS 18.0, *) else { throw Self.fehler("PRF erst ab iOS 18") }
