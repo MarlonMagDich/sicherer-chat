@@ -31,7 +31,7 @@ object Dienste {
     /** FCM token → server once unlocked (AppModell.pushAnmelden). */
     fun pushStarten(a: Anwendung) {
         val bereich = MainScope()
-        Pushdienst.starten(a) { token -> bereich.launch { a.app.pushTokenErhalten(token) } }
+        Pushdienst.starten(a, { token -> bereich.launch { a.app.pushTokenErhalten(token) } }, { a.app.pushFehler = true })
     }
 
     fun biometrieVerfuegbar(c: Context) = Biometrie.verfuegbar(c)

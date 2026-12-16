@@ -52,6 +52,7 @@ class Anwendung : Application() {
             }
             override fun onStart(owner: LifecycleOwner) {
                 bereich.launch { app.vordergrund() }
+                if (app.pushFehler) Dienste.pushStarten(this@Anwendung)
             }
         })
         Dienste.pushStarten(this)

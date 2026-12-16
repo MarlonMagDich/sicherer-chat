@@ -57,8 +57,11 @@ class Pushdienst : FirebaseMessagingService() {
         /** Firebase values are set at build time (CI from the vault); empty → push off. */
         val eingerichtet: Boolean get() = BuildConfig.FCM_APP_ID.isNotEmpty() && BuildConfig.FCM_API_KEY.isNotEmpty()
 
-        /** Starts Firebase by hand (no google-services.json) and hands the token to the core. */
-        fun starten(c: Context, token: (String) -> Unit) {
+        /**
+         * Starts Firebase by hand (no google-services.json) and hands the token to the core.
+         * [fehler]: Google gave no token (no or restricted Google services, no network).
+         */
+        fun starten(c: Context, token: (String) -> Unit, fehler: () -> Unit) {
             if (!eingerichtet) return
             if (FirebaseApp.getApps(c).isEmpty()) {
                 FirebaseApp.initializeApp(
@@ -71,7 +74,7 @@ class Pushdienst : FirebaseMessagingService() {
                         .build(),
                 )
             }
-            FirebaseMessaging.getInstance().token.addOnSuccessListener { token(it) }
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token(it) }.addOnFailureListener { fehler() }
         }
 
         /** Notification „Neue Nachricht“ (content-free, like the iOS APNs text). */

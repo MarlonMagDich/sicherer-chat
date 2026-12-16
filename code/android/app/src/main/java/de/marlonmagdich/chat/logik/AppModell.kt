@@ -75,6 +75,9 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     var pushToken: String? by mutableStateOf(null)
         private set
 
+    /** Google gave no push token at the last try (shown in the settings, retried in the foreground). */
+    var pushFehler by mutableStateOf(false)
+
     /** Tor is still bootstrapping (progress bar above the screens, D-34). */
     val torLaedt: Boolean get() = tor?.let { it.phase == TorPhase.STARTET || it.phase == TorPhase.BLOCKIERT } ?: false
 
@@ -147,6 +150,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     /** Firebase handed over a token: registered right away when unlocked, else after the next unlock. */
     suspend fun pushTokenErhalten(token: String) {
         pushToken = token
+        pushFehler = false
         pushAnmelden()
     }
 

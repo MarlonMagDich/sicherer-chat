@@ -114,6 +114,8 @@ fun BenachrichtigungenAnsicht(app: AppModell) {
                             // No settings screen for it on this device: nothing to open.
                         }
                     }
+                } else if (app.pushFehler) {
+                    Warnkasten(Benachrichtigungen.OHNE_GOOGLE, Modifier.testTag("benachrichtigungen-ohne-google"))
                 }
             }
             if (Benachrichtigungen.an) {

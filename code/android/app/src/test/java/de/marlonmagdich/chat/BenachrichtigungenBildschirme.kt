@@ -80,6 +80,18 @@ class BenachrichtigungenBildschirme(private val geraet: String, qualifier: Strin
         assertTrue(da("android-einstellungen"))
     }
 
+    /** Google gave no push token (BA-25/T05): honest hint, gone once a token arrives. */
+    @Test
+    fun ohneGoogle() {
+        Shadows.shadowOf(c).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        app.pushFehler = true
+        ansicht("benachrichtigungen-ohne-google")
+        assertTrue(da("benachrichtigungen-ohne-google"))
+        kotlinx.coroutines.runBlocking { app.pushTokenErhalten("t") }
+        regel.waitForIdle()
+        assertFalse(da("benachrichtigungen-ohne-google"))
+    }
+
     /** The phone size of the acceptance check (390×844 dp), dark and light. */
     @Test
     fun telefon390() {
