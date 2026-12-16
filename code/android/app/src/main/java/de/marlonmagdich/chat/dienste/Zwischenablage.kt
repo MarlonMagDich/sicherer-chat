@@ -16,7 +16,7 @@ import android.os.PersistableBundle
  */
 object Zwischenablage {
     const val FRIST_MS = 60_000L
-    private const val ETIKETT = "Sicherer Chat"
+    private const val ETIKETT = "mmd. chat"
     private const val SPEICHER = "zwischenablage"
     private const val BIS = "loeschen_bis"
     private val faden = Handler(Looper.getMainLooper())

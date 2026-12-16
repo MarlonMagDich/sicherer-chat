@@ -90,10 +90,10 @@ enum class UnsicheresGeraet { WARNEN, SPERREN }
 object Geraetewarnung {
     const val TITEL = "Unsicheres Gerät"
     const val GRUNDSATZ = "Auf gerooteten oder veränderten Geräten kann die Verschlüsselung umgangen werden."
-    const val BEFUND = "Sicherer Chat hat Hinweise darauf gefunden, dass dieses Gerät gerootet oder verändert ist. Andere Apps könnten dann deine Nachrichten und Schlüssel mitlesen."
-    const val OHNE_BEFUND = "Sicherer Chat hat keine Hinweise auf Root gefunden. Eine Garantie ist das nicht: Gut versteckter Root-Zugriff bleibt unentdeckt."
+    const val BEFUND = "mmd. chat hat Hinweise darauf gefunden, dass dieses Gerät gerootet oder verändert ist. Andere Apps könnten dann deine Nachrichten und Schlüssel mitlesen."
+    const val OHNE_BEFUND = "mmd. chat hat keine Hinweise auf Root gefunden. Eine Garantie ist das nicht: Gut versteckter Root-Zugriff bleibt unentdeckt."
     const val PRUEFUNG = "Zusätzlich lässt der Server dieses Gerät bei der Registrierung und beim Koppeln von Google Play Integrity prüfen. Das Ergebnis sehen deine Kontakte als Gerätestufe."
     const val EINSTELLUNG = "Auf unsicheren Geräten nicht entsperren"
     const val EINSTELLUNG_TEXT = "Ist die Einstellung an, lässt sich der Chat auf einem Gerät mit Hinweisen auf Root nicht mehr öffnen. Sonst erscheint beim Start eine Warnung."
-    const val GESPERRT = "Du hast eingestellt, dass Sicherer Chat sich auf unsicheren Geräten nicht entsperren lässt. Auf diesem Gerät gibt es Hinweise auf Root. Dein Konto bleibt auf deinen anderen Geräten erhalten; die Daten auf diesem Gerät kannst du löschen."
+    const val GESPERRT = "Du hast eingestellt, dass mmd. chat sich auf unsicheren Geräten nicht entsperren lässt. Auf diesem Gerät gibt es Hinweise auf Root. Dein Konto bleibt auf deinen anderen Geräten erhalten; die Daten auf diesem Gerät kannst du löschen."
 }

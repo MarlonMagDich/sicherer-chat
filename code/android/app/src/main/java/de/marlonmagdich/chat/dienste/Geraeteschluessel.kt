@@ -90,7 +90,7 @@ class Geraeteschluessel(private val kontext: Context, private val aktivitaet: ()
             throw fehler("Der Geräteschlüssel ist nicht nutzbar: ${e.javaClass.simpleName}")
         }
         val a = aktivitaet() ?: throw fehler("Keine sichtbare App für die Abfrage.")
-        return when (val e = Biometrie.blockierend(a, "Sicherer Chat entsperren", "Passphrase verwenden", BiometricPrompt.CryptoObject(cipher))) {
+        return when (val e = Biometrie.blockierend(a, "mmd. chat entsperren", "Passphrase verwenden", BiometricPrompt.CryptoObject(cipher))) {
             is Biometrie.Ergebnis.Erfolg -> {
                 val c = e.ergebnis.cryptoObject?.cipher ?: throw fehler("Antwort ohne Schlüssel")
                 try {

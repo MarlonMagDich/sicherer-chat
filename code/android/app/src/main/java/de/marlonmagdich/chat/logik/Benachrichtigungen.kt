@@ -91,7 +91,7 @@ object Benachrichtigungen {
     }
 
     const val HILFE = "Benachrichtigungen zeigen nie Absender oder Inhalt, nur „Neue Nachricht“. Stummgeschaltete Chats wecken dein Gerät nicht."
-    const val BLOCKIERT = "Android blockiert Benachrichtigungen für Sicherer Chat. Erlaube sie in den Android-Einstellungen, sonst erfährst du von neuen Nachrichten erst beim nächsten Öffnen."
+    const val BLOCKIERT = "Android blockiert Benachrichtigungen für mmd. chat. Erlaube sie in den Android-Einstellungen, sonst erfährst du von neuen Nachrichten erst beim nächsten Öffnen."
     const val OHNE_GOOGLE = "Google stellt auf diesem Gerät gerade keine Benachrichtigungen bereit. Prüfe die Internetverbindung und ob die Google-Dienste eingeschaltet sind. Bis dahin siehst du neue Nachrichten erst beim nächsten Öffnen."
     const val AUS_TEXT = "Ausgeschaltet: Dieses Gerät wird bei neuen Nachrichten nicht mehr geweckt. Neue Nachrichten siehst du beim nächsten Öffnen."
 }

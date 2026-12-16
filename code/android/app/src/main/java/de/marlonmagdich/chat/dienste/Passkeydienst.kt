@@ -52,7 +52,7 @@ class Passkeydienst(private val aktivitaet: () -> FragmentActivity?) : Passkeys 
     }
 
     /** Account name shown in the passkey manager. */
-    @Volatile var kontoName = "Sicherer Chat"
+    @Volatile var kontoName = "mmd. chat"
 
     private fun prf(eingabe: ByteArray) = JSONObject().put("prf", JSONObject().put("eval", JSONObject().put("first", b64(eingabe))))
 
@@ -60,7 +60,7 @@ class Passkeydienst(private val aktivitaet: () -> FragmentActivity?) : Passkeys 
         val a = aktivitaet() ?: throw fehler("Keine sichtbare App")
         val anfrage = JSONObject()
             .put("challenge", b64(zufall(32)))
-            .put("rp", JSONObject().put("id", RP).put("name", "Sicherer Chat"))
+            .put("rp", JSONObject().put("id", RP).put("name", "mmd. chat"))
             .put("user", JSONObject().put("id", b64(zufall(16))).put("name", kontoName).put("displayName", kontoName))
             .put("pubKeyCredParams", JSONArray().put(JSONObject().put("type", "public-key").put("alg", -7))
                 .put(JSONObject().put("type", "public-key").put("alg", -257)))

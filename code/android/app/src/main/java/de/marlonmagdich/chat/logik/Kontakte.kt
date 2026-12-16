@@ -148,7 +148,7 @@ class KontaktHinzufuegen(private val klient: Klient) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                fehler = Fehlertext.von(e, "Das ist kein Kontakt-QR-Code von Sicherer Chat.")
+                fehler = Fehlertext.von(e, "Das ist kein Kontakt-QR-Code von mmd. chat.")
                 false
             }
         }
@@ -264,7 +264,7 @@ class SicherheitsnummerModell(private val klient: Klient, val gruppe: String, va
                 }
                 QrPruefung.EIGENER -> fehler = "Das ist dein eigener QR-Code. Scanne den QR-Code auf dem Gerät deines Kontakts."
                 QrPruefung.FALSCH -> fehler = "Die Sicherheitsnummern stimmen nicht überein. Prüft, ob ihr den richtigen Kontakt vor euch habt."
-                QrPruefung.UNBEKANNT -> fehler = "Das ist kein Sicherheitsnummer-QR-Code von Sicherer Chat."
+                QrPruefung.UNBEKANNT -> fehler = "Das ist kein Sicherheitsnummer-QR-Code von mmd. chat."
             }
         } catch (e: CancellationException) {
             throw e
