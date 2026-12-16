@@ -133,6 +133,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: code/android
           script: |
+            adb shell settings put global hide_error_dialogs 1
             adb reverse tcp:${{ env.PORT }} tcp:${{ env.PORT }}
             . "$CHAT_UMGEBUNG/umgebung" && ./gradlew :app:connectedDebugAndroidTest --console=plain -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.einladung="$CHAT_EINLADUNG" -Pandroid.testInstrumentationRunnerArguments.kontaktcode="$CHAT_KONTAKTCODE" || { adb pull /sdcard/Android/data/de.marlonmagdich.chat/files/bilder app/build/emulator-bilder; exit 1; }
             adb pull /sdcard/Android/data/de.marlonmagdich.chat/files/bilder app/build/emulator-bilder || true
