@@ -5,7 +5,9 @@ import de.marlonmagdich.chat.Anwendung
 import de.marlonmagdich.chat.BuildConfig
 import de.marlonmagdich.chat.logik.Adressen
 import de.marlonmagdich.chat.logik.AppModell
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -28,10 +30,27 @@ object Dienste {
         )
     }
 
-    /** FCM token → server once unlocked (AppModell.pushAnmelden). */
-    fun pushStarten(a: Anwendung) {
-        val bereich = MainScope()
-        Pushdienst.starten(a, { token -> bereich.launch { a.app.pushTokenErhalten(token) } }, { a.app.pushFehler = true })
+    private val pushBereich = MainScope()
+    private var pushWiederholung: Job? = null
+
+    /**
+     * FCM token → server once unlocked (AppModell.pushAnmelden). Google's services often fail once right
+     * after the installation (seen with the release build on a fresh emulator): retried after 30 s, 2 and
+     * 8 minutes, and by [Anwendung] whenever the app comes to the foreground.
+     */
+    fun pushStarten(a: Anwendung, versuch: Int = 0) {
+        pushWiederholung?.cancel()
+        Pushdienst.starten(a, { token -> pushBereich.launch { a.app.pushTokenErhalten(token) } }, {
+            a.app.pushFehler = true
+            if (versuch < 3) {
+                pushWiederholung?.cancel()
+                pushWiederholung = pushBereich.launch {
+                    delay(30_000L shl (2 * versuch))
+                    pushWiederholung = null
+                    pushStarten(a, versuch + 1)
+                }
+            }
+        })
     }
 
     fun biometrieVerfuegbar(c: Context) = Biometrie.verfuegbar(c)
