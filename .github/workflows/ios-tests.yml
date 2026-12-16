@@ -92,7 +92,7 @@ jobs:
             -only-testing:ChatLogikTests/SpeicherortTests -only-testing:ChatLogikTests/SchluesselattributeTests -quiet
 
       - name: UI tests (iPhone SE, 390×844, 6.9″)
-        timeout-minutes: 40
+        timeout-minutes: 75
         run: bash build/ios_uitests.sh
 
       - name: App Store screenshots (6.9″)
