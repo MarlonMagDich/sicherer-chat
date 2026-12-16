@@ -1,6 +1,6 @@
-# Code
+# mmd. chat – code
 
-The project's code is located here.
+Code of „mmd. chat“: Rust core and server, native Android and iOS apps. Users read only this name (D-39, guard `tests/name_pruefen.sh`); `sicherer-chat` / `SichererChat` remain technical names (paths, units, Xcode project, signing profile).
 
 ## Operations (BA-11)
 Production: https://chat.marlonmagdich.de – LXC 114 `sicherer-chat` (192.168.2.242, Debian 13, Docker), `/opt/sicherer-chat`, compose stack `server` + `cloudflared`. Only the Cloudflare tunnel reaches the app; no router port, the server port is bound to 127.0.0.1, nftables (`inet werkstatt`) allows only SSH from the LAN.
