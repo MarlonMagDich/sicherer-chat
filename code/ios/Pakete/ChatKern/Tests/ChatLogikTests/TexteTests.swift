@@ -7,7 +7,7 @@ final class TexteTests: XCTestCase {
     private func nachricht(eigen: Bool, einmal: Bool = true, geoeffnet: Bool = false, von: [String] = [],
                            text: String = "geheim", datei: DateiAnsicht? = nil) -> NachrichtAnsicht {
         NachrichtAnsicht(id: "n1", eigen: eigen, text: text, zeitMs: 0, zustand: eigen ? .gesendet : nil,
-                         absender: eigen ? nil : "anna", absenderMarke: "", absenderWarnung: nil, datei: datei,
+                         sendestatus: eigen ? .gesendet : nil, absender: eigen ? nil : "anna", absenderMarke: "", absenderWarnung: nil, datei: datei,
                          einmal: einmal, geoeffnet: geoeffnet, geoeffnetVon: von, unbekannt: false, loeschtInMs: 0, system: false)
     }
 

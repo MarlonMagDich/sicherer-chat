@@ -287,6 +287,8 @@ private class Bruecke(modell: AppModell) : Beobachter {
     override fun kontakteGeaendert() = m { meldenKontakte() }
     override fun chatGeaendert(gruppe: String) = m { meldenChat(gruppe) }
     override fun torGeaendert(status: TorStatus) = m { meldenTor(status) }
+    // Typing indicator (BA-33): refresh the chat for now; BA-34 shows `tipptGerade`.
+    override fun tippenGeaendert(gruppe: String) = m { meldenChat(gruppe) }
 }
 
 /**

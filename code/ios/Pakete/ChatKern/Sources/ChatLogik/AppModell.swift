@@ -273,6 +273,8 @@ final class Bruecke: Beobachter, @unchecked Sendable {
     func kontakteGeaendert() { Task { @MainActor [weak modell] in modell?.meldenKontakte() } }
     func chatGeaendert(gruppe: String) { Task { @MainActor [weak modell] in modell?.meldenChat(gruppe) } }
     func torGeaendert(status: TorStatus) { Task { @MainActor [weak modell] in modell?.meldenTor(status) } }
+    // Typing indicator (BA-33): refresh the chat for now; BA-34 shows `tipptGerade`.
+    func tippenGeaendert(gruppe: String) { Task { @MainActor [weak modell] in modell?.meldenChat(gruppe) } }
 }
 
 /// The app's data directory (store, Tor state, wrappers). Excluded from iCloud and computer
