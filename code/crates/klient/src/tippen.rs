@@ -139,22 +139,18 @@ impl Klient {
 
     fn ablauf_pruefen(self: &Arc<Self>, chat: &str) {
         let jetzt = self.jetzt_ms();
-        let z = self.tippen.lock().unwrap_or_else(|e| e.into_inner());
-        let abgelaufen = z
-            .empfangen
-            .get(chat)
-            .is_some_and(|m| m.values().any(|(_, bis)| *bis <= jetzt));
-        drop(z);
-        if abgelaufen {
-            self.tippen
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .empfangen
-                .get_mut(chat)
-                .map(|m| m.retain(|_, (_, bis)| *bis > jetzt));
-            if let Some(b) = &self.beobachter {
-                b.tippen_geaendert(chat.to_owned());
+        let abgelaufen = {
+            let mut z = self.tippen.lock().unwrap_or_else(|e| e.into_inner());
+            match z.empfangen.get_mut(chat) {
+                Some(m) if m.values().any(|(_, bis)| *bis <= jetzt) => {
+                    m.retain(|_, (_, bis)| *bis > jetzt);
+                    true
+                }
+                _ => false,
             }
+        };
+        if abgelaufen && let Some(b) = &self.beobachter {
+            b.tippen_geaendert(chat.to_owned());
         }
     }
 }
