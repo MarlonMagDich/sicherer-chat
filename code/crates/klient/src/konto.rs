@@ -28,6 +28,12 @@ pub struct Kontodaten {
     /// Muted chats and groups (synced to the own devices, R-33).
     #[serde(default)]
     pub stumm: BTreeSet<String>,
+    /// Global „Lesebestätigungen“ switch off (default on; synced, AE-23, `quittungen.rs`).
+    #[serde(default)]
+    pub quittungen_aus: bool,
+    /// Per-chat overrides of the switch (synced).
+    #[serde(default)]
+    pub quittungen_chats: BTreeMap<String, bool>,
 }
 
 impl Kontodaten {
@@ -208,6 +214,8 @@ pub async fn registrieren(
         },
         einladungen: BTreeMap::new(),
         stumm: BTreeSet::new(),
+        quittungen_aus: false,
+        quittungen_chats: BTreeMap::new(),
     };
     let verzeichnis = verzeichnis.to_owned();
     let passphrase = Zeroizing::new(passphrase.to_owned());

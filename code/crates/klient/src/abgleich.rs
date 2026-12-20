@@ -10,6 +10,8 @@
 //! - `einstellungen` → `{selbstloeschen}` (the self-destruct default)
 //! - `geraet:<MLS device id>` → `{name}` (device names; the server knows none)
 //! - `stumm:<chat id>` → `{an: true}` (BA-30, R-33: chat muted; unmuted = `null`)
+//! - `quittungen` → `{an}` and `quittungen:<chat id>` → `{an}` (BA-33, AE-23: read receipts
+//!   global / per chat; per chat `null` = follow the global switch)
 //! - `geoeffnet:<group id>:<message id>` → `{zeit}` (BA-19, AE-04: a one-time message was opened
 //!   on one own device; the others delete it too)
 //!
@@ -138,6 +140,7 @@ pub fn eintrag_lesen(x: &Value) -> Option<Eintrag> {
         || (s == "einstellungen" && einstellungen_lesen(&w).is_some())
         || (art == "geraet" && geraetename_lesen(&w).is_some())
         || (art == crate::stumm::ART && crate::stumm::wert_gueltig(&w))
+        || (art == crate::quittungen::ART && crate::quittungen::wert_gueltig(&w))
         || (art == "geoeffnet" && w.get("zeit").and_then(Value::as_f64).is_some());
     gueltig.then(|| Eintrag {
         s: s.to_owned(),

@@ -161,6 +161,9 @@ fn anwenden(l: &mut Lauf<'_>, e: &Eintrag) -> Ergebnis<()> {
             }
         }
         crate::stumm::ART => crate::stumm::anwenden(l, id, &e.w)?,
+        crate::quittungen::ART => {
+            crate::quittungen::anwenden(l, (!id.is_empty()).then_some(id), &e.w)?
+        }
         "geoeffnet" if !e.w.is_null() => {
             if let Some((gruppe, nachricht)) = id.split_once(':') {
                 einmal::geoeffnet_anwenden(l, gruppe, nachricht)?;

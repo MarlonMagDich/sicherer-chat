@@ -35,6 +35,10 @@ impl Teilnahme {
     pub fn ist_konto(&self) -> bool {
         matches!(self.partner, Partner::Konto)
     }
+
+    pub fn ist_kontakt(&self) -> bool {
+        matches!(self.partner, Partner::Kontakt(_))
+    }
 }
 
 pub fn nicht_gefunden() -> KlientFehler {

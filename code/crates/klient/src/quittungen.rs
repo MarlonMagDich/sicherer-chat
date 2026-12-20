@@ -1,0 +1,292 @@
+//! Read receipts and typing switch „Lesebestätigungen“ (R-35, D-40, AE-23). One switch global
+//! (default on) plus an optional per-chat override; it covers the typing indicator too. Both
+//! live in the account data (`Kontodaten::quittungen_aus`, `quittungen_chats`, encrypted) and
+//! travel to the own devices as sync items `quittungen` → `{an}` (global) and
+//! `quittungen:<chat id>` → `{an}` (per chat; `null` = follow the global switch). Old clients
+//! drop the unknown items.
+//!
+//! Coupling: every `gelesen`/`tippt` carries the sender's own effective flag; a side that is off
+//! sends neither, ignores incoming ones and drops the stored read state, so with one side off
+//! both sides see nothing. When a chat turns off on this device it sends one last `gelesen`
+//! with `an: false` (no position), so the other side drops what it knows too. Groups: the same
+//! per member (each member's flag travels with its own signals).
+
+use serde_json::{Value, json};
+
+use crate::Klient;
+use crate::fehler::{Ergebnis, KlientFehler};
+use crate::nachrichten::inhalt::{Chat, Inhalt, neue_id};
+use crate::nachrichten::{Lauf, chat_laden, chat_sichern, mit_lauf, teilnahme};
+use crate::sperre::Entsperrt;
+use crate::{konto, kontogruppe};
+
+/// Sync item key of the global switch and prefix of the per-chat items.
+pub const ART: &str = "quittungen";
+
+pub fn schluessel(chat: Option<&str>) -> String {
+    match chat {
+        Some(c) => format!("{ART}:{c}"),
+        None => ART.to_owned(),
+    }
+}
+
+/// Valid item value (`null` is valid for every key: per chat = follow the global switch).
+pub fn wert_gueltig(w: &Value) -> bool {
+    w.get("an").and_then(Value::as_bool).is_some()
+}
+
+/// The global switch.
+pub fn global_an(e: &Entsperrt) -> bool {
+    !e.daten.quittungen_aus
+}
+
+/// This device's effective switch for a chat (per-chat override, else the global one).
+pub fn eigen_an(e: &Entsperrt, chat: &str) -> bool {
+    e.daten
+        .quittungen_chats
+        .get(chat)
+        .copied()
+        .unwrap_or_else(|| global_an(e))
+}
+
+/// Whether this side may send `gelesen`/`tippt` into `c`: own switch on and (1:1) the contact
+/// has not reported it off.
+pub fn senden_erlaubt(e: &Entsperrt, c: &Chat) -> Ergebnis<bool> {
+    if !eigen_an(e, &c.gruppe) {
+        return Ok(false);
+    }
+    let t = teilnahme::teilnahme(e, &c.gruppe)?;
+    Ok(!(t.ist_kontakt() && !c.quittungen_aus_von.is_empty()))
+}
+
+/// The id of the newest message from someone else (the position a `gelesen` reports).
+pub fn neueste_fremde(c: &Chat) -> Option<&str> {
+    c.nachrichten
+        .iter()
+        .rev()
+        .find(|n| !n.eigen && !n.system)
+        .map(|n| n.id.as_str())
+}
+
+/// Queues a `gelesen` up to the newest message from someone else, if allowed and new. True if
+/// one was queued.
+pub fn gelesen_einreihen(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<bool> {
+    if !senden_erlaubt(l.e, c)? {
+        return Ok(false);
+    }
+    let Some(bis) = neueste_fremde(c).map(str::to_owned) else {
+        return Ok(false);
+    };
+    if c.gelesen_gesendet.as_deref() == Some(bis.as_str()) {
+        return Ok(false);
+    }
+    c.steuer_ausgang.push(
+        Inhalt::Gelesen {
+            id: neue_id()?,
+            zeit: l.jetzt(),
+            bis: Some(bis.clone()),
+            an: true,
+        }
+        .json(),
+    );
+    c.gelesen_gesendet = Some(bis);
+    Ok(true)
+}
+
+/// The effective switch of a chat changed on this device (`von` → `zu`). Off: drop the stored
+/// read state, forget pending signals and (only on the device that made the change, `melden`)
+/// queue one `gelesen` with `an: false`. On: report the current position.
+fn umgeschaltet(l: &mut Lauf<'_>, chat: &str, von: bool, zu: bool, melden: bool) -> Ergebnis<()> {
+    if von == zu {
+        return Ok(());
+    }
+    let mut c = chat_laden(l, chat)?;
+    if zu {
+        c.gelesen_gesendet = None;
+        if melden {
+            gelesen_einreihen(l, &mut c)?;
+        }
+    } else {
+        c.gelesen_von.clear();
+        c.gelesen_gesendet = None;
+        c.steuer_ausgang
+            .retain(|i| i.get("art").and_then(Value::as_str) != Some("gelesen"));
+        if melden {
+            c.steuer_ausgang.push(
+                Inhalt::Gelesen {
+                    id: neue_id()?,
+                    zeit: l.jetzt(),
+                    bis: None,
+                    an: false,
+                }
+                .json(),
+            );
+        }
+    }
+    l.tippen.push((chat.to_owned(), None));
+    l.geaendert.insert(chat.to_owned());
+    chat_sichern(l, &c)
+}
+
+/// Effective switch of every chat (to compare before/after a global change).
+fn alle_effektiv(e: &Entsperrt) -> Ergebnis<Vec<(String, bool)>> {
+    Ok(teilnahme::alle_chats(e)?
+        .into_iter()
+        .filter(|g| {
+            teilnahme::finden(e, g)
+                .ok()
+                .flatten()
+                .is_some_and(|t| !t.ist_konto())
+        })
+        .map(|g| {
+            let an = eigen_an(e, &g);
+            (g, an)
+        })
+        .collect())
+}
+
+fn global_uebernehmen(l: &mut Lauf<'_>, an: bool, melden: bool) -> Ergebnis<bool> {
+    if global_an(l.e) == an {
+        return Ok(false);
+    }
+    let vorher = alle_effektiv(l.e)?;
+    l.e.daten.quittungen_aus = !an;
+    konto::speichern(l.e)?;
+    for (g, war) in vorher {
+        let ist = eigen_an(l.e, &g);
+        umgeschaltet(l, &g, war, ist, melden)?;
+    }
+    Ok(true)
+}
+
+fn chat_uebernehmen(
+    l: &mut Lauf<'_>,
+    chat: &str,
+    an: Option<bool>,
+    melden: bool,
+) -> Ergebnis<bool> {
+    if l.e.daten.quittungen_chats.get(chat).copied() == an {
+        return Ok(false);
+    }
+    let war = eigen_an(l.e, chat);
+    match an {
+        Some(a) => l.e.daten.quittungen_chats.insert(chat.to_owned(), a),
+        None => l.e.daten.quittungen_chats.remove(chat),
+    };
+    konto::speichern(l.e)?;
+    let ist = eigen_an(l.e, chat);
+    umgeschaltet(l, chat, war, ist, melden)?;
+    Ok(true)
+}
+
+/// Sets the global switch here and queues the item for the own devices.
+pub fn global_setzen(l: &mut Lauf<'_>, an: bool) -> Ergebnis<()> {
+    if global_uebernehmen(l, an, true)? {
+        kontogruppe::eintrag_setzen(l, &schluessel(None), json!({ "an": an }))?;
+    }
+    Ok(())
+}
+
+/// Sets (`Some`) or clears (`None`, follow the global switch) the override of a chat.
+pub fn chat_setzen(l: &mut Lauf<'_>, chat: &str, an: Option<bool>) -> Ergebnis<()> {
+    let t = teilnahme::finden(l.e, chat)?;
+    if t.as_ref().is_none_or(|t| t.ist_konto()) {
+        return Err(KlientFehler::eingabe("Diesen Chat gibt es nicht mehr."));
+    }
+    if chat_uebernehmen(l, chat, an, true)? {
+        let wert = an.map_or(Value::Null, |a| json!({ "an": a }));
+        kontogruppe::eintrag_setzen(l, &schluessel(Some(chat)), wert)?;
+    }
+    Ok(())
+}
+
+/// Applies a winning sync item from another own device (`chat` = `None` for the global item).
+pub fn anwenden(l: &mut Lauf<'_>, chat: Option<&str>, w: &Value) -> Ergebnis<()> {
+    let an = w.get("an").and_then(Value::as_bool);
+    match chat {
+        None => {
+            global_uebernehmen(l, an.unwrap_or(true), false)?;
+        }
+        Some(c) => {
+            if teilnahme::finden(l.e, c)?.is_some() {
+                chat_uebernehmen(l, c, an, false)?;
+            } else {
+                // Chat not here (yet): keep the override for when it arrives.
+                match an {
+                    Some(a) => l.e.daten.quittungen_chats.insert(c.to_owned(), a),
+                    None => l.e.daten.quittungen_chats.remove(c),
+                };
+                konto::speichern(l.e)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Read-receipt setting of one chat for the UI.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Quittungseinstellung {
+    /// Own effective switch in this chat.
+    pub an: bool,
+    /// Per-chat override (`None` = follows the global switch).
+    pub eigene_wahl: Option<bool>,
+    /// 1:1: the contact has turned read receipts off, so neither side sees any.
+    pub partner_aus: bool,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Klient {
+    /// Global switch „Lesebestätigungen“ (also covers the typing indicator; default on).
+    pub async fn quittungen(&self) -> Ergebnis<bool> {
+        if self.ist_attrappe() {
+            return Ok(true);
+        }
+        Ok(global_an(&*self.offen().await?))
+    }
+
+    /// Sets the global switch on all own devices.
+    pub async fn quittungen_setzen(&self, an: bool) -> Ergebnis<()> {
+        mit_lauf!(self, l, {
+            global_setzen(&mut l, an)?;
+            Ok::<_, KlientFehler>(())
+        })?;
+        self.ausgang_anstossen_alle();
+        Ok(())
+    }
+
+    /// Read-receipt setting of a chat.
+    pub async fn chat_quittungen(&self, gruppe: String) -> Ergebnis<Quittungseinstellung> {
+        mit_lauf!(self, l, {
+            teilnahme::teilnahme(l.e, &gruppe)?;
+            let c = chat_laden(&l, &gruppe)?;
+            Ok(Quittungseinstellung {
+                an: eigen_an(l.e, &gruppe),
+                eigene_wahl: l.e.daten.quittungen_chats.get(&gruppe).copied(),
+                partner_aus: teilnahme::teilnahme(l.e, &gruppe)?.ist_kontakt()
+                    && !c.quittungen_aus_von.is_empty(),
+            })
+        })
+    }
+
+    /// Sets the per-chat override (`None` = follow the global switch) on all own devices.
+    pub async fn chat_quittungen_setzen(&self, gruppe: String, an: Option<bool>) -> Ergebnis<()> {
+        mit_lauf!(self, l, chat_setzen(&mut l, &gruppe, an))?;
+        self.ausgang_anstossen(gruppe);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn werte() {
+        assert!(wert_gueltig(&json!({ "an": true })));
+        assert!(wert_gueltig(&json!({ "an": false })));
+        assert!(!wert_gueltig(&json!({})));
+        assert!(!wert_gueltig(&Value::Null));
+        assert_eq!(schluessel(None), "quittungen");
+        assert_eq!(schluessel(Some("abc")), "quittungen:abc");
+    }
+}

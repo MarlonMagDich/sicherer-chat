@@ -257,6 +257,8 @@ impl Klient {
             einstellungen: Einstellungen::default(),
             einladungen: Default::default(),
             stumm: Default::default(),
+            quittungen_aus: false,
+            quittungen_chats: Default::default(),
         };
         self.sperren().await;
         let (v, argon2) = (self.verzeichnis().to_owned(), self.argon2);
