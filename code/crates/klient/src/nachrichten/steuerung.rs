@@ -9,12 +9,23 @@
 //! - `schutzstatus`: the sender device's screenshot protection is on/off; members keep a list of
 //!   devices without protection for the chat warning. Queued on change and in every new chat
 //!   (sync compares the stored own state with what each chat got last).
+//! - `gelesen` (AE-23): the sender read up to message `bis`; stored per member while read
+//!   receipts are on for both sides (`quittungen.rs`), `an: false` drops it.
+//! - `tippt` (AE-23): typing start/stop, only over the ephemeral relay request `tippt` (never in
+//!   a mailbox); kept in memory for 6 s (`tippen.rs`).
 
+use serde_json::json;
+
+use crate::api::{aus_b64, b64};
 use crate::fehler::{Ergebnis, KlientFehler};
 use crate::nachrichten::empfangen::Absender;
-use crate::nachrichten::inhalt::{Chat, Inhalt, MAX_BESCHREIBUNG, Nachricht, datei_name, neue_id};
+use crate::nachrichten::inhalt::{
+    Chat, Inhalt, Lesestand, MAX_BESCHREIBUNG, Nachricht, datei_name, neue_id,
+};
 use crate::nachrichten::teilnahme::{Partner, Teilnahme};
 use crate::nachrichten::{Lauf, chat_laden, chat_sichern, senden, teilnahme};
+use crate::tippen::Tippsignal;
+use crate::{konto, quittungen};
 
 /// Store record of the own screenshot protection state (set by the app).
 const SCHUTZ: &str = "schutzstatus";
@@ -115,6 +126,7 @@ fn systemzeile(l: &Lauf<'_>, id: String, zeit: u64, eigen: bool, text: String) -
         einmal: None,
         unbekannt: false,
         system: true,
+        fehler: false,
     }
 }
 
@@ -259,6 +271,131 @@ pub fn ohne_schutz_namen(c: &Chat) -> Vec<String> {
     v.sort();
     v.dedup();
     v
+}
+
+/// Account identity behind a signal: the group member or the 1:1 contact.
+fn identitaet(t: &Teilnahme, absender: Option<&Absender>) -> Option<String> {
+    match (&t.partner, absender) {
+        (_, Some(a)) => Some(a.identitaet.clone()),
+        (Partner::Kontakt(k), None) => Some(k.identitaet.clone()),
+        _ => None,
+    }
+}
+
+/// Applies a received `gelesen` (AE-23). Own devices' receipts change nothing here. `an: false`
+/// drops the member's read position; a position counts only while this side is on too.
+/// Returns whether the chat changed.
+pub fn gelesen_anwenden(
+    l: &mut Lauf<'_>,
+    c: &mut Chat,
+    t: &Teilnahme,
+    bis: Option<String>,
+    an: bool,
+    eigen: bool,
+    absender: Option<&Absender>,
+) -> Ergebnis<bool> {
+    let Some(wer) = identitaet(t, absender).filter(|_| !eigen) else {
+        return Ok(false);
+    };
+    if !an {
+        let weg = c.gelesen_von.remove(&wer).is_some();
+        let neu = c.quittungen_aus_von.insert(wer);
+        if neu {
+            // Report the position again once the member is back on.
+            c.gelesen_gesendet = None;
+        }
+        return Ok(weg || neu);
+    }
+    let mut geaendert = false;
+    if c.quittungen_aus_von.remove(&wer) {
+        geaendert = true;
+        quittungen::gelesen_einreihen(l, c)?;
+    }
+    if !quittungen::eigen_an(l.e, &c.gruppe) {
+        return Ok(geaendert);
+    }
+    let Some(bis) = bis else {
+        return Ok(geaendert);
+    };
+    let Some(neu) = c.nachrichten.iter().position(|n| n.id == bis) else {
+        return Ok(geaendert);
+    };
+    let alt = c
+        .gelesen_von
+        .get(&wer)
+        .and_then(|s| c.nachrichten.iter().position(|n| n.id == s.bis));
+    if alt.is_none_or(|a| neu > a) {
+        let zeit = l.jetzt();
+        c.gelesen_von.insert(wer, Lesestand { bis, zeit });
+        geaendert = true;
+    }
+    Ok(geaendert)
+}
+
+/// Applies a received `tippt` (memory only, reported after the run). Ignored from own devices
+/// and while either side is off.
+pub fn tippt_anwenden(
+    l: &mut Lauf<'_>,
+    c: &Chat,
+    t: &Teilnahme,
+    tippt: bool,
+    an: bool,
+    eigen: bool,
+    absender: Option<&Absender>,
+) {
+    let Some(wer) = identitaet(t, absender).filter(|_| !eigen) else {
+        return;
+    };
+    let tippt = tippt && an && quittungen::eigen_an(l.e, &c.gruppe);
+    let name = anzeigename(t, absender);
+    l.tippen
+        .push((c.gruppe.clone(), Some(Tippsignal { wer, name, tippt })));
+}
+
+/// A message from `absender` arrived: it stopped typing.
+pub fn tippen_beendet(l: &mut Lauf<'_>, c: &Chat, t: &Teilnahme, absender: Option<&Absender>) {
+    if let Some(wer) = identitaet(t, absender) {
+        let name = anzeigename(t, absender);
+        l.tippen.push((
+            c.gruppe.clone(),
+            Some(Tippsignal {
+                wer,
+                name,
+                tippt: false,
+            }),
+        ));
+    }
+}
+
+/// Encrypts a `tippt` for chat `gruppe` and hands it to the relay as an ephemeral signal (relay
+/// request `tippt`: online members only, never stored, no push). Nothing happens while read
+/// receipts are off, the chat cannot send or the relay is not connected (never queued).
+pub async fn tippen_senden(l: &mut Lauf<'_>, gruppe: &str, tippt: bool) -> Ergebnis<()> {
+    let t = teilnahme::teilnahme(l.e, gruppe)?;
+    if t.ist_konto() || t.pausiert {
+        return Ok(());
+    }
+    let c = chat_laden(l, gruppe)?;
+    if c.beendet
+        || c.gestoert
+        || c.offener_commit.is_some()
+        || !quittungen::senden_erlaubt(l.e, &c)?
+        || !l.relais.ist_verbunden().await
+    {
+        return Ok(());
+    }
+    let i = Inhalt::Tippt {
+        id: neue_id()?,
+        zeit: l.jetzt(),
+        tippt,
+        an: true,
+    };
+    let g = aus_b64(gruppe)?;
+    let daten = l.e.kern.senden(&g, &i.kodieren())?;
+    konto::speichern(l.e)?;
+    let mut a = t.ziel();
+    a["daten"] = json!(b64(&daten));
+    l.relais.anfrage(l.api, l.e, "tippt", a).await.map(|_| ())
 }
 
 #[cfg(test)]

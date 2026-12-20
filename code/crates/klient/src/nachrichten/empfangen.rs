@@ -33,6 +33,17 @@ pub fn abholen_jetzt<'b>(l: &'b mut Lauf<'_>, c: &'b mut Chat) -> BoxFuture<'b, 
     .boxed()
 }
 
+/// An ephemeral relay signal (`tippt`, AE-23) for chat `c`: decrypt, check the sender like a
+/// mailbox item, accept only `tippt`. A failure (other epoch, replay) is dropped silently and
+/// never marks the chat disturbed.
+pub fn fluechtig_verarbeiten(l: &mut Lauf<'_>, c: &mut Chat, daten: &[u8]) -> Ergebnis<()> {
+    if c.beendet || c.gestoert || !kern::nachricht::ist_anwendung(daten) {
+        return Ok(());
+    }
+    verarbeiten(l, c, daten, false, None, true)?;
+    konto::speichern(l.e)
+}
+
 async fn abholen_basis(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
     if c.beendet {
         return Ok(());
@@ -80,7 +91,7 @@ async fn abholen_basis(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
             }
             let Ok(d) = aus_b64(daten) else { continue };
             let epoche = x.get("epoche").and_then(Value::as_u64);
-            if verarbeiten(l, c, &d, commit, epoche)? {
+            if verarbeiten(l, c, &d, commit, epoche, false)? {
                 geaendert = true;
             }
         }
@@ -121,6 +132,7 @@ fn verarbeiten(
     daten: &[u8],
     ist_commit: bool,
     epoche: Option<u64>,
+    fluechtig: bool,
 ) -> Ergebnis<bool> {
     use kern::gruppe::Eingang;
     use kern::nachricht::Empfangen;
@@ -181,6 +193,10 @@ fn verarbeiten(
     let Some(inhalt) = Inhalt::lesen(&daten) else {
         return Ok(false);
     };
+    // `tippt` only over the ephemeral relay, and nothing else over it (AE-23).
+    if fluechtig != matches!(inhalt, Inhalt::Tippt { .. }) {
+        return Ok(false);
+    }
     let absender = (matches!(t.partner, Partner::Gruppe(_)) && !eigen).then(|| Absender {
         name: m.benutzername.clone(),
         identitaet: b64(&m.identitaet),
@@ -244,6 +260,13 @@ fn inhalt_anwenden(
                 eigen,
             ));
         }
+        Inhalt::Gelesen { bis, an, .. } => {
+            return steuerung::gelesen_anwenden(l, c, t, bis, an, eigen, absender.as_ref());
+        }
+        Inhalt::Tippt { tippt, an, .. } => {
+            steuerung::tippt_anwenden(l, c, t, tippt, an, eigen, absender.as_ref());
+            return Ok(false);
+        }
         Inhalt::Text {
             id,
             zeit,
@@ -262,6 +285,10 @@ fn inhalt_anwenden(
     if c.nachrichten.iter().any(|n| n.id == id) {
         return Ok(false);
     }
+    let absender_fuer_tippen = absender.as_ref().map(|a| Absender {
+        name: a.name.clone(),
+        identitaet: a.identitaet.clone(),
+    });
     let mut n = Nachricht {
         id,
         eigen,
@@ -278,6 +305,7 @@ fn inhalt_anwenden(
         einmal: einmal.then(Einmal::default),
         unbekannt,
         system: false,
+        fehler: false,
     };
     if einmal {
         // The sender side (own other devices too) keeps only the placeholder; a message already
@@ -295,6 +323,7 @@ fn inhalt_anwenden(
     }
     if !eigen {
         l.eingegangen.insert(c.gruppe.clone());
+        steuerung::tippen_beendet(l, c, t, absender_fuer_tippen.as_ref());
     }
     c.nachrichten.push(n);
     c.nachrichten.sort_by_key(|n| n.zeit);

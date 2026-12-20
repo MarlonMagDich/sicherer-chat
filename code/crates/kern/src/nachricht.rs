@@ -20,6 +20,18 @@ pub enum Empfangen {
     Gruppe(Eingang),
 }
 
+/// Whether `bytes` is an MLS application message (content type from the clear header, nothing
+/// decrypted). The ephemeral relay path of the clients (AE-23) accepts nothing else, so no
+/// proposal or commit reaches only the online members.
+pub fn ist_anwendung(bytes: &[u8]) -> bool {
+    use openmls::prelude::tls_codec::DeserializeBytes as _;
+    use openmls::prelude::{ContentType, MlsMessageIn};
+    MlsMessageIn::tls_deserialize_exact_bytes(bytes)
+        .ok()
+        .and_then(|m| m.try_into_protocol_message().ok())
+        .is_some_and(|m| m.content_type() == ContentType::Application)
+}
+
 /// Encrypts `daten` for the group (padded PrivateMessage).
 pub fn senden(gruppe: &mut Gruppe, a: &Anbieter, g: &Geraet, daten: &[u8]) -> Ergebnis<Vec<u8>> {
     senden_mit_version(gruppe, a, g, VERSION, daten)

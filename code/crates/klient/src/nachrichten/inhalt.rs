@@ -7,7 +7,9 @@
 //! content, so the server sees no difference. Version 3 (BA-31, AE-21) adds voice messages
 //! `{"v":3,"art":"sprache","id","zeit","text":"","datei":{…,"dauer":<s>},"einmal"?}`. A content
 //! with a higher version (valid id and time) is kept as a placeholder („neuere App-Version
-//! nötig“) instead of being dropped.
+//! nötig“) instead of being dropped. Chat signals (AE-23) are v2 kinds that older cores drop:
+//! `{"art":"gelesen","bis"?,"an"}` and `{"art":"tippt","tippt","an"}` (the latter only over the
+//! ephemeral relay).
 
 use std::collections::BTreeMap;
 
@@ -91,6 +93,9 @@ pub struct Nachricht {
     /// System line (screenshot notice, AE-20): `text` is the finished German line.
     #[serde(default)]
     pub system: bool,
+    /// Own message that cannot be sent (chat ended or disturbed, server refused it).
+    #[serde(default)]
+    pub fehler: bool,
 }
 
 /// Own commit deposited without a known outcome.
@@ -167,6 +172,25 @@ pub struct Chat {
     /// Own screenshot protection state last queued in this chat (sent again on change).
     #[serde(default)]
     pub schutz_gesendet: Option<bool>,
+    /// Read positions of the other members (account identity base64url → last message read),
+    /// only kept while read receipts are on for both (AE-23).
+    #[serde(default)]
+    pub gelesen_von: BTreeMap<String, Lesestand>,
+    /// Members (account identity) who reported read receipts off.
+    #[serde(default)]
+    pub quittungen_aus_von: std::collections::BTreeSet<String>,
+    /// Last position this device reported with `gelesen`.
+    #[serde(default)]
+    pub gelesen_gesendet: Option<String>,
+}
+
+/// Read position of one member.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lesestand {
+    /// Id of the newest message from others the member has read.
+    pub bis: String,
+    /// Local receive time of the receipt (ms).
+    pub zeit: u64,
 }
 
 pub fn chat_name(gruppe: &str) -> String {
@@ -232,7 +256,26 @@ pub enum Inhalt {
         bildschirmschutz: bool,
     },
     /// Newer content version: shown as a placeholder.
-    Unbekannt { id: String, zeit: u64 },
+    /// Read receipt (v2, AE-23): the sender has read up to message `bis`; `an` = its effective
+    /// „Lesebestätigungen“ switch (`an: false` comes without `bis`: drop what you know).
+    Gelesen {
+        id: String,
+        zeit: u64,
+        bis: Option<String>,
+        an: bool,
+    },
+    /// Typing start/stop (v2, AE-23): only relayed ephemerally (`tippt` relay request), never
+    /// stored; `an` as for `Gelesen`.
+    Tippt {
+        id: String,
+        zeit: u64,
+        tippt: bool,
+        an: bool,
+    },
+    Unbekannt {
+        id: String,
+        zeit: u64,
+    },
 }
 
 impl Inhalt {
@@ -246,6 +289,8 @@ impl Inhalt {
             | Self::Loeschen { id, .. }
             | Self::Bildschirmfoto { id, .. }
             | Self::Schutzstatus { id, .. }
+            | Self::Gelesen { id, .. }
+            | Self::Tippt { id, .. }
             | Self::Unbekannt { id, .. } => id,
         }
     }
@@ -320,6 +365,21 @@ impl Inhalt {
                 bildschirmschutz,
             } => {
                 json!({"v": 2, "art": "schutzstatus", "id": id, "zeit": zeit, "bildschirmschutz": bildschirmschutz})
+            }
+            Self::Gelesen { id, zeit, bis, an } => {
+                let mut v = json!({"v": 2, "art": "gelesen", "id": id, "zeit": zeit, "an": an});
+                if let Some(b) = bis {
+                    v["bis"] = json!(b);
+                }
+                v
+            }
+            Self::Tippt {
+                id,
+                zeit,
+                tippt,
+                an,
+            } => {
+                json!({"v": 2, "art": "tippt", "id": id, "zeit": zeit, "tippt": tippt, "an": an})
             }
             Self::Unbekannt { id, zeit } => json!({"v": VERSION + 1, "id": id, "zeit": zeit}),
         }
@@ -433,6 +493,21 @@ impl Inhalt {
                     },
                 )
             }
+            "gelesen" if version >= 2 => {
+                let an = o.get("an")?.as_bool()?;
+                let bis = match o.get("bis") {
+                    None | Some(Value::Null) => None,
+                    Some(b) => Some(b.as_str().filter(|i| id_gueltig(i))?.to_owned()),
+                };
+                // `an: true` always names a position.
+                (!an || bis.is_some()).then_some(Self::Gelesen { id, zeit, bis, an })
+            }
+            "tippt" if version >= 2 => Some(Self::Tippt {
+                id,
+                zeit,
+                tippt: o.get("tippt")?.as_bool()?,
+                an: o.get("an")?.as_bool()?,
+            }),
             "schutzstatus" if version >= 2 => Some(Self::Schutzstatus {
                 id,
                 zeit,
