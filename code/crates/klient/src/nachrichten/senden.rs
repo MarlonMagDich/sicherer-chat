@@ -63,6 +63,7 @@ pub fn einreihen(
         einmal: einmal.then(Default::default),
         unbekannt: false,
         system: false,
+        fehler: false,
     };
     c.nachrichten.push(n.clone());
     c.aktivitaet = jetzt;
@@ -107,6 +108,43 @@ pub fn regel_einreihen(l: &mut Lauf<'_>, gruppe: &str, regel: Option<Regel>) -> 
     chat_sichern(l, &c)
 }
 
+/// An own message still to send (not given up, AE-23).
+fn wartet(n: &Nachricht) -> bool {
+    n.zustand == Some(Zustellung::WirdGesendet) && !n.fehler
+}
+
+/// Whether a send error is permanent (the message gets `Sendestatus::Fehler`); network trouble,
+/// rate limits and epoch races are retried.
+fn endgueltig(f: &KlientFehler) -> bool {
+    matches!(f.code(), Some("nicht_gefunden" | "zu_gross"))
+}
+
+/// Marks every waiting message of a chat that can no longer send as failed.
+fn wartende_aufgeben(l: &mut Lauf<'_>, c: &mut Chat) {
+    let mut geaendert = false;
+    for n in c.nachrichten.iter_mut().filter(|n| wartet(n)) {
+        n.fehler = true;
+        geaendert = true;
+    }
+    if geaendert {
+        l.geaendert.insert(c.gruppe.clone());
+    }
+}
+
+/// Queues a failed own message again („Erneut senden“).
+pub fn erneut(l: &mut Lauf<'_>, gruppe: &str, id: &str) -> Ergebnis<()> {
+    teilnahme::teilnahme(l.e, gruppe)?;
+    let mut c = chat_laden(l, gruppe)?;
+    let n = c
+        .nachrichten
+        .iter_mut()
+        .find(|n| n.id == id && n.eigen && n.fehler)
+        .ok_or_else(|| KlientFehler::eingabe("Diese Nachricht gibt es nicht mehr."))?;
+    n.fehler = false;
+    l.geaendert.insert(c.gruppe.clone());
+    chat_sichern(l, &c)
+}
+
 /// Queues a control message (e.g. „geöffnet“) in a chat.
 pub fn steuer_einreihen(l: &mut Lauf<'_>, gruppe: &str, i: &Inhalt) -> Ergebnis<()> {
     let mut c = chat_laden(l, gruppe)?;
@@ -127,16 +165,18 @@ pub async fn ausgang(l: &mut Lauf<'_>, gruppe: &str) -> Ergebnis<()> {
 pub fn hat_ausgang(l: &Lauf<'_>, c: &Chat, t: &Teilnahme) -> Ergebnis<bool> {
     Ok(!c.welcome_ausgang.is_empty()
         || !c.steuer_ausgang.is_empty()
-        || c.nachrichten
-            .iter()
-            .any(|n| n.zustand == Some(Zustellung::WirdGesendet))
+        || c.nachrichten.iter().any(wartet)
         || (t.ist_konto() && !abgleich::stand_lesen(&l.e.tresor)?.ausgang.is_empty()))
 }
 
 pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
     welcomes_senden(l, c).await?;
     let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
-    if c.beendet || c.gestoert || !hat_ausgang(l, c, &t)? {
+    if c.beendet || c.gestoert {
+        wartende_aufgeben(l, c);
+        return Ok(());
+    }
+    if !hat_ausgang(l, c, &t)? {
         return Ok(());
     }
     // Process everything pending first, so we encrypt in the newest epoch; a commit with an
@@ -146,6 +186,7 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
     }
     abholen_jetzt(l, c).await?;
     if c.gestoert || c.beendet {
+        wartende_aufgeben(l, c);
         return Ok(());
     }
     while let Some(i) = c.steuer_ausgang.first().cloned() {
@@ -172,11 +213,7 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
             abgleich::stand_schreiben(&l.e.tresor, &s)?;
         }
     }
-    while let Some(pos) = c
-        .nachrichten
-        .iter()
-        .position(|n| n.zustand == Some(Zustellung::WirdGesendet))
-    {
+    while let Some(pos) = c.nachrichten.iter().position(wartet) {
         let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
         if t.pausiert {
             return Ok(());
@@ -198,7 +235,24 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
             },
         };
         let (id, einmal) = (n.id.clone(), n.einmal.is_some());
-        let seq = einwerfen_inhalt(l, c, &i.json()).await?;
+        let seq = match einwerfen_inhalt(l, c, &i.json()).await {
+            Ok(seq) => seq,
+            Err(f) if c.beendet => {
+                wartende_aufgeben(l, c);
+                chat_sichern(l, c)?;
+                return Err(f);
+            }
+            Err(f) if endgueltig(&f) => {
+                if let Some(n) = c.nachrichten.iter_mut().find(|n| n.id == id) {
+                    n.fehler = true;
+                }
+                l.geaendert.insert(c.gruppe.clone());
+                chat_sichern(l, c)?;
+                continue;
+            }
+            Err(f) => return Err(f),
+        };
+        l.geaendert.insert(c.gruppe.clone());
         if let Some(n) = c.nachrichten.iter_mut().find(|n| n.id == id) {
             n.zustand = Some(Zustellung::Gesendet);
             n.seq = Some(seq);

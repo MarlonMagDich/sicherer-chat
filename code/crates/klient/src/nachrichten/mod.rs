@@ -31,6 +31,7 @@ use crate::kontakte::{self, Kontakt};
 use crate::relais::Relais;
 use crate::selbstloeschen::{self, Regel, loeschzeit};
 use crate::sperre::Entsperrt;
+use crate::tippen::Tippsignal;
 use crate::{Klient, beziehung, einmal, geraeteabgleich, kontogruppe};
 use inhalt::{Chat, Nachricht, Zustellung, chat_name, datei_name};
 
@@ -53,6 +54,8 @@ pub struct Lauf<'a> {
     pub konto_senden: bool,
     /// A valid remote wipe command arrived (`fernloeschen.rs`).
     pub loeschbefehl: bool,
+    /// Typing signals of this run (`None` = clear the chat), memory only (`tippen.rs`).
+    pub tippen: Vec<(String, Option<Tippsignal>)>,
 }
 
 /// What a run reports to the UI after the state lock is released.
@@ -61,6 +64,7 @@ pub struct Meldungen {
     pub chats: BTreeSet<String>,
     pub kontakte: bool,
     pub loeschbefehl: bool,
+    pub tippen: Vec<(String, Option<Tippsignal>)>,
 }
 
 impl<'a> Lauf<'a> {
@@ -76,6 +80,7 @@ impl<'a> Lauf<'a> {
             festschreibend: BTreeSet::new(),
             konto_senden: false,
             loeschbefehl: false,
+            tippen: Vec::new(),
         }
     }
 
@@ -93,6 +98,7 @@ impl<'a> Lauf<'a> {
             chats: self.geaendert,
             kontakte: self.kontakte_geaendert,
             loeschbefehl: self.loeschbefehl || self.e.fernloeschen,
+            tippen: self.tippen,
         }
     }
 }
@@ -120,6 +126,9 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         gestoert: false,
         ohne_schutz: Default::default(),
         schutz_gesendet: None,
+        gelesen_von: Default::default(),
+        quittungen_aus_von: Default::default(),
+        gelesen_gesendet: None,
     })
 }
 
@@ -197,6 +206,61 @@ pub struct DateiAnsicht {
     pub dauer: Option<u32>,
 }
 
+/// Send state of an own message (AE-23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Sendestatus {
+    /// Queued, goes out in the background (retried until it works).
+    Sendet,
+    Gesendet,
+    Gelesen,
+    /// Cannot be sent (chat ended or disturbed, refused by the server); `erneut_senden` retries.
+    Fehler,
+}
+
+/// Index of the newest message every required reader has read (AE-23), `None` without one or
+/// while this side has read receipts off. 1:1: the contact; groups: every other member who has
+/// not reported them off (at least one).
+pub fn lesegrenze(e: &Entsperrt, c: &Chat) -> Option<usize> {
+    if !crate::quittungen::eigen_an(e, &c.gruppe) || c.gelesen_von.is_empty() {
+        return None;
+    }
+    let t = teilnahme::finden(e, &c.gruppe).ok().flatten()?;
+    let leser: Vec<String> = match &t.partner {
+        teilnahme::Partner::Kontakt(k) => vec![k.identitaet.clone()],
+        teilnahme::Partner::Gruppe(g) => g
+            .mitglieder
+            .iter()
+            .filter(|m| !m.eigen && !c.quittungen_aus_von.contains(&m.identitaet))
+            .map(|m| m.identitaet.clone())
+            .collect(),
+        teilnahme::Partner::Konto => return None,
+    };
+    if leser.is_empty() {
+        return None;
+    }
+    leser
+        .iter()
+        .map(|w| {
+            let bis = &c.gelesen_von.get(w)?.bis;
+            c.nachrichten.iter().position(|n| &n.id == bis)
+        })
+        .collect::<Option<Vec<usize>>>()?
+        .into_iter()
+        .min()
+}
+
+fn sendestatus(n: &Nachricht, gelesen: bool) -> Option<Sendestatus> {
+    if !n.eigen || n.system {
+        return None;
+    }
+    Some(match n.zustand {
+        _ if n.fehler => Sendestatus::Fehler,
+        Some(Zustellung::WirdGesendet) => Sendestatus::Sendet,
+        _ if gelesen => Sendestatus::Gelesen,
+        _ => Sendestatus::Gesendet,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NachrichtAnsicht {
     pub id: String,
@@ -206,6 +270,9 @@ pub struct NachrichtAnsicht {
     /// Sender clock, ms.
     pub zeit_ms: u64,
     pub zustand: Option<Zustellung>,
+    /// Own messages (AE-23): `Sendet` (shown at once, pulsing), `Gesendet`, `Gelesen` (read
+    /// receipts on for both; groups: read by every member who has them on), `Fehler`.
+    pub sendestatus: Option<Sendestatus>,
     /// Group chats: the contact's name for a known account, else the credential username.
     pub absender: Option<String>,
     /// „Gruppenmitglied“ for senders who are not contacts, else empty.
@@ -255,6 +322,35 @@ pub fn ansicht(
     kontakte: &[Kontakt],
     jetzt: u64,
 ) -> NachrichtAnsicht {
+    let gelesen = n.eigen
+        && lesegrenze(e, c)
+            .is_some_and(|g| c.nachrichten.iter().position(|x| x.id == n.id) <= Some(g));
+    ansicht_mit(e, c, n, kontakte, jetzt, gelesen)
+}
+
+/// All messages of a chat for the UI (read limit computed once).
+pub fn ansichten(
+    e: &Entsperrt,
+    c: &Chat,
+    kontakte: &[Kontakt],
+    jetzt: u64,
+) -> Vec<NachrichtAnsicht> {
+    let grenze = lesegrenze(e, c);
+    c.nachrichten
+        .iter()
+        .enumerate()
+        .map(|(i, n)| ansicht_mit(e, c, n, kontakte, jetzt, grenze.is_some_and(|g| i <= g)))
+        .collect()
+}
+
+fn ansicht_mit(
+    e: &Entsperrt,
+    c: &Chat,
+    n: &Nachricht,
+    kontakte: &[Kontakt],
+    jetzt: u64,
+    gelesen: bool,
+) -> NachrichtAnsicht {
     let (mut absender, mut marke, mut warnung) = (n.absender.clone(), String::new(), None);
     if n.absender.is_some() {
         marke = "Gruppenmitglied".into();
@@ -282,6 +378,7 @@ pub fn ansicht(
         },
         zeit_ms: n.zeit,
         zustand: n.zustand,
+        sendestatus: sendestatus(n, gelesen),
         absender,
         absender_marke: marke,
         absender_warnung: warnung,
@@ -405,6 +502,9 @@ impl Klient {
             crate::fernloeschen::ausfuehren(self).await;
             return;
         }
+        if !m.tippen.is_empty() {
+            self.tippen_melden(m.tippen);
+        }
         if let Some(b) = &self.beobachter {
             for g in m.chats {
                 b.chat_geaendert(g);
@@ -492,6 +592,21 @@ impl Klient {
                         l,
                         beziehung::eingang_abholen(&mut l).await.map(|_| ())
                     ),
+                    // Ephemeral typing signal of a member (AE-23): memory only.
+                    Some("tippt") if ziel == "gruppe" => {
+                        let p = v.get("postfach").and_then(Value::as_str);
+                        let d = v.get("daten").and_then(Value::as_str);
+                        let (Some(p), Some(Ok(daten))) = (p, d.map(crate::api::aus_b64)) else {
+                            return Ok(());
+                        };
+                        mit_lauf!(self, l, {
+                            if let Some(g) = teilnahme::zu_postfach(l.e, p)? {
+                                let mut c = chat_laden(&l, &g)?;
+                                empfangen::fluechtig_verarbeiten(&mut l, &mut c, &daten)?;
+                            }
+                            Ok(())
+                        })
+                    }
                     _ => Ok(()),
                 }
             }
@@ -519,6 +634,46 @@ impl Klient {
             }
             Ok(())
         })
+    }
+
+    /// Sends the queue of chat `gruppe` in a background task (optimistic sending, receipts);
+    /// what fails stays queued for the next tick.
+    pub(crate) fn ausgang_anstossen(&self, gruppe: String) {
+        let Some(k) = self.selbst.upgrade() else {
+            return;
+        };
+        tokio::spawn(async move {
+            let _: Ergebnis<()> = async {
+                mit_lauf!(k, l, {
+                    let _ = senden::ausgang(&mut l, &gruppe).await;
+                    Ok(())
+                })
+            }
+            .await;
+        });
+    }
+
+    /// As [`Self::ausgang_anstossen`] for every chat with something queued.
+    pub(crate) fn ausgang_anstossen_alle(&self) {
+        let Some(k) = self.selbst.upgrade() else {
+            return;
+        };
+        tokio::spawn(async move {
+            let _: Ergebnis<()> = async {
+                mit_lauf!(k, l, {
+                    for g in teilnahme::alle_chats(l.e)? {
+                        let mut c = chat_laden(&l, &g)?;
+                        let t = teilnahme::teilnahme(l.e, &g)?;
+                        if senden::hat_ausgang(&l, &c, &t)? {
+                            let _ = senden::ausgang_jetzt(&mut l, &mut c).await;
+                            chat_sichern(&mut l, &c)?;
+                        }
+                    }
+                    Ok(())
+                })
+            }
+            .await;
+        });
     }
 
     pub(crate) fn hintergrund_beenden(&self) {
@@ -560,10 +715,7 @@ impl Klient {
             let c = chat_laden(&l, &gruppe)?;
             let kontakte = kontakte::alle(&l.e.tresor)?;
             let jetzt = l.jetzt();
-            Ok(c.nachrichten
-                .iter()
-                .map(|n| ansicht(l.e, &c, n, &kontakte, jetzt))
-                .collect::<Vec<_>>())
+            Ok(ansichten(l.e, &c, &kontakte, jetzt))
         })
     }
 
@@ -586,9 +738,37 @@ impl Klient {
         })
     }
 
-    /// Marks all received messages of a chat as viewed now (chat open and visible).
+    /// Optimistic send (AE-23): queues a text message and returns at once with
+    /// `Sendestatus::Sendet`; it goes out in the background (retried with the queue, the UI
+    /// gets `chat_geaendert` when the state changes), so the next one can be typed right away.
+    pub async fn senden_im_hintergrund(
+        &self,
+        gruppe: String,
+        text: String,
+        einmal: bool,
+    ) -> Ergebnis<NachrichtAnsicht> {
+        let text = senden::text_pruefen(&text, false)?;
+        let a = mit_lauf!(self, l, {
+            let n = senden::einreihen(&mut l, &gruppe, text, None, einmal)?;
+            let c = chat_laden(&l, &gruppe)?;
+            let jetzt = l.jetzt();
+            Ok::<_, KlientFehler>(ansicht(l.e, &c, &n, &[], jetzt))
+        })?;
+        self.ausgang_anstossen(gruppe);
+        Ok(a)
+    }
+
+    /// Queues a message in state `Fehler` again (after the user tapped „Erneut senden“).
+    pub async fn erneut_senden(&self, gruppe: String, nachricht: String) -> Ergebnis<()> {
+        mit_lauf!(self, l, senden::erneut(&mut l, &gruppe, &nachricht))?;
+        self.ausgang_anstossen(gruppe);
+        Ok(())
+    }
+
+    /// Marks all received messages of a chat as viewed now (chat open and visible) and, with
+    /// read receipts on for both, reports the position with `gelesen` (in the background).
     pub async fn ansehen(&self, gruppe: String) -> Ergebnis<()> {
-        mit_lauf!(self, l, {
+        let senden = mit_lauf!(self, l, {
             let mut c = chat_laden(&l, &gruppe)?;
             let jetzt = l.jetzt();
             let mut neu = false;
@@ -596,10 +776,36 @@ impl Klient {
                 n.angesehen = Some(jetzt);
                 neu = true;
             }
-            if neu {
+            let gelesen = teilnahme::finden(l.e, &gruppe)?.is_some_and(|t| !t.ist_konto())
+                && crate::quittungen::gelesen_einreihen(&mut l, &mut c)?;
+            if neu || gelesen {
                 chat_sichern(&mut l, &c)?;
             }
-            Ok(())
+            Ok::<_, KlientFehler>(gelesen)
+        })?;
+        if senden {
+            self.ausgang_anstossen(gruppe);
+        }
+        Ok(())
+    }
+
+    /// Notification tap (AE-23): fetches chat `gruppe` now and always fires `chat_geaendert`
+    /// for it, so a chat that is already open refreshes without leaving it. Offline the event
+    /// still comes (the stored messages are shown) and the error is returned.
+    pub async fn chat_neu_laden(&self, gruppe: String) -> Ergebnis<()> {
+        if self.ist_attrappe() {
+            return Ok(());
+        }
+        mit_lauf!(self, l, {
+            let t = teilnahme::teilnahme(l.e, &gruppe)?;
+            let mut c = chat_laden(&l, &gruppe)?;
+            l.geaendert.insert(gruppe.clone());
+            let r = empfangen::abholen_jetzt(&mut l, &mut c).await;
+            if r.is_ok() && senden::hat_ausgang(&l, &c, &t)? {
+                let _ = senden::ausgang_jetzt(&mut l, &mut c).await;
+            }
+            chat_sichern(&mut l, &c)?;
+            r
         })
     }
 
