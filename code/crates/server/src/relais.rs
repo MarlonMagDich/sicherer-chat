@@ -29,6 +29,11 @@
 //!   `zugestellt_bis` (all items up to it are gone). Subscribes to `neu` pushes.
 //! - `quittieren {ziel, …, leser?, bis}`: moves the reader's cursor; an item is deleted as soon
 //!   as `erwartet` distinct readers have acknowledged it (group: then a `neu` push).
+//! - `tippt {ziel: "gruppe", postfach, token, daten}` (AE-23, BA-33): ephemeral typing signal.
+//!   Token-checked, ~1 per 3 s per device and mailbox (`grenze::TIPPT`), then handed to the
+//!   other connections that fetched this mailbox as `{"typ": "tippt", "ziel": "gruppe",
+//!   postfach, daten}`. Never written to the database, never pushed, nothing logged; offline
+//!   devices simply miss it.
 //!
 //! Readers: device and request mailboxes use the device itself; group readers send a random
 //! per-device `leser` id (16–32 bytes) so acknowledgements are counted once per device without
@@ -149,21 +154,47 @@ pub struct Postfach {
     pub schluessel: Vec<u8>,
 }
 
+/// One ephemeral typing signal (AE-23): relayed to the other online subscribers of the group
+/// mailbox, never stored, never pushed.
+#[derive(Clone, Debug)]
+pub struct Fluechtig {
+    pub postfach: Postfach,
+    /// The opaque MLS message, base64url as received.
+    pub daten: std::sync::Arc<str>,
+    /// Sending connection (not echoed back to it).
+    pub von: u64,
+}
+
+/// Largest `tippt` ciphertext: smallest padding bucket plus MLS framing and signature.
+pub const MAX_TIPPT: usize = 16 * 1024;
+
+static NAECHSTE_VERBINDUNG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 pub(crate) struct Verbindung {
     pub(crate) sitzung: Option<String>,
     pub(crate) abos: HashSet<Postfach>,
     /// Logged-in device is online: no push wake-ups meanwhile (BA-09).
     pub(crate) anwesend: Option<push::Anwesenheit>,
+    /// Number of this connection (echo suppression of `tippt`).
+    pub(crate) nummer: u64,
+}
+
+impl Verbindung {
+    fn neu(sitzung: Option<String>) -> Self {
+        Self {
+            sitzung,
+            abos: HashSet::new(),
+            anwesend: None,
+            nummer: NAECHSTE_VERBINDUNG.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        }
+    }
 }
 
 async fn verbindung(z: Zustand, socket: WebSocket, _platz: Platz) {
     let (mut senden, mut empfangen) = socket.split();
     let mut neu = z.neu.subscribe();
-    let mut v = Verbindung {
-        sitzung: None,
-        abos: HashSet::new(),
-        anwesend: None,
-    };
+    let mut fluechtig = z.fluechtig.subscribe();
+    let mut v = Verbindung::neu(None);
     // PB-07: login deadline, pings and an idle timeout (any frame, pongs included, counts).
     let frist = Instant::now() + z.konfig.ws_anmeldefrist;
     let ruhe = z.konfig.ws_ping * 5 / 2;
@@ -194,6 +225,26 @@ async fn verbindung(z: Zustand, socket: WebSocket, _platz: Platz) {
                     break;
                 }
                 None
+            },
+            f = fluechtig.recv() => match f {
+                Ok(f) if f.von != v.nummer && v.abos.contains(&f.postfach) => {
+                    let gueltig = v
+                        .sitzung
+                        .as_deref()
+                        .is_some_and(|t| Sitzung::pruefen(&z, t).is_ok());
+                    if !gueltig {
+                        break;
+                    }
+                    Some(json!({
+                        "typ": "tippt",
+                        "ziel": "gruppe",
+                        "postfach": b64(&f.postfach.schluessel),
+                        "daten": &*f.daten,
+                    }))
+                }
+                // Missed typing signals are simply gone (they expire after 6 s anyway).
+                Ok(_) | Err(RecvError::Lagged(_)) => None,
+                Err(RecvError::Closed) => break,
             },
             n = neu.recv() => match n {
                 Ok(p) if v.abos.contains(&p) => {
@@ -262,10 +313,6 @@ fn bearbeiten(z: &Zustand, v: &mut Verbindung, text: &str) -> Value {
 
 /// One text command as on a fresh connection, optionally already logged in (fuzzing, BA-13 T06).
 pub fn befehl(z: &Zustand, sitzung: Option<&str>, text: &str) -> Value {
-    let mut v = Verbindung {
-        sitzung: sitzung.map(str::to_string),
-        abos: HashSet::new(),
-        anwesend: None,
-    };
+    let mut v = Verbindung::neu(sitzung.map(str::to_string));
     bearbeiten(z, &mut v, text)
 }

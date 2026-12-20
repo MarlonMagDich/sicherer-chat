@@ -311,6 +311,8 @@ pub struct Innen {
     pub begrenzer: begrenzung::Begrenzer,
     /// „New item“ notifications for WebSocket subscribers (no content).
     pub neu: tokio::sync::broadcast::Sender<relais::Postfach>,
+    /// Ephemeral typing signals for online subscribers (AE-23): memory only, never stored.
+    pub fluechtig: tokio::sync::broadcast::Sender<relais::Fluechtig>,
     /// Push providers, online devices, wake-up throttle (BA-09).
     pub push: push::Verteiler,
     /// Open WebSockets per address block (PB-07). Memory only.
@@ -341,6 +343,7 @@ impl Zustand {
             ws_verbindungen: Mutex::default(),
             begrenzer: begrenzung::Begrenzer::default(),
             neu: tokio::sync::broadcast::channel(1024).0,
+            fluechtig: tokio::sync::broadcast::channel(1024).0,
         }))
     }
 

@@ -14,7 +14,8 @@ use crate::postfaecher::{
     abholen, anfrage_einwerfen, cursor, geraet_einwerfen, quittieren, zugestellt_bis,
 };
 use crate::relais::{
-    MAX_ANFRAGE, MAX_ANWENDUNG, MAX_STEUERUNG, MAX_WS_GERAET, Postfach, Verbindung,
+    Fluechtig, MAX_ANFRAGE, MAX_ANWENDUNG, MAX_STEUERUNG, MAX_TIPPT, MAX_WS_GERAET, Postfach,
+    Verbindung,
 };
 use crate::{Fehler, Zustand, aus_b64, aus_b64_fest, b64, hash, kontingent, push};
 
@@ -116,8 +117,40 @@ pub(crate) fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<
             }
             Ok(json!({ "geloescht": geloescht }))
         }
+        "tippt" => tippt(z, &s, v, b),
         _ => Err(Fehler::Ungueltig("typ")),
     }
+}
+
+/// Ephemeral typing signal (AE-23): token check and rate limit, then only the in-memory
+/// broadcast to the mailbox's online subscribers – no database write, no push, no log.
+fn tippt(z: &Zustand, s: &Sitzung, v: &Verbindung, b: &Befehl) -> Result<Value, Fehler> {
+    if feld(&b.ziel, "ziel")? != "gruppe" {
+        return Err(Fehler::Ungueltig("ziel"));
+    }
+    let postfach: [u8; 32] = aus_b64_fest(feld(&b.postfach, "postfach")?)?;
+    let token = aus_b64(feld(&b.token, "token")?)?;
+    let daten = feld(&b.daten, "daten")?;
+    if aus_b64(daten)?.len() > MAX_TIPPT {
+        return Err(Fehler::ZuGross);
+    }
+    ordnung::token_pruefen(&z.db(), &postfach, &token)?;
+    // Counter key per device and mailbox; the mailbox id only hashed (memory only anyway).
+    let kennung = b64(&hash(&postfach)[..12]);
+    z.begrenzer.zaehlen(
+        s.schluessel(&format!("tippt:{kennung}")),
+        grenze::TIPPT,
+        z.jetzt(),
+    )?;
+    let _ = z.fluechtig.send(Fluechtig {
+        postfach: Postfach {
+            art: art::GRUPPE,
+            schluessel: postfach.to_vec(),
+        },
+        daten: daten.into(),
+        von: v.nummer,
+    });
+    Ok(json!({}))
 }
 
 /// A known group reader also sees late items of earlier epochs it already read in (in-flight
