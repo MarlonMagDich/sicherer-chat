@@ -104,6 +104,10 @@ impl Klient {
         self.hintergrund_beenden();
         self.relais.trennen().await;
         *self.kopplung.lock().expect("kopplung") = None;
+        self.tippen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .leeren();
         sperre::sperren(&mut *self.zustand.lock().await);
     }
 

@@ -29,12 +29,14 @@ pub mod netz;
 pub mod notfall;
 pub mod passphrase;
 pub mod push;
+pub mod quittungen;
 pub mod relais;
 pub mod schluesselwechsel;
 pub mod selbstloeschen;
 pub mod sitzung;
 pub mod sperre;
 pub mod stumm;
+pub mod tippen;
 pub mod torsteuerung;
 pub mod tresor;
 pub mod woerter;
@@ -76,6 +78,8 @@ pub trait Beobachter: Send + Sync {
     fn chat_geaendert(&self, gruppe: String);
     /// The built-in Tor client changed phase or progress (BA-20).
     fn tor_geaendert(&self, status: netz::TorStatus);
+    /// Someone started or stopped typing in chat `gruppe` (AE-23); read `tippt_gerade`.
+    fn tippen_geaendert(&self, gruppe: String);
 }
 
 /// The client core: the only object the apps hold. All methods are safe to call from any
@@ -111,6 +115,8 @@ pub struct Klient {
     pub(crate) attestierer: StdMutex<Option<Arc<dyn kopplung::Attestierung>>>,
     /// Tests only: server device key instead of the pinned one (`geraete.rs`).
     pub(crate) test_geraeteschluessel: StdMutex<Option<Vec<u8>>>,
+    /// Typing indicator state, memory only (`tippen.rs`, AE-23).
+    pub(crate) tippen: StdMutex<tippen::Tippzustand>,
 }
 
 impl Klient {
@@ -159,6 +165,7 @@ impl Klient {
             tor: std::sync::OnceLock::new(),
             attestierer: StdMutex::new(None),
             test_geraeteschluessel: StdMutex::new(None),
+            tippen: StdMutex::new(tippen::Tippzustand::default()),
         })
     }
 
