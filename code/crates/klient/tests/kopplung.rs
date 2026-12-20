@@ -64,11 +64,15 @@ async fn neues_geraet_koppeln_und_entfernen() {
     a.geraet_entfernen(gekoppelt.id).await.unwrap();
     assert_eq!(a.geraete().await.unwrap().len(), 1);
     n.sperren().await;
-    n.clone()
-        .entsperren_mit_passphrase(PASSPHRASE.into())
-        .await
-        .unwrap();
-    assert!(n.geraete().await.is_err(), "removed device cannot log in");
+    // A background login of `n` (relay reconnect, outbox retry) may already have received the
+    // wipe command (BA-21 T06) and wiped the device; otherwise its next login is refused.
+    match n.clone().entsperren_mit_passphrase(PASSPHRASE.into()).await {
+        Ok(_) => assert!(n.geraete().await.is_err(), "removed device cannot log in"),
+        Err(f) => assert!(
+            f.text().contains("kein Konto"),
+            "only the remote wipe may block unlocking: {f}"
+        ),
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
