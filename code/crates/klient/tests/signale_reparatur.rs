@@ -467,6 +467,34 @@ async fn neuer_kontakt_nach_globalem_aus() {
     assert!(bert.k.tippt_gerade(chat.clone()).is_empty());
 }
 
+/// R3 finding 5: while the new contact's setting has not arrived (its notice delayed), this
+/// side sends no typing and no positions; the notice still arrives afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn neuer_kontakt_ansage_verzoegert() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    bert.k.quittungen_setzen(false).await.unwrap();
+    bert.k.einwerfen_stoeren(Stoerung::Offline);
+    let chat = kontakt(&bert, &anna).await;
+    let _ = bert.k.abholen(chat.clone()).await;
+    anna.k
+        .senden(chat.clone(), "Hallo".into(), false)
+        .await
+        .unwrap();
+    assert!(!partner_aus(&anna, &chat).await, "notice still held back");
+    let vorher = anna.k.einwuerfe_fuer_tests();
+    anna.k.tippen(chat.clone(), true).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(anna.k.einwuerfe_fuer_tests(), vorher);
+    assert_eq!(positionen(&anna, &chat).await, 0);
+    assert!(bert.k.tippt_gerade(chat.clone()).is_empty());
+
+    bert.k.einwerfen_stoeren(Stoerung::Keine);
+    let _ = bert.k.abholen(chat.clone()).await;
+    assert!(bis(|| partner_aus(&anna, &chat)).await);
+}
+
 /// R2 finding 4: failed deposits between typing bursts do not reopen the typing allowance; the
 /// locked recipient still decrypts every stored message afterwards.
 #[tokio::test(flavor = "multi_thread")]
@@ -526,6 +554,11 @@ async fn neu_laden_waehrend_einwurf_sendet_nicht_doppelt() {
     let bert = s.konto("bert").await;
     let chat = kontakt(&anna, &bert).await;
     anna.k.abholen(chat.clone()).await.unwrap();
+    // Flushes the setting announcement of the new chat (BA-33 R3), so only "Eins" is queued.
+    anna.k
+        .senden(chat.clone(), "Vorher".into(), false)
+        .await
+        .unwrap();
 
     anna.k.einwerfen_stoeren(Stoerung::Haengt);
     let start = anna.k.einwuerfe_fuer_tests();

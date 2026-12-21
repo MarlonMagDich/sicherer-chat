@@ -305,6 +305,11 @@ pub fn gelesen_anwenden(
     let Some(wer) = identitaet(t, absender).filter(|_| !eigen) else {
         return Ok(false);
     };
+    // Any `gelesen` tells the member's setting (BA-33 R3: unknown counts as off).
+    let erstmals = c
+        .quittungen_bekannt
+        .as_mut()
+        .is_some_and(|b| b.insert(wer.clone()));
     if !an {
         let weg = c.gelesen_durch.remove(&wer).is_some();
         let neu = c.quittungen_aus_von.insert(wer);
@@ -319,7 +324,7 @@ pub fn gelesen_anwenden(
         return Ok(weg || neu);
     }
     let mut geaendert = false;
-    if c.quittungen_aus_von.remove(&wer) {
+    if c.quittungen_aus_von.remove(&wer) || erstmals {
         geaendert = true;
         quittungen::gelesen_einreihen(l, c)?;
     }

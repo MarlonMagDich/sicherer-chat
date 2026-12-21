@@ -338,6 +338,12 @@ async fn tippen_wird_nie_gespeichert() {
     let bert = s.konto("bert").await;
     let chat = kontakt(&anna, &bert).await;
     anna.k.abholen(chat.clone()).await.unwrap();
+    // Anna's setting announcement goes out with her first send; Bert types only once he
+    // knows it (BA-33 R3).
+    anna.k
+        .senden(chat.clone(), "Hallo".into(), false)
+        .await
+        .unwrap();
     bert.k.abholen(chat.clone()).await.unwrap();
     let zeilen = || -> i64 {
         s.z.db()
@@ -350,5 +356,5 @@ async fn tippen_wird_nie_gespeichert() {
     assert_eq!(zeilen(), vorher, "tippt never reaches the mailbox table");
     // A later regular fetch shows no trace of it.
     anna.k.abholen(chat.clone()).await.unwrap();
-    assert!(anna.k.nachrichten(chat.clone()).await.unwrap().is_empty());
+    assert_eq!(anna.k.nachrichten(chat.clone()).await.unwrap().len(), 1);
 }

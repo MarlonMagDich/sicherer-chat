@@ -110,16 +110,17 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
     }
     let mut leser = [0u8; 16];
     getrandom::fill(&mut leser).map_err(|_| KlientFehler::intern("zufall"))?;
-    // A chat that starts while „Lesebestätigungen“ is off tells the other side right away
-    // (BA-33 R2), so a new contact never sends positions or typing before it knows.
+    // A new chat announces this side's „Lesebestätigungen“ setting right away (BA-33 R2/R3);
+    // until the other side's announcement arrives, it counts as off here, so neither side
+    // sends positions or typing before it knows.
     let ist_konto = teilnahme::finden(l.e, gruppe)?.is_some_and(|t| t.ist_konto());
-    let steuer_ausgang = if !ist_konto && !crate::quittungen::eigen_an(l.e, gruppe) {
+    let steuer_ausgang = if !ist_konto {
         vec![
             inhalt::Inhalt::Gelesen {
                 id: inhalt::neue_id()?,
                 zeit: l.jetzt(),
                 bis: Vec::new(),
-                an: false,
+                an: crate::quittungen::eigen_an(l.e, gruppe),
             }
             .json(),
         ]
@@ -144,6 +145,7 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         schutz_gesendet: None,
         gelesen_durch: Default::default(),
         quittungen_aus_von: Default::default(),
+        quittungen_bekannt: Some(Default::default()),
         tippt_seit_einwurf: 0,
         folge: 0,
     })

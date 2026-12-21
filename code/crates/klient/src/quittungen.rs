@@ -57,10 +57,28 @@ pub fn senden_erlaubt(e: &Entsperrt, c: &Chat) -> Ergebnis<bool> {
     if !eigen_an(e, &c.gruppe) {
         return Ok(false);
     }
-    if c.quittungen_aus_von.is_empty() {
+    if c.quittungen_aus_von.is_empty() && c.quittungen_bekannt.is_none() {
         return Ok(true);
     }
     let t = teilnahme::teilnahme(e, &c.gruppe)?;
+    // A peer whose setting has not arrived yet counts as off (BA-33 R3): its notice may still
+    // be on the way after contact or group set-up.
+    if let Some(bekannt) = &c.quittungen_bekannt {
+        let unbekannt = match &t.partner {
+            teilnahme::Partner::Kontakt(k) => !bekannt.contains(&k.identitaet),
+            teilnahme::Partner::Gruppe(g) => g
+                .mitglieder
+                .iter()
+                .any(|m| !m.eigen && !bekannt.contains(&m.identitaet)),
+            teilnahme::Partner::Konto => true,
+        };
+        if unbekannt {
+            return Ok(false);
+        }
+    }
+    if c.quittungen_aus_von.is_empty() {
+        return Ok(true);
+    }
     Ok(match &t.partner {
         teilnahme::Partner::Gruppe(g) => !g
             .mitglieder
@@ -137,14 +155,13 @@ fn an_ansagen(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
     Ok(())
 }
 
-/// Stores every chat that exists only as a membership so far, while receipts are off for it:
-/// `chat_laden` queues the `an: false` notice into a fresh chat, so a new contact (or group)
-/// learns the setting before it sends positions or typing (BA-33 R2). Returns those chats.
+/// Stores every chat that exists only as a membership so far: `chat_laden` queues the
+/// announcement of this side's setting into a fresh chat, so a new contact (or group) learns
+/// it right away (BA-33 R2/R3). Returns those chats.
 pub(crate) fn neue_chats_ansagen(l: &mut Lauf<'_>) -> Ergebnis<Vec<String>> {
     let mut neu = Vec::new();
     for g in teilnahme::alle_chats(l.e)? {
-        if eigen_an(l.e, &g)
-            || teilnahme::finden(l.e, &g)?.is_none_or(|t| t.ist_konto())
+        if teilnahme::finden(l.e, &g)?.is_none_or(|t| t.ist_konto())
             || l.e
                 .tresor
                 .lesen_json::<Chat>(&crate::nachrichten::inhalt::chat_name(&g))?
