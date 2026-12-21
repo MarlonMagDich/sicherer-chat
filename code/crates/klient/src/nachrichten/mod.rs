@@ -142,9 +142,8 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         gestoert: false,
         ohne_schutz: Default::default(),
         schutz_gesendet: None,
-        gelesen_von: Default::default(),
+        gelesen_durch: Default::default(),
         quittungen_aus_von: Default::default(),
-        gelesen_gesendet: None,
         tippt_seit_einwurf: 0,
         folge: 0,
     })
@@ -235,13 +234,15 @@ pub enum Sendestatus {
     Fehler,
 }
 
-/// Delivery position ([`Nachricht::folge`]) up to which every required reader has read the own
-/// messages (AE-23), `None` without one or while this side has read receipts off. Uses the
-/// local delivery order, not the timestamp-sorted list, so a later message with an earlier
-/// (skewed) timestamp never falls into the range. 1:1: the contact; groups: every other member
-/// who has not reported them off (at least one).
-pub fn lesegrenze(e: &Entsperrt, c: &Chat) -> Option<u64> {
-    if !crate::quittungen::eigen_an(e, &c.gruppe) || c.gelesen_von.is_empty() {
+/// The explicitly acknowledged own message ids of every required reader (AE-23, BA-33 R3),
+/// `None` without one or while this side has read receipts off. An own message is read once
+/// every set contains its id, independent of order and clocks. 1:1: the contact; groups: every
+/// other member who has not reported them off (at least one).
+pub fn lesegrenze<'c>(
+    e: &Entsperrt,
+    c: &'c Chat,
+) -> Option<Vec<&'c std::collections::BTreeSet<String>>> {
+    if !crate::quittungen::eigen_an(e, &c.gruppe) || c.gelesen_durch.is_empty() {
         return None;
     }
     let t = teilnahme::finden(e, &c.gruppe).ok().flatten()?;
@@ -258,15 +259,7 @@ pub fn lesegrenze(e: &Entsperrt, c: &Chat) -> Option<u64> {
     if leser.is_empty() {
         return None;
     }
-    leser
-        .iter()
-        .map(|w| {
-            let bis = &c.gelesen_von.get(w)?.bis;
-            c.nachrichten.iter().find(|n| &n.id == bis).map(|n| n.folge)
-        })
-        .collect::<Option<Vec<u64>>>()?
-        .into_iter()
-        .min()
+    leser.iter().map(|w| c.gelesen_durch.get(w)).collect()
 }
 
 fn sendestatus(n: &Nachricht, gelesen: bool) -> Option<Sendestatus> {
@@ -342,7 +335,7 @@ pub fn ansicht(
     kontakte: &[Kontakt],
     jetzt: u64,
 ) -> NachrichtAnsicht {
-    let gelesen = gelesen_bis(n, lesegrenze(e, c));
+    let gelesen = gelesen_bis(n, lesegrenze(e, c).as_deref());
     ansicht_mit(e, c, n, kontakte, jetzt, gelesen)
 }
 
@@ -356,13 +349,13 @@ pub fn ansichten(
     let grenze = lesegrenze(e, c);
     c.nachrichten
         .iter()
-        .map(|n| ansicht_mit(e, c, n, kontakte, jetzt, gelesen_bis(n, grenze)))
+        .map(|n| ansicht_mit(e, c, n, kontakte, jetzt, gelesen_bis(n, grenze.as_deref())))
         .collect()
 }
 
-/// Whether own message `n` lies inside the read range `grenze` (delivery order).
-fn gelesen_bis(n: &Nachricht, grenze: Option<u64>) -> bool {
-    n.eigen && !n.system && grenze.is_some_and(|g| n.folge <= g)
+/// Whether every required reader acknowledged own message `n` (see [`lesegrenze`]).
+fn gelesen_bis(n: &Nachricht, grenze: Option<&[&std::collections::BTreeSet<String>]>) -> bool {
+    n.eigen && !n.system && grenze.is_some_and(|g| g.iter().all(|s| s.contains(&n.id)))
 }
 
 fn ansicht_mit(

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::Klient;
 use crate::fehler::{Ergebnis, KlientFehler};
-use crate::nachrichten::inhalt::{Chat, Inhalt, neue_id};
+use crate::nachrichten::inhalt::{Chat, Inhalt, MAX_GELESEN_BIS, neue_id};
 use crate::nachrichten::{Lauf, chat_laden, chat_sichern, mit_lauf, teilnahme};
 use crate::sperre::Entsperrt;
 use crate::{konto, kontogruppe};
@@ -70,85 +70,70 @@ pub fn senden_erlaubt(e: &Entsperrt, c: &Chat) -> Ergebnis<bool> {
     })
 }
 
-/// The positions a `gelesen` reports: per sender (account identity, 1:1: the contact) the
-/// newest message this device has viewed with every earlier message of that sender viewed too.
-/// Only viewed messages count, so a closed chat never reports unread ones; per-sender order
-/// keeps a late message with an earlier timestamp from another sender out of the range.
-pub fn lesestand_je(c: &Chat) -> Vec<String> {
-    let mut je: Vec<(Option<&str>, Option<&str>, bool)> = Vec::new();
-    // Delivery order, not the timestamp-sorted list: a late message ends the viewed run.
-    let mut fremde: Vec<_> = c
-        .nachrichten
+/// The message ids a `gelesen` acknowledges (BA-33 R3): other members' messages this device
+/// has viewed and not reported yet. Explicit ids instead of a range, so neither delivery order
+/// (paired devices, late messages) nor clocks matter. Messages stored before BA-33
+/// (`folge == 0`) never take part, so legacy history stays „gesendet“ on the other side.
+pub fn ungemeldet(c: &Chat) -> Vec<String> {
+    c.nachrichten
         .iter()
-        .filter(|n| !n.eigen && !n.system)
-        .collect();
-    fremde.sort_by_key(|n| n.folge);
-    for n in fremde {
-        let wer = n.absender_identitaet.as_deref();
-        let i = match je.iter().position(|(w, ..)| *w == wer) {
-            Some(i) => i,
-            None => {
-                je.push((wer, None, false));
-                je.len() - 1
-            }
-        };
-        let (_, bis, gesperrt) = &mut je[i];
-        if *gesperrt {
-            continue;
-        }
-        if n.angesehen.is_some() {
-            *bis = Some(n.id.as_str());
-        } else {
-            *gesperrt = true;
-        }
-    }
-    je.into_iter()
-        .filter_map(|(_, b, _)| b.map(str::to_owned))
+        .filter(|n| !n.eigen && !n.system && n.folge > 0 && !n.gemeldet && n.angesehen.is_some())
+        .map(|n| n.id.clone())
         .collect()
 }
 
-/// Queues a `gelesen` with the viewed positions, if allowed and new. True if one was queued.
+/// Forgets which receipts were reported, so every viewed message is acknowledged again (after
+/// either side was off: the queued ones may have been dropped).
+pub fn neu_melden(c: &mut Chat) {
+    for n in &mut c.nachrichten {
+        n.gemeldet = false;
+    }
+}
+
+/// Queues `gelesen` packets for the viewed, unreported messages (at most
+/// [`MAX_GELESEN_BIS`] ids each), if allowed. True if one was queued.
 pub fn gelesen_einreihen(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<bool> {
     if !senden_erlaubt(l.e, c)? {
         return Ok(false);
     }
-    let bis = lesestand_je(c);
-    let schluessel = bis.join(",");
-    if bis.is_empty() || c.gelesen_gesendet.as_deref() == Some(schluessel.as_str()) {
+    let ids = ungemeldet(c);
+    if ids.is_empty() {
         return Ok(false);
     }
-    c.steuer_ausgang.push(
-        Inhalt::Gelesen {
-            id: neue_id()?,
-            zeit: l.jetzt(),
-            bis,
-            an: true,
+    for teil in ids.chunks(MAX_GELESEN_BIS) {
+        c.steuer_ausgang.push(
+            Inhalt::Gelesen {
+                id: neue_id()?,
+                zeit: l.jetzt(),
+                bis: teil.to_vec(),
+                an: true,
+            }
+            .json(),
+        );
+    }
+    for n in &mut c.nachrichten {
+        if ids.contains(&n.id) {
+            n.gemeldet = true;
         }
-        .json(),
-    );
-    c.gelesen_gesendet = Some(schluessel);
+    }
     Ok(true)
 }
 
 /// Announces that this side is on again (`gelesen` with `an: true`), independent of read
 /// positions and of what the other side last reported, so a contact that remembers this side
-/// as off clears that flag. Carries the viewed positions only while sending them is allowed.
+/// as off clears that flag; then acknowledges the viewed messages while that is allowed.
 fn an_ansagen(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
-    let bis = if senden_erlaubt(l.e, c)? {
-        lesestand_je(c)
-    } else {
-        Vec::new()
-    };
-    c.gelesen_gesendet = (!bis.is_empty()).then(|| bis.join(","));
+    neu_melden(c);
     c.steuer_ausgang.push(
         Inhalt::Gelesen {
             id: neue_id()?,
             zeit: l.jetzt(),
-            bis,
+            bis: Vec::new(),
             an: true,
         }
         .json(),
     );
+    gelesen_einreihen(l, c)?;
     Ok(())
 }
 
@@ -205,13 +190,13 @@ fn umgeschaltet(l: &mut Lauf<'_>, chat: &str, von: bool, zu: bool, melden: bool)
     }
     let mut c = chat_laden(l, chat)?;
     if zu {
-        c.gelesen_gesendet = None;
+        neu_melden(&mut c);
         if melden {
             an_ansagen(l, &mut c)?;
         }
     } else {
-        c.gelesen_von.clear();
-        c.gelesen_gesendet = None;
+        c.gelesen_durch.clear();
+        neu_melden(&mut c);
         c.steuer_ausgang
             .retain(|i| i.get("art").and_then(Value::as_str) != Some("gelesen"));
         if melden {
@@ -391,5 +376,37 @@ mod tests {
         assert!(!wert_gueltig(&Value::Null));
         assert_eq!(schluessel(None), "quittungen");
         assert_eq!(schluessel(Some("abc")), "quittungen:abc");
+    }
+
+    /// R3 finding 3: messages stored before BA-33 (no `folge`) are never acknowledged, and a
+    /// receipt names explicit ids, so an upgraded chat with read and unread history reports
+    /// only new viewed messages.
+    #[test]
+    fn altbestand_wird_nicht_gemeldet() {
+        let n = |id: &str, eigen: bool, folge: Option<u64>, angesehen: Option<u64>| {
+            let mut v = json!({"id": id, "eigen": eigen, "text": "", "zeit": 1, "empfangen": 1,
+                "angesehen": angesehen});
+            if let Some(f) = folge {
+                v["folge"] = json!(f);
+            }
+            v
+        };
+        let mut c: Chat = serde_json::from_value(json!({
+            "gruppe": "g", "leser": "l", "eigene_seqs": [], "aktivitaet": 0,
+            "update": {"zeit": 0, "nachrichten": 0},
+            "nachrichten": [
+                n("alt-gelesen", false, None, Some(5)),
+                n("alt-ungelesen", false, None, None),
+                n("neu-gelesen", false, Some(1), Some(6)),
+                n("neu-ungelesen", false, Some(2), None),
+            ],
+        }))
+        .unwrap();
+        assert_eq!(c.nachrichten[0].folge, 0);
+        assert_eq!(ungemeldet(&c), vec!["neu-gelesen".to_owned()]);
+        c.nachrichten[2].gemeldet = true;
+        assert!(ungemeldet(&c).is_empty());
+        neu_melden(&mut c);
+        assert_eq!(ungemeldet(&c), vec!["neu-gelesen".to_owned()]);
     }
 }

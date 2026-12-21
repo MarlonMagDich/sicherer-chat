@@ -65,6 +65,7 @@ pub fn einreihen(
         system: false,
         fehler: false,
         folge: c.naechste_folge(),
+        gemeldet: false,
     };
     c.nachrichten.push(n.clone());
     c.aktivitaet = jetzt;

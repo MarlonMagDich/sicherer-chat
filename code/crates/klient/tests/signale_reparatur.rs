@@ -555,3 +555,50 @@ async fn neu_laden_waehrend_einwurf_sendet_nicht_doppelt() {
     // Exactly one more deposit (the retry after the stall), not one per drain path.
     assert_eq!(anna.k.einwuerfe_fuer_tests(), vorher + 1);
 }
+
+/// R3 finding 2: with two devices on the sender's account, a receipt for a message from the
+/// paired device never marks an earlier-queued message of this device that the reader has not
+/// received yet (receipts name explicit ids).
+#[tokio::test(flavor = "multi_thread")]
+async fn gekoppeltes_geraet_quittung_nur_fuer_genannte() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let anna2 = s.koppeln(&anna.k).await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    anna2.k.synchronisieren().await.unwrap();
+    assert!(bis(|| async { anna2.k.abholen(chat.clone()).await.is_ok() }).await);
+
+    // Queued first on device 1 (local order before the paired device's message), held back.
+    anna.k.einwerfen_stoeren(Stoerung::Offline);
+    let frueh = anna
+        .k
+        .senden_im_hintergrund(chat.clone(), "Vom ersten Gerät".into(), false)
+        .await
+        .unwrap();
+    let spaet = anna2
+        .k
+        .senden(chat.clone(), "Vom zweiten Gerät".into(), false)
+        .await
+        .unwrap();
+    lesen(&bert, &chat).await;
+    assert!(
+        bis(|| async { status(&anna, &chat, &spaet.id).await == Some(Sendestatus::Gelesen) })
+            .await
+    );
+    anna.k.einwerfen_stoeren(Stoerung::Keine);
+    assert!(
+        bis(|| async { status(&anna, &chat, &frueh.id).await == Some(Sendestatus::Gesendet) })
+            .await
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        status(&anna, &chat, &frueh.id).await,
+        Some(Sendestatus::Gesendet)
+    );
+    lesen(&bert, &chat).await;
+    assert!(
+        bis(|| async { status(&anna, &chat, &frueh.id).await == Some(Sendestatus::Gelesen) })
+            .await
+    );
+}

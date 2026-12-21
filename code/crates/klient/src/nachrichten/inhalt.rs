@@ -100,9 +100,12 @@ pub struct Nachricht {
     pub fehler: bool,
     /// Local delivery order in the chat (own: when queued, others: when received), from a
     /// per-chat counter; independent of every clock, so read ranges use it (BA-33 R2). 0 for
-    /// messages stored before it existed.
+    /// messages stored before it existed; those never take part in read receipts (BA-33 R3).
     #[serde(default)]
     pub folge: u64,
+    /// Another member's message whose read receipt this device has queued (AE-23, BA-33 R3).
+    #[serde(default)]
+    pub gemeldet: bool,
 }
 
 /// Own commit deposited without a known outcome.
@@ -179,16 +182,14 @@ pub struct Chat {
     /// Own screenshot protection state last queued in this chat (sent again on change).
     #[serde(default)]
     pub schutz_gesendet: Option<bool>,
-    /// Read positions of the other members (account identity base64url → last message read),
-    /// only kept while read receipts are on for both (AE-23).
+    /// Own messages read by the other members (account identity base64url → explicitly
+    /// acknowledged message ids, BA-33 R3), only kept while read receipts are on for both
+    /// (AE-23). Ids may name messages this device has not received yet (paired devices).
     #[serde(default)]
-    pub gelesen_von: BTreeMap<String, Lesestand>,
+    pub gelesen_durch: BTreeMap<String, std::collections::BTreeSet<String>>,
     /// Members (account identity) who reported read receipts off.
     #[serde(default)]
     pub quittungen_aus_von: std::collections::BTreeSet<String>,
-    /// Last positions this device reported with `gelesen` (comma-joined).
-    #[serde(default)]
-    pub gelesen_gesendet: Option<String>,
     /// `tippt` signals encrypted since this device's last stored message: each one uses a
     /// sender-ratchet generation an offline member never sees (bounded below `MAX_VORAUS`).
     #[serde(default)]
@@ -204,15 +205,6 @@ impl Chat {
         self.folge += 1;
         self.folge
     }
-}
-
-/// Read position of one member.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Lesestand {
-    /// Id of the newest own message the member has read.
-    pub bis: String,
-    /// Local receive time of the receipt (ms).
-    pub zeit: u64,
 }
 
 pub fn chat_name(gruppe: &str) -> String {
@@ -278,9 +270,9 @@ pub enum Inhalt {
         bildschirmschutz: bool,
     },
     /// Newer content version: shown as a placeholder.
-    /// Read receipt (v2, AE-23): `bis` = per sender of the chat the newest message the reader
-    /// has viewed with all earlier ones of that sender viewed too (per-sender order is stable
-    /// against late delivery and skewed clocks); `an` = its effective „Lesebestätigungen“
+    /// Read receipt (v2, AE-23): `bis` = explicit ids of messages the reader has viewed and not
+    /// acknowledged before (BA-33 R3; no ranges, so order and clocks never matter; messages
+    /// stored before BA-33 are never acknowledged); `an` = its effective „Lesebestätigungen“
     /// switch. `an: false` comes without `bis` (drop what you know); `an: true` without `bis`
     /// only announces the switch.
     Gelesen {

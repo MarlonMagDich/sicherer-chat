@@ -307,6 +307,7 @@ fn inhalt_anwenden(
         system: false,
         fehler: false,
         folge: c.naechste_folge(),
+        gemeldet: false,
     };
     if einmal {
         // The sender side (own other devices too) keeps only the placeholder; a message already

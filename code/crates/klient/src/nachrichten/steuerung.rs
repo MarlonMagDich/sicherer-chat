@@ -14,14 +14,19 @@
 //! - `tippt` (AE-23): typing start/stop, only over the ephemeral relay request `tippt` (never in
 //!   a mailbox); kept in memory for 6 s (`tippen.rs`).
 
+use std::collections::BTreeSet;
+
 use serde_json::json;
 
 use crate::api::{aus_b64, b64};
 use crate::fehler::{Ergebnis, KlientFehler};
 use crate::nachrichten::empfangen::Absender;
 use crate::nachrichten::inhalt::{
-    Chat, Inhalt, Lesestand, MAX_BESCHREIBUNG, Nachricht, datei_name, neue_id,
+    Chat, Inhalt, MAX_BESCHREIBUNG, Nachricht, datei_name, neue_id,
 };
+
+/// Acknowledged ids kept per member before unknown ones are dropped (BA-33 R3).
+pub const MAX_GELESEN_DURCH: usize = 4096;
 use crate::nachrichten::teilnahme::{Partner, Teilnahme};
 use crate::nachrichten::{Lauf, chat_laden, chat_sichern, senden, teilnahme};
 use crate::tippen::Tippsignal;
@@ -127,8 +132,9 @@ fn systemzeile(l: &Lauf<'_>, id: String, zeit: u64, eigen: bool, text: String) -
         unbekannt: false,
         system: true,
         fehler: false,
-        // System lines never take part in read ranges.
+        // System lines never take part in read receipts.
         folge: 0,
+        gemeldet: false,
     }
 }
 
@@ -300,11 +306,11 @@ pub fn gelesen_anwenden(
         return Ok(false);
     };
     if !an {
-        let weg = c.gelesen_von.remove(&wer).is_some();
+        let weg = c.gelesen_durch.remove(&wer).is_some();
         let neu = c.quittungen_aus_von.insert(wer);
         if neu {
-            // Report the position again once the member is back on.
-            c.gelesen_gesendet = None;
+            // Report the viewed messages again once the member is back on.
+            quittungen::neu_melden(c);
         }
         if !quittungen::senden_erlaubt(l.e, c)? {
             // Positions queued before the opt-out must not leave any more.
@@ -320,27 +326,21 @@ pub fn gelesen_anwenden(
     if !quittungen::eigen_an(l.e, &c.gruppe) {
         return Ok(geaendert);
     }
-    // Only own messages count: the latest delivered one among the reported positions.
-    let Some((neu, bis)) = c
-        .nachrichten
-        .iter()
-        .filter(|n| n.eigen && !n.system && bis.contains(&n.id))
-        .map(|n| (n.folge, n.id.clone()))
-        .max()
-    else {
-        return Ok(geaendert);
-    };
-    let alt = c
-        .gelesen_von
-        .get(&wer)
-        .and_then(|s| c.nachrichten.iter().find(|n| n.id == s.bis))
-        .map(|n| n.folge);
-    if alt.is_none_or(|a| neu > a) {
-        let zeit = l.jetzt();
-        c.gelesen_von.insert(wer, Lesestand { bis, zeit });
-        geaendert = true;
+    // Explicit ids (BA-33 R3): kept even for messages this device has not received yet (sent
+    // from a paired device), so they count once they arrive; bounded per member.
+    let ids = c.gelesen_durch.entry(wer).or_default();
+    let vorher = ids.len();
+    ids.extend(bis);
+    if ids.len() > MAX_GELESEN_DURCH {
+        let bekannt: BTreeSet<&str> = c
+            .nachrichten
+            .iter()
+            .filter(|n| n.eigen)
+            .map(|n| n.id.as_str())
+            .collect();
+        ids.retain(|i| bekannt.contains(i.as_str()));
     }
-    Ok(geaendert)
+    Ok(geaendert || ids.len() != vorher)
 }
 
 /// Applies a received `tippt` (memory only, reported after the run). Ignored from own devices
