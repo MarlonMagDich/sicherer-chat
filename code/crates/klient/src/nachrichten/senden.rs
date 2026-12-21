@@ -207,13 +207,13 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
         if t.pausiert {
             return Ok(());
         }
-        if steuer_veraltet(l, c, &i)? {
-            c.steuer_ausgang.remove(0);
-            chat_sichern(l, c)?;
-            continue;
+        // Checked again before every retry; the fetch in between may drop or reorder the
+        // queue, so the item is removed by identity (it carries a random id), not by position
+        // (BA-33 R3).
+        einwerfen_geprueft(l, c, &i, true).await?;
+        if let Some(p) = c.steuer_ausgang.iter().position(|x| *x == i) {
+            c.steuer_ausgang.remove(p);
         }
-        einwerfen_inhalt(l, c, &i).await?;
-        c.steuer_ausgang.remove(0);
         chat_sichern(l, c)?;
     }
     if t.ist_konto() {
@@ -470,11 +470,28 @@ pub async fn verbuchen(
 
 /// Encrypt → deposit; returns the seq. `epoche_veraltet`: process commits, encrypt again.
 async fn einwerfen_inhalt(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<u64> {
+    einwerfen_geprueft(l, c, inhalt, false)
+        .await?
+        .ok_or_else(KlientFehler::netzwerk)
+}
+
+/// As [`einwerfen_inhalt`]; with `steuer` a control item is checked against
+/// [`steuer_veraltet`] before every attempt (a fetch after `epoche_veraltet` may apply an
+/// opt-out, BA-33 R3) and `None` returned instead of sending it.
+async fn einwerfen_geprueft(
+    l: &mut Lauf<'_>,
+    c: &mut Chat,
+    inhalt: &Value,
+    steuer: bool,
+) -> Ergebnis<Option<u64>> {
     let mut versuch = 0;
     loop {
+        if steuer && steuer_veraltet(l, c, inhalt)? {
+            return Ok(None);
+        }
         let (a, tippt_vorher) = einwurf_bauen(l, c, inhalt)?;
         match l.relais.anfrage(l.api, l.e, "einwerfen", a).await {
-            Ok(a) => return seq_verbuchen(c, &a, tippt_vorher),
+            Ok(a) => return seq_verbuchen(c, &a, tippt_vorher).map(Some),
             Err(f) if f.code() == Some("nicht_gefunden") => {
                 c.beendet = true;
                 chat_sichern(l, c)?;
