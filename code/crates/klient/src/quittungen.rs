@@ -49,43 +49,36 @@ pub fn eigen_an(e: &Entsperrt, chat: &str) -> bool {
         .unwrap_or_else(|| global_an(e))
 }
 
-/// Whether this side may send `gelesen` positions or `tippt` into `c`: own switch on and no
-/// current member has reported it off. In a group every member can decrypt the shared payload,
-/// so one member off silences positions and typing for the whole group (BA-33 R2); members
-/// who left no longer count.
+/// Whether this side may send `gelesen` positions or `tippt` into `c`. 1:1: own switch on and
+/// the contact's setting known and on. Groups, per member (AU-39, D-40): own switch on and at
+/// least one other current member not reported off; a member who is off drops incoming
+/// signals and sends none, the members who are on still see each other.
 pub fn senden_erlaubt(e: &Entsperrt, c: &Chat) -> Ergebnis<bool> {
     if !eigen_an(e, &c.gruppe) {
         return Ok(false);
     }
+    let t = teilnahme::teilnahme(e, &c.gruppe)?;
+    if let teilnahme::Partner::Gruppe(g) = &t.partner {
+        return Ok(g
+            .mitglieder
+            .iter()
+            .any(|m| !m.eigen && !c.quittungen_aus_von.contains(&m.identitaet)));
+    }
     if c.quittungen_aus_von.is_empty() && c.quittungen_bekannt.is_none() {
         return Ok(true);
     }
-    let t = teilnahme::teilnahme(e, &c.gruppe)?;
     // A peer whose setting has not arrived yet counts as off (BA-33 R3): its notice may still
     // be on the way after contact or group set-up.
     if let Some(bekannt) = &c.quittungen_bekannt {
         let unbekannt = match &t.partner {
             teilnahme::Partner::Kontakt(k) => !bekannt.contains(&k.identitaet),
-            teilnahme::Partner::Gruppe(g) => g
-                .mitglieder
-                .iter()
-                .any(|m| !m.eigen && !bekannt.contains(&m.identitaet)),
-            teilnahme::Partner::Konto => true,
+            _ => true,
         };
         if unbekannt {
             return Ok(false);
         }
     }
-    if c.quittungen_aus_von.is_empty() {
-        return Ok(true);
-    }
-    Ok(match &t.partner {
-        teilnahme::Partner::Gruppe(g) => !g
-            .mitglieder
-            .iter()
-            .any(|m| !m.eigen && c.quittungen_aus_von.contains(&m.identitaet)),
-        _ => false,
-    })
+    Ok(c.quittungen_aus_von.is_empty())
 }
 
 /// The message ids a `gelesen` acknowledges (BA-33 R3): other members' messages this device

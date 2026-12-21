@@ -240,26 +240,38 @@ async fn gruppe_gelesen_pro_mitglied() {
     lesen(&cara, &g).await;
     assert!(bis(|| async { status(&anna, &g, &n.id).await == Some(Sendestatus::Gelesen) }).await);
 
-    // Cara turns receipts off: every member could decrypt a group receipt, so nobody sends
-    // positions into the group any more (BA-33 R2) – no read state for anyone.
+    // Cara turns receipts off (AU-39, per member): she sends none and sees none, Anna and
+    // Bert still see each other's.
     cara.k.quittungen_setzen(false).await.unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
+    anna.k.abholen(g.clone()).await.unwrap();
     bert.k.abholen(g.clone()).await.unwrap();
     let n2 = anna
         .k
         .senden(g.clone(), "Noch was".into(), false)
         .await
         .unwrap();
-    let vorher = bert.k.einwuerfe_fuer_tests();
     lesen(&bert, &g).await;
+    assert!(
+        bis(|| async { status(&anna, &g, &n2.id).await == Some(Sendestatus::Gelesen) }).await,
+        "Bert's receipt counts for Anna, Cara (off) is not waited for"
+    );
+    let b = bert
+        .k
+        .senden(g.clone(), "Von Bert".into(), false)
+        .await
+        .unwrap();
+    lesen(&anna, &g).await;
+    assert!(bis(|| async { status(&bert, &g, &b.id).await == Some(Sendestatus::Gelesen) }).await);
+    // Cara, off, sends no receipt and sees no read state of others.
+    let vorher = cara.k.einwuerfe_fuer_tests();
+    lesen(&cara, &g).await;
     tokio::time::sleep(Duration::from_millis(800)).await;
     assert_eq!(
-        bert.k.einwuerfe_fuer_tests(),
+        cara.k.einwuerfe_fuer_tests(),
         vorher,
-        "no receipt into the group"
+        "Cara sends no receipt"
     );
-    assert_eq!(status(&anna, &g, &n2.id).await, Some(Sendestatus::Gesendet));
-    // Cara, off, sees no read state of others in the group.
     let c = cara
         .k
         .senden(g.clone(), "Von Cara".into(), false)

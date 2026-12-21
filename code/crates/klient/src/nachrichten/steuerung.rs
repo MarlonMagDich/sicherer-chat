@@ -21,9 +21,7 @@ use serde_json::json;
 use crate::api::{aus_b64, b64};
 use crate::fehler::{Ergebnis, KlientFehler};
 use crate::nachrichten::empfangen::Absender;
-use crate::nachrichten::inhalt::{
-    Chat, Inhalt, MAX_BESCHREIBUNG, Nachricht, datei_name, neue_id,
-};
+use crate::nachrichten::inhalt::{Chat, Inhalt, MAX_BESCHREIBUNG, Nachricht, datei_name, neue_id};
 
 /// Acknowledged ids kept per member before unknown ones are dropped (BA-33 R3).
 pub const MAX_GELESEN_DURCH: usize = 4096;
@@ -313,10 +311,6 @@ pub fn gelesen_anwenden(
     if !an {
         let weg = c.gelesen_durch.remove(&wer).is_some();
         let neu = c.quittungen_aus_von.insert(wer);
-        if neu {
-            // Report the viewed messages again once the member is back on.
-            quittungen::neu_melden(c);
-        }
         if !quittungen::senden_erlaubt(l.e, c)? {
             // Positions queued before the opt-out must not leave any more.
             quittungen::positionen_verwerfen(c);
@@ -324,8 +318,13 @@ pub fn gelesen_anwenden(
         return Ok(weg || neu);
     }
     let mut geaendert = false;
-    if c.quittungen_aus_von.remove(&wer) || erstmals {
+    let zurueck = c.quittungen_aus_von.remove(&wer);
+    if zurueck || erstmals {
         geaendert = true;
+        if zurueck {
+            // The member dropped every position while off: report the viewed messages again.
+            quittungen::neu_melden(c);
+        }
         quittungen::gelesen_einreihen(l, c)?;
     }
     if !quittungen::eigen_an(l.e, &c.gruppe) {

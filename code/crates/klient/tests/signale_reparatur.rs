@@ -387,10 +387,10 @@ async fn uhr_rueckwaerts_bleibt_ungelesen() {
     );
 }
 
-/// R2 finding 2: with one group member off, no receipt or typing signal reaches the group at
-/// all (the opted-out member could decrypt it); once she is on again, receipts flow.
+/// AU-39 (replaces R2 finding 2): a group member who is off sends no signals and shows none;
+/// the members who are on still see each other's receipts and typing.
 #[tokio::test(flavor = "multi_thread")]
-async fn gruppe_abgemeldetes_mitglied_bekommt_nichts() {
+async fn gruppe_abgemeldetes_mitglied_nur_selbst_stumm() {
     let s = Testserver::starten().await;
     let anna = s.konto("anna").await;
     let bert = s.konto("bert").await;
@@ -407,8 +407,11 @@ async fn gruppe_abgemeldetes_mitglied_bekommt_nichts() {
     cara.k.synchronisieren().await.unwrap();
     cara.k.abholen(g.clone()).await.unwrap();
 
+    // AU-39: Cara off silences only Cara. Bert still sends receipts and typing, Anna sees
+    // them, Cara's client drops them.
     cara.k.quittungen_setzen(false).await.unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
+    anna.k.abholen(g.clone()).await.unwrap();
     bert.k.abholen(g.clone()).await.unwrap();
     anna.k
         .senden(g.clone(), "An alle".into(), false)
@@ -416,29 +419,31 @@ async fn gruppe_abgemeldetes_mitglied_bekommt_nichts() {
         .unwrap();
     let vorher = bert.k.einwuerfe_fuer_tests();
     lesen(&bert, &g).await;
+    assert!(
+        bis(|| async { bert.k.einwuerfe_fuer_tests() > vorher }).await,
+        "gelesen deposited for Anna"
+    );
     tokio::time::sleep(Duration::from_millis(3_100)).await;
+    cara.k.abholen(g.clone()).await.unwrap();
+    anna.k.abholen(g.clone()).await.unwrap();
     bert.k.tippen(g.clone(), true).await.unwrap();
+    assert!(
+        bis(|| async { !anna.k.tippt_gerade(g.clone()).is_empty() }).await,
+        "typing reaches Anna"
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        cara.k.tippt_gerade(g.clone()).is_empty(),
+        "Cara (off) shows no typing"
+    );
+    // Cara sends nothing while off.
+    let vorher = cara.k.einwuerfe_fuer_tests();
+    lesen(&cara, &g).await;
+    cara.k.tippen(g.clone(), true).await.unwrap();
     tokio::time::sleep(Duration::from_millis(800)).await;
-    assert_eq!(
-        bert.k.einwuerfe_fuer_tests(),
-        vorher,
-        "no gelesen deposited"
-    );
-    assert_eq!(positionen(&bert, &g).await, 0);
-    assert!(
-        anna.k.tippt_gerade(g.clone()).is_empty(),
-        "no typing relayed"
-    );
-
-    // Cara on again: Bert's position goes out.
-    cara.k.quittungen_setzen(true).await.unwrap();
-    assert!(
-        bis(|| async {
-            let _ = bert.k.abholen(g.clone()).await;
-            bert.k.einwuerfe_fuer_tests() > vorher
-        })
-        .await
-    );
+    assert_eq!(cara.k.einwuerfe_fuer_tests(), vorher);
+    assert_eq!(positionen(&cara, &g).await, 0);
+    assert!(bert.k.tippt_gerade(g.clone()).is_empty());
 }
 
 /// R2 finding 3: a contact added after turning receipts off globally learns it at once.
@@ -616,8 +621,7 @@ async fn gekoppeltes_geraet_quittung_nur_fuer_genannte() {
         .unwrap();
     lesen(&bert, &chat).await;
     assert!(
-        bis(|| async { status(&anna, &chat, &spaet.id).await == Some(Sendestatus::Gelesen) })
-            .await
+        bis(|| async { status(&anna, &chat, &spaet.id).await == Some(Sendestatus::Gelesen) }).await
     );
     anna.k.einwerfen_stoeren(Stoerung::Keine);
     assert!(
@@ -631,7 +635,6 @@ async fn gekoppeltes_geraet_quittung_nur_fuer_genannte() {
     );
     lesen(&bert, &chat).await;
     assert!(
-        bis(|| async { status(&anna, &chat, &frueh.id).await == Some(Sendestatus::Gelesen) })
-            .await
+        bis(|| async { status(&anna, &chat, &frueh.id).await == Some(Sendestatus::Gelesen) }).await
     );
 }
