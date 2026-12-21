@@ -4,7 +4,7 @@ id: "sicherer-chat"
 name: "mmd. chat"
 kurz: "Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de"
 erstellt: "2026-12-04"
-status: aktiv # aktiv | pausiert | archiviert
+status: pausiert # aktiv | pausiert | archiviert
 
 modelle:
   # full identifier; changeable per project
