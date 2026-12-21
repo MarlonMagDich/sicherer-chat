@@ -55,6 +55,11 @@ pub struct Relais {
     ereignisse: broadcast::Sender<Value>,
     /// Test hook for `einwerfen` (see [`Stoerung`]).
     stoerung: std::sync::atomic::AtomicU8,
+    /// Chats whose background outbox has a deposit in flight (reply pending, lock released):
+    /// every other drain path leaves that chat's queue alone until it is booked (BA-33 R2).
+    unterwegs: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// `einwerfen` requests started (tests).
+    einwuerfe: std::sync::atomic::AtomicU64,
 }
 
 /// Test hook: how `einwerfen` requests behave (offline and stalled relay, BA-33).
@@ -79,6 +84,8 @@ impl Default for Relais {
             zustand: Mutex::new(Zustand::default()),
             ereignisse: broadcast::channel(256).0,
             stoerung: std::sync::atomic::AtomicU8::new(Stoerung::Keine as u8),
+            unterwegs: Default::default(),
+            einwuerfe: Default::default(),
         }
     }
 }
@@ -117,6 +124,10 @@ impl Relais {
             Value::Null => Map::new(),
             _ => return Err(KlientFehler::intern("relais felder")),
         };
+        if typ == "einwerfen" {
+            self.einwuerfe
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let haengt = typ == "einwerfen" && {
             let s = self.stoerung.load(std::sync::atomic::Ordering::Relaxed);
             if s == Stoerung::Offline as u8 {
@@ -160,6 +171,36 @@ impl Relais {
                 Err(KlientFehler::netzwerk())
             }
         }
+    }
+
+    /// Marks chat `gruppe` as having a background deposit in flight.
+    pub fn ausgang_belegen(&self, gruppe: &str) {
+        self.unterwegs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(gruppe.to_owned());
+    }
+
+    /// The in-flight deposit of `gruppe` is booked (or failed).
+    pub fn ausgang_freigeben(&self, gruppe: &str) {
+        self.unterwegs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(gruppe);
+    }
+
+    /// Whether the background outbox owns the queue of `gruppe` right now.
+    pub fn ausgang_belegt(&self, gruppe: &str) -> bool {
+        self.unterwegs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(gruppe)
+    }
+
+    /// Number of `einwerfen` requests started so far (tests).
+    #[doc(hidden)]
+    pub fn einwuerfe(&self) -> u64 {
+        self.einwuerfe.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Sets the `einwerfen` test hook.

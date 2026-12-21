@@ -49,14 +49,25 @@ pub fn eigen_an(e: &Entsperrt, chat: &str) -> bool {
         .unwrap_or_else(|| global_an(e))
 }
 
-/// Whether this side may send `gelesen`/`tippt` into `c`: own switch on and (1:1) the contact
-/// has not reported it off.
+/// Whether this side may send `gelesen` positions or `tippt` into `c`: own switch on and no
+/// current member has reported it off. In a group every member can decrypt the shared payload,
+/// so one member off silences positions and typing for the whole group (BA-33 R2); members
+/// who left no longer count.
 pub fn senden_erlaubt(e: &Entsperrt, c: &Chat) -> Ergebnis<bool> {
     if !eigen_an(e, &c.gruppe) {
         return Ok(false);
     }
+    if c.quittungen_aus_von.is_empty() {
+        return Ok(true);
+    }
     let t = teilnahme::teilnahme(e, &c.gruppe)?;
-    Ok(!(t.ist_kontakt() && !c.quittungen_aus_von.is_empty()))
+    Ok(match &t.partner {
+        teilnahme::Partner::Gruppe(g) => !g
+            .mitglieder
+            .iter()
+            .any(|m| !m.eigen && c.quittungen_aus_von.contains(&m.identitaet)),
+        _ => false,
+    })
 }
 
 /// The positions a `gelesen` reports: per sender (account identity, 1:1: the contact) the
@@ -65,7 +76,14 @@ pub fn senden_erlaubt(e: &Entsperrt, c: &Chat) -> Ergebnis<bool> {
 /// keeps a late message with an earlier timestamp from another sender out of the range.
 pub fn lesestand_je(c: &Chat) -> Vec<String> {
     let mut je: Vec<(Option<&str>, Option<&str>, bool)> = Vec::new();
-    for n in c.nachrichten.iter().filter(|n| !n.eigen && !n.system) {
+    // Delivery order, not the timestamp-sorted list: a late message ends the viewed run.
+    let mut fremde: Vec<_> = c
+        .nachrichten
+        .iter()
+        .filter(|n| !n.eigen && !n.system)
+        .collect();
+    fremde.sort_by_key(|n| n.folge);
+    for n in fremde {
         let wer = n.absender_identitaet.as_deref();
         let i = match je.iter().position(|(w, ..)| *w == wer) {
             Some(i) => i,
@@ -132,6 +150,39 @@ fn an_ansagen(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
         .json(),
     );
     Ok(())
+}
+
+/// Stores every chat that exists only as a membership so far, while receipts are off for it:
+/// `chat_laden` queues the `an: false` notice into a fresh chat, so a new contact (or group)
+/// learns the setting before it sends positions or typing (BA-33 R2). Returns those chats.
+pub(crate) fn neue_chats_ansagen(l: &mut Lauf<'_>) -> Ergebnis<Vec<String>> {
+    let mut neu = Vec::new();
+    for g in teilnahme::alle_chats(l.e)? {
+        if eigen_an(l.e, &g)
+            || teilnahme::finden(l.e, &g)?.is_none_or(|t| t.ist_konto())
+            || l.e
+                .tresor
+                .lesen_json::<Chat>(&crate::nachrichten::inhalt::chat_name(&g))?
+                .is_some()
+        {
+            continue;
+        }
+        let c = chat_laden(l, &g)?;
+        chat_sichern(l, &c)?;
+        neu.push(g);
+    }
+    Ok(neu)
+}
+
+impl Klient {
+    /// After a contact or group was set up: announce „off“ into its new chat right away.
+    pub(crate) async fn quittungen_neue_chats(&self) {
+        let neu: Ergebnis<Vec<String>> =
+            async { mit_lauf!(self, l, neue_chats_ansagen(&mut l)) }.await;
+        for g in neu.unwrap_or_default() {
+            self.ausgang_anstossen(g);
+        }
+    }
 }
 
 /// Drops queued `gelesen` that carry read positions (the announcement and `an: false` stay).

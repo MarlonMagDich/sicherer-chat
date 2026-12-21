@@ -127,6 +127,8 @@ fn systemzeile(l: &Lauf<'_>, id: String, zeit: u64, eigen: bool, text: String) -
         unbekannt: false,
         system: true,
         fehler: false,
+        // System lines never take part in read ranges.
+        folge: 0,
     }
 }
 
@@ -318,21 +320,21 @@ pub fn gelesen_anwenden(
     if !quittungen::eigen_an(l.e, &c.gruppe) {
         return Ok(geaendert);
     }
-    // Only own messages count: the newest one among the reported per-sender positions.
+    // Only own messages count: the latest delivered one among the reported positions.
     let Some((neu, bis)) = c
         .nachrichten
         .iter()
-        .enumerate()
-        .filter(|(_, n)| n.eigen && bis.contains(&n.id))
-        .map(|(i, n)| (i, n.id.clone()))
-        .next_back()
+        .filter(|n| n.eigen && !n.system && bis.contains(&n.id))
+        .map(|n| (n.folge, n.id.clone()))
+        .max()
     else {
         return Ok(geaendert);
     };
     let alt = c
         .gelesen_von
         .get(&wer)
-        .and_then(|s| c.nachrichten.iter().position(|n| n.id == s.bis));
+        .and_then(|s| c.nachrichten.iter().find(|n| n.id == s.bis))
+        .map(|n| n.folge);
     if alt.is_none_or(|a| neu > a) {
         let zeit = l.jetzt();
         c.gelesen_von.insert(wer, Lesestand { bis, zeit });

@@ -110,6 +110,22 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
     }
     let mut leser = [0u8; 16];
     getrandom::fill(&mut leser).map_err(|_| KlientFehler::intern("zufall"))?;
+    // A chat that starts while „Lesebestätigungen“ is off tells the other side right away
+    // (BA-33 R2), so a new contact never sends positions or typing before it knows.
+    let ist_konto = teilnahme::finden(l.e, gruppe)?.is_some_and(|t| t.ist_konto());
+    let steuer_ausgang = if !ist_konto && !crate::quittungen::eigen_an(l.e, gruppe) {
+        vec![
+            inhalt::Inhalt::Gelesen {
+                id: inhalt::neue_id()?,
+                zeit: l.jetzt(),
+                bis: Vec::new(),
+                an: false,
+            }
+            .json(),
+        ]
+    } else {
+        Vec::new()
+    };
     Ok(Chat {
         gruppe: gruppe.to_owned(),
         leser: b64(&leser),
@@ -120,7 +136,7 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         update: epochen::update_erfolgt(l.jetzt()),
         offener_commit: None,
         regel: None,
-        steuer_ausgang: Vec::new(),
+        steuer_ausgang,
         vorschlaege: false,
         welcome_ausgang: Vec::new(),
         gestoert: false,
@@ -130,6 +146,7 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         quittungen_aus_von: Default::default(),
         gelesen_gesendet: None,
         tippt_seit_einwurf: 0,
+        folge: 0,
     })
 }
 
@@ -218,10 +235,12 @@ pub enum Sendestatus {
     Fehler,
 }
 
-/// Index of the newest message every required reader has read (AE-23), `None` without one or
-/// while this side has read receipts off. 1:1: the contact; groups: every other member who has
-/// not reported them off (at least one).
-pub fn lesegrenze(e: &Entsperrt, c: &Chat) -> Option<usize> {
+/// Delivery position ([`Nachricht::folge`]) up to which every required reader has read the own
+/// messages (AE-23), `None` without one or while this side has read receipts off. Uses the
+/// local delivery order, not the timestamp-sorted list, so a later message with an earlier
+/// (skewed) timestamp never falls into the range. 1:1: the contact; groups: every other member
+/// who has not reported them off (at least one).
+pub fn lesegrenze(e: &Entsperrt, c: &Chat) -> Option<u64> {
     if !crate::quittungen::eigen_an(e, &c.gruppe) || c.gelesen_von.is_empty() {
         return None;
     }
@@ -243,9 +262,9 @@ pub fn lesegrenze(e: &Entsperrt, c: &Chat) -> Option<usize> {
         .iter()
         .map(|w| {
             let bis = &c.gelesen_von.get(w)?.bis;
-            c.nachrichten.iter().position(|n| &n.id == bis)
+            c.nachrichten.iter().find(|n| &n.id == bis).map(|n| n.folge)
         })
-        .collect::<Option<Vec<usize>>>()?
+        .collect::<Option<Vec<u64>>>()?
         .into_iter()
         .min()
 }
@@ -323,9 +342,7 @@ pub fn ansicht(
     kontakte: &[Kontakt],
     jetzt: u64,
 ) -> NachrichtAnsicht {
-    let gelesen = n.eigen
-        && lesegrenze(e, c)
-            .is_some_and(|g| c.nachrichten.iter().position(|x| x.id == n.id) <= Some(g));
+    let gelesen = gelesen_bis(n, lesegrenze(e, c));
     ansicht_mit(e, c, n, kontakte, jetzt, gelesen)
 }
 
@@ -339,9 +356,13 @@ pub fn ansichten(
     let grenze = lesegrenze(e, c);
     c.nachrichten
         .iter()
-        .enumerate()
-        .map(|(i, n)| ansicht_mit(e, c, n, kontakte, jetzt, grenze.is_some_and(|g| i <= g)))
+        .map(|n| ansicht_mit(e, c, n, kontakte, jetzt, gelesen_bis(n, grenze)))
         .collect()
+}
+
+/// Whether own message `n` lies inside the read range `grenze` (delivery order).
+fn gelesen_bis(n: &Nachricht, grenze: Option<u64>) -> bool {
+    n.eigen && !n.system && grenze.is_some_and(|g| n.folge <= g)
 }
 
 fn ansicht_mit(
@@ -694,12 +715,32 @@ impl Klient {
             let weiter = mit_lauf!(
                 self,
                 l,
-                senden::verbuchen(&mut l, gruppe, u.posten, antwort, &mut versuch).await
-            )?;
+                senden::verbuchen(
+                    &mut l,
+                    gruppe,
+                    u.posten,
+                    u.tippt_vorher,
+                    antwort,
+                    &mut versuch
+                )
+                .await
+            );
+            self.relais.ausgang_freigeben(gruppe);
+            let weiter = weiter?;
             if !weiter {
                 return Ok(());
             }
         }
+    }
+
+    /// Waits (at most the relay timeout) until no background deposit of `gruppe` is in flight.
+    async fn ausgang_abwarten(&self, gruppe: &str) {
+        let _ = tokio::time::timeout(Duration::from_secs(35), async {
+            while self.relais.ausgang_belegt(gruppe) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
     }
 
     /// As [`Self::ausgang_anstossen`] for every chat with something queued.
@@ -710,6 +751,8 @@ impl Klient {
         tokio::spawn(async move {
             let chats: Ergebnis<Vec<String>> = async {
                 mit_lauf!(k, l, {
+                    // Contacts and groups set up in the background get the „off“ notice too.
+                    crate::quittungen::neue_chats_ansagen(&mut l)?;
                     let mut chats = Vec::new();
                     for g in teilnahme::alle_chats(l.e)? {
                         let c = chat_laden(&l, &g)?;
@@ -738,6 +781,12 @@ impl Klient {
     #[doc(hidden)]
     pub fn einwerfen_stoeren(&self, s: crate::relais::Stoerung) {
         self.relais.stoeren(s);
+    }
+
+    /// Number of `einwerfen` requests this client started (tests).
+    #[doc(hidden)]
+    pub fn einwuerfe_fuer_tests(&self) -> u64 {
+        self.relais.einwuerfe()
     }
 
     /// The queued control messages of a chat (tests).
@@ -792,9 +841,33 @@ impl Klient {
         einmal: bool,
     ) -> Ergebnis<NachrichtAnsicht> {
         let text = senden::text_pruefen(&text, false)?;
+        let n = mit_lauf!(
+            self,
+            l,
+            senden::einreihen(&mut l, &gruppe, text, None, einmal)
+        )?;
+        // This call reports the deposit: while a background deposit of this chat is in flight
+        // the queue belongs to the worker, so wait for it without the lock and drain after.
+        for _ in 0..3 {
+            self.ausgang_abwarten(&gruppe).await;
+            let fertig = mit_lauf!(self, l, {
+                async {
+                    if l.relais.ausgang_belegt(&gruppe) {
+                        return Ok::<_, KlientFehler>(None);
+                    }
+                    let _ = senden::ausgang(&mut l, &gruppe).await;
+                    let c = chat_laden(&l, &gruppe)?;
+                    let n = c.nachrichten.iter().find(|x| x.id == n.id).unwrap_or(&n);
+                    let jetzt = l.jetzt();
+                    Ok(Some(ansicht(l.e, &c, n, &[], jetzt)))
+                }
+                .await
+            })?;
+            if let Some(a) = fertig {
+                return Ok(a);
+            }
+        }
         mit_lauf!(self, l, {
-            let n = senden::einreihen(&mut l, &gruppe, text, None, einmal)?;
-            let _ = senden::ausgang(&mut l, &gruppe).await;
             let c = chat_laden(&l, &gruppe)?;
             let n = c.nachrichten.iter().find(|x| x.id == n.id).unwrap_or(&n);
             let jetzt = l.jetzt();
@@ -892,12 +965,23 @@ impl Klient {
 
     /// Fetches one chat now.
     pub async fn abholen(&self, gruppe: String) -> Ergebnis<()> {
-        mit_lauf!(self, l, {
+        let (r, steuer) = mit_lauf!(self, l, {
             let mut c = chat_laden(&l, &gruppe)?;
             let r = empfangen::abholen_jetzt(&mut l, &mut c).await;
             chat_sichern(&mut l, &c)?;
-            r
-        })
+            let wartet = !c.steuer_ausgang.is_empty()
+                || c.nachrichten
+                    .iter()
+                    .any(|n| n.zustand == Some(Zustellung::WirdGesendet) && !n.fehler);
+            Ok::<_, KlientFehler>((r, wartet))
+        })?;
+        if steuer {
+            // Signals queued while processing (e.g. the reply to a member turning receipts on)
+            // and messages still waiting go out in the background (the fetch proved the relay
+            // answers again).
+            self.ausgang_anstossen(gruppe);
+        }
+        r
     }
 
     /// Full sync: device inbox, every chat (fetch, queued sends, Update policy), own devices in

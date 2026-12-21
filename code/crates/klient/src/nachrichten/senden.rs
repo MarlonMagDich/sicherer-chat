@@ -64,6 +64,7 @@ pub fn einreihen(
         unbekannt: false,
         system: false,
         fehler: false,
+        folge: c.naechste_folge(),
     };
     c.nachrichten.push(n.clone());
     c.aktivitaet = jetzt;
@@ -176,6 +177,11 @@ pub fn hat_ausgang(l: &Lauf<'_>, c: &Chat, t: &Teilnahme) -> Ergebnis<bool> {
 }
 
 pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
+    if l.relais.ausgang_belegt(&c.gruppe) {
+        // The background worker has an item of this queue in flight and drains the rest
+        // when its reply is booked; sending here could deposit that item twice (BA-33 R2).
+        return Ok(());
+    }
     welcomes_senden(l, c).await?;
     let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
     if c.beendet || c.gestoert {
@@ -302,8 +308,8 @@ fn nachricht_gesendet(
 }
 
 /// Encrypts `inhalt` for the chat (the sender ratchet advances and is saved) and builds the
-/// `einwerfen` request.
-fn einwurf_bauen(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<Value> {
+/// `einwerfen` request, plus the number of `tippt` encrypted before it (see [`seq_verbuchen`]).
+fn einwurf_bauen(l: &mut Lauf<'_>, c: &Chat, inhalt: &Value) -> Ergebnis<(Value, u32)> {
     let g = aus_b64(&c.gruppe)?;
     let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
     let daten = l.e.kern.senden(&g, &inhalt.to_string().into_bytes())?;
@@ -315,18 +321,18 @@ fn einwurf_bauen(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<Val
     a["commit"] = json!(false);
     a["erwartet"] = json!(erwartet);
     a["daten"] = json!(b64(&daten));
-    // A stored message reaches every recipient, so the generations typing signals used up
-    // before it are no longer a gap for offline members (BA-33 R, `MAX_TIPPT_OHNE_EINWURF`).
-    c.tippt_seit_einwurf = 0;
-    Ok(a)
+    Ok((a, c.tippt_seit_einwurf))
 }
 
-/// Records the seq of an accepted deposit.
-fn seq_verbuchen(c: &mut Chat, a: &Value) -> Ergebnis<u64> {
+/// Records the seq of an accepted deposit. Only now, with the message stored for every
+/// recipient, the `tippt_vorher` typing signals encrypted before it stop counting as a gap for
+/// offline members (`MAX_TIPPT_OHNE_EINWURF`); a failed deposit releases nothing (BA-33 R2).
+fn seq_verbuchen(c: &mut Chat, a: &Value, tippt_vorher: u32) -> Ergebnis<u64> {
     let seq = a
         .get("seq")
         .and_then(Value::as_u64)
         .ok_or_else(|| KlientFehler::server("intern"))?;
+    c.tippt_seit_einwurf = c.tippt_seit_einwurf.saturating_sub(tippt_vorher);
     c.eigene_seqs.push(seq);
     let n = c.eigene_seqs.len();
     if n > MAX_EIGENE_SEQS {
@@ -347,6 +353,7 @@ pub enum Posten {
 pub struct Unterwegs {
     pub posten: Posten,
     pub ausstehend: crate::relais::Ausstehend,
+    pub tippt_vorher: u32,
 }
 
 /// Locked step of the background outbox: settles pending welcomes and commits, drops read
@@ -397,9 +404,15 @@ async fn naechster_in(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<Option<Unterwe
         }
         return Ok(None);
     };
-    let a = einwurf_bauen(l, c, &inhalt)?;
+    let (a, tippt_vorher) = einwurf_bauen(l, c, &inhalt)?;
     let ausstehend = l.relais.abschicken(l.api, l.e, "einwerfen", a).await?;
-    Ok(Some(Unterwegs { posten, ausstehend }))
+    // Still under the lock: no other drain path can pick up this item from here on.
+    l.relais.ausgang_belegen(&c.gruppe);
+    Ok(Some(Unterwegs {
+        posten,
+        ausstehend,
+        tippt_vorher,
+    }))
 }
 
 /// Locked step after the reply of [`naechster`]: books the result on the chat as it is now
@@ -408,13 +421,15 @@ pub async fn verbuchen(
     l: &mut Lauf<'_>,
     gruppe: &str,
     posten: Posten,
+    tippt_vorher: u32,
     antwort: Ergebnis<Value>,
     versuch: &mut u32,
 ) -> Ergebnis<bool> {
+    l.relais.ausgang_freigeben(gruppe);
     let mut c = chat_laden(l, gruppe)?;
     let r = match antwort {
         Ok(a) => {
-            let seq = seq_verbuchen(&mut c, &a)?;
+            let seq = seq_verbuchen(&mut c, &a, tippt_vorher)?;
             match posten {
                 Posten::Steuer(i) => {
                     if let Some(p) = c.steuer_ausgang.iter().position(|x| *x == i) {
@@ -456,9 +471,9 @@ pub async fn verbuchen(
 async fn einwerfen_inhalt(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<u64> {
     let mut versuch = 0;
     loop {
-        let a = einwurf_bauen(l, c, inhalt)?;
+        let (a, tippt_vorher) = einwurf_bauen(l, c, inhalt)?;
         match l.relais.anfrage(l.api, l.e, "einwerfen", a).await {
-            Ok(a) => return seq_verbuchen(c, &a),
+            Ok(a) => return seq_verbuchen(c, &a, tippt_vorher),
             Err(f) if f.code() == Some("nicht_gefunden") => {
                 c.beendet = true;
                 chat_sichern(l, c)?;

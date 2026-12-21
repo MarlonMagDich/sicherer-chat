@@ -98,6 +98,11 @@ pub struct Nachricht {
     /// Own message that cannot be sent (chat ended or disturbed, server refused it).
     #[serde(default)]
     pub fehler: bool,
+    /// Local delivery order in the chat (own: when queued, others: when received), from a
+    /// per-chat counter; independent of every clock, so read ranges use it (BA-33 R2). 0 for
+    /// messages stored before it existed.
+    #[serde(default)]
+    pub folge: u64,
 }
 
 /// Own commit deposited without a known outcome.
@@ -188,6 +193,17 @@ pub struct Chat {
     /// sender-ratchet generation an offline member never sees (bounded below `MAX_VORAUS`).
     #[serde(default)]
     pub tippt_seit_einwurf: u32,
+    /// Last [`Nachricht::folge`] handed out.
+    #[serde(default)]
+    pub folge: u64,
+}
+
+impl Chat {
+    /// The next local delivery position (see [`Nachricht::folge`]).
+    pub fn naechste_folge(&mut self) -> u64 {
+        self.folge += 1;
+        self.folge
+    }
 }
 
 /// Read position of one member.

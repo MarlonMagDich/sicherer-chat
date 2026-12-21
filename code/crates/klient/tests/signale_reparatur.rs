@@ -348,3 +348,210 @@ async fn haengendes_relais_blockiert_nichts() {
     let b = bert.k.nachrichten(chat.clone()).await.unwrap();
     assert!(b.iter().any(|n| n.text == "Eins") && b.iter().any(|n| n.text == "Zwei"));
 }
+
+/// R2 finding 1: 1:1, the sender's clock moves backward between two messages; the later one
+/// sorts before the acknowledged one but stays unread.
+#[tokio::test(flavor = "multi_thread")]
+async fn uhr_rueckwaerts_bleibt_ungelesen() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    let n1 = anna
+        .k
+        .senden(chat.clone(), "Erst".into(), false)
+        .await
+        .unwrap();
+    lesen(&bert, &chat).await;
+    assert!(
+        bis(|| async { status(&anna, &chat, &n1.id).await == Some(Sendestatus::Gelesen) }).await
+    );
+    anna.k.uhr_vorstellen(-3_600_000);
+    let n2 = anna
+        .k
+        .senden(chat.clone(), "Dann, Uhr zurück".into(), false)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(
+        status(&anna, &chat, &n2.id).await,
+        Some(Sendestatus::Gesendet)
+    );
+    assert_eq!(
+        status(&anna, &chat, &n1.id).await,
+        Some(Sendestatus::Gelesen)
+    );
+    lesen(&bert, &chat).await;
+    assert!(
+        bis(|| async { status(&anna, &chat, &n2.id).await == Some(Sendestatus::Gelesen) }).await
+    );
+}
+
+/// R2 finding 2: with one group member off, no receipt or typing signal reaches the group at
+/// all (the opted-out member could decrypt it); once she is on again, receipts flow.
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppe_abgemeldetes_mitglied_bekommt_nichts() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let ab = kontakt(&anna, &bert).await;
+    let ac = kontakt(&anna, &cara).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab, ac])
+        .await
+        .unwrap()
+        .gruppe;
+    bert.k.synchronisieren().await.unwrap();
+    cara.k.synchronisieren().await.unwrap();
+    cara.k.abholen(g.clone()).await.unwrap();
+
+    cara.k.quittungen_setzen(false).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    bert.k.abholen(g.clone()).await.unwrap();
+    anna.k
+        .senden(g.clone(), "An alle".into(), false)
+        .await
+        .unwrap();
+    let vorher = bert.k.einwuerfe_fuer_tests();
+    lesen(&bert, &g).await;
+    tokio::time::sleep(Duration::from_millis(3_100)).await;
+    bert.k.tippen(g.clone(), true).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(
+        bert.k.einwuerfe_fuer_tests(),
+        vorher,
+        "no gelesen deposited"
+    );
+    assert_eq!(positionen(&bert, &g).await, 0);
+    assert!(
+        anna.k.tippt_gerade(g.clone()).is_empty(),
+        "no typing relayed"
+    );
+
+    // Cara on again: Bert's position goes out.
+    cara.k.quittungen_setzen(true).await.unwrap();
+    assert!(
+        bis(|| async {
+            let _ = bert.k.abholen(g.clone()).await;
+            bert.k.einwuerfe_fuer_tests() > vorher
+        })
+        .await
+    );
+}
+
+/// R2 finding 3: a contact added after turning receipts off globally learns it at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn neuer_kontakt_nach_globalem_aus() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    bert.k.quittungen_setzen(false).await.unwrap();
+    let chat = kontakt(&anna, &bert).await;
+    assert!(
+        bis(|| partner_aus(&anna, &chat)).await,
+        "Anna knows before Bert sent anything"
+    );
+    // Anna sends neither typing nor positions to Bert.
+    bert.k
+        .senden(chat.clone(), "Hi".into(), false)
+        .await
+        .unwrap();
+    let vorher = anna.k.einwuerfe_fuer_tests();
+    lesen(&anna, &chat).await;
+    anna.k.tippen(chat.clone(), true).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(anna.k.einwuerfe_fuer_tests(), vorher);
+    assert_eq!(positionen(&anna, &chat).await, 0);
+    assert!(bert.k.tippt_gerade(chat.clone()).is_empty());
+}
+
+/// R2 finding 4: failed deposits between typing bursts do not reopen the typing allowance; the
+/// locked recipient still decrypts every stored message afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn fehlgeschlagene_einwuerfe_geben_tippen_nicht_frei() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    anna.k.abholen(chat.clone()).await.unwrap();
+    bert.k.abholen(chat.clone()).await.unwrap();
+
+    bert.k.sperren().await;
+    let mut texte = Vec::new();
+    for runde in 0..3 {
+        anna.k.einwerfen_stoeren(Stoerung::Offline);
+        let t = format!("Runde {runde}");
+        anna.k
+            .senden_im_hintergrund(chat.clone(), t.clone(), false)
+            .await
+            .unwrap();
+        texte.push(t);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        for _ in 0..700 {
+            anna.k.uhr_vorstellen(4_001);
+            anna.k.tippen(chat.clone(), true).await.unwrap();
+        }
+    }
+    anna.k.einwerfen_stoeren(Stoerung::Keine);
+    anna.k
+        .senden(chat.clone(), "Zum Schluss".into(), false)
+        .await
+        .unwrap();
+    texte.push("Zum Schluss".into());
+    bert.k
+        .clone()
+        .entsperren_mit_passphrase(gemeinsam::PASSPHRASE.into())
+        .await
+        .unwrap();
+    assert!(
+        bis(|| async {
+            let _ = anna.k.abholen(chat.clone()).await;
+            let _ = bert.k.abholen(chat.clone()).await;
+            let m = bert.k.nachrichten(chat.clone()).await.unwrap();
+            texte.iter().all(|t| m.iter().any(|n| &n.text == t))
+        })
+        .await,
+        "every stored message decrypts"
+    );
+}
+
+/// R2 finding 5: a reload while a background deposit waits for its reply does not deposit the
+/// same item again.
+#[tokio::test(flavor = "multi_thread")]
+async fn neu_laden_waehrend_einwurf_sendet_nicht_doppelt() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    anna.k.abholen(chat.clone()).await.unwrap();
+
+    anna.k.einwerfen_stoeren(Stoerung::Haengt);
+    let start = anna.k.einwuerfe_fuer_tests();
+    let eins = anna
+        .k
+        .senden_im_hintergrund(chat.clone(), "Eins".into(), false)
+        .await
+        .unwrap();
+    // Wait until the worker's deposit is in flight (it hangs from here on).
+    assert!(bis(|| async { anna.k.einwuerfe_fuer_tests() > start }).await);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let vorher = anna.k.einwuerfe_fuer_tests();
+    tokio::time::timeout(Duration::from_secs(5), anna.k.chat_neu_laden(chat.clone()))
+        .await
+        .expect("reload does not wait for the pending deposit")
+        .unwrap();
+    let _ = anna.k.abholen(chat.clone()).await;
+    assert_eq!(
+        anna.k.einwuerfe_fuer_tests(),
+        vorher,
+        "item not deposited twice"
+    );
+    anna.k.einwerfen_stoeren(Stoerung::Keine);
+    assert!(
+        bis(|| async { status(&anna, &chat, &eins.id).await == Some(Sendestatus::Gesendet) }).await
+    );
+    // Exactly one more deposit (the retry after the stall), not one per drain path.
+    assert_eq!(anna.k.einwuerfe_fuer_tests(), vorher + 1);
+}

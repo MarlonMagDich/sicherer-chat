@@ -418,6 +418,8 @@ impl Klient {
         let k = beziehung::qr_scannen(&self.api, &self.relais, &mut o, &text, aus_foto).await?;
         self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
+        drop(o);
+        self.quittungen_neue_chats().await;
         Ok((&k).into())
     }
 
@@ -436,6 +438,8 @@ impl Klient {
         .await?;
         self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
+        drop(o);
+        self.quittungen_neue_chats().await;
         Ok((&k).into())
     }
 
@@ -449,6 +453,8 @@ impl Klient {
         let k = beziehung::code_einloesen(&self.api, &self.relais, &mut o, &code).await?;
         self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
+        drop(o);
+        self.quittungen_neue_chats().await;
         Ok((&k).into())
     }
 
@@ -466,6 +472,9 @@ impl Klient {
             crate::kontogruppe::abgleichen(&mut l)?;
             Ok::<_, crate::KlientFehler>(neu)
         })?;
+        if !neu.is_empty() {
+            self.quittungen_neue_chats().await;
+        }
         Ok(ansichten(&neu))
     }
 
