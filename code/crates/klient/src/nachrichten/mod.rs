@@ -129,6 +129,7 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         gelesen_von: Default::default(),
         quittungen_aus_von: Default::default(),
         gelesen_gesendet: None,
+        tippt_seit_einwurf: 0,
     })
 }
 
@@ -642,15 +643,63 @@ impl Klient {
         let Some(k) = self.selbst.upgrade() else {
             return;
         };
-        tokio::spawn(async move {
-            let _: Ergebnis<()> = async {
-                mit_lauf!(k, l, {
-                    let _ = senden::ausgang(&mut l, &gruppe).await;
-                    Ok(())
-                })
+        {
+            let mut laeuft = self
+                .ausgang_laeuft
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(nochmal) = laeuft.get_mut(&gruppe) {
+                // One worker per chat; it runs once more when done.
+                *nochmal = true;
+                return;
             }
-            .await;
+            laeuft.insert(gruppe.clone(), false);
+        }
+        tokio::spawn(async move {
+            loop {
+                let _ = k.ausgang_durchlauf(&gruppe).await;
+                let mut laeuft = k.ausgang_laeuft.lock().unwrap_or_else(|e| e.into_inner());
+                match laeuft.get_mut(&gruppe) {
+                    Some(nochmal) if *nochmal => *nochmal = false,
+                    _ => {
+                        laeuft.remove(&gruppe);
+                        return;
+                    }
+                }
+            }
         });
+    }
+
+    /// Sends what chat `gruppe` has queued, one item per round trip: encrypt and send under the
+    /// account lock, await the relay's reply without it, book the result under it again. So
+    /// a stalled relay never blocks enqueueing or reading (BA-33 R). The account chat (sync
+    /// items) still goes through [`senden::ausgang`].
+    async fn ausgang_durchlauf(&self, gruppe: &str) -> Ergebnis<()> {
+        let mut versuch = 0;
+        loop {
+            let unterwegs = mit_lauf!(self, l, {
+                async {
+                    if teilnahme::teilnahme(l.e, gruppe)?.ist_konto() {
+                        let _ = senden::ausgang(&mut l, gruppe).await;
+                        return Ok(None);
+                    }
+                    senden::naechster(&mut l, gruppe).await
+                }
+                .await
+            })?;
+            let Some(u) = unterwegs else {
+                return Ok(());
+            };
+            let antwort = self.relais.antwort(u.ausstehend).await;
+            let weiter = mit_lauf!(
+                self,
+                l,
+                senden::verbuchen(&mut l, gruppe, u.posten, antwort, &mut versuch).await
+            )?;
+            if !weiter {
+                return Ok(());
+            }
+        }
     }
 
     /// As [`Self::ausgang_anstossen`] for every chat with something queued.
@@ -659,20 +708,23 @@ impl Klient {
             return;
         };
         tokio::spawn(async move {
-            let _: Ergebnis<()> = async {
+            let chats: Ergebnis<Vec<String>> = async {
                 mit_lauf!(k, l, {
+                    let mut chats = Vec::new();
                     for g in teilnahme::alle_chats(l.e)? {
-                        let mut c = chat_laden(&l, &g)?;
+                        let c = chat_laden(&l, &g)?;
                         let t = teilnahme::teilnahme(l.e, &g)?;
                         if senden::hat_ausgang(&l, &c, &t)? {
-                            let _ = senden::ausgang_jetzt(&mut l, &mut c).await;
-                            chat_sichern(&mut l, &c)?;
+                            chats.push(g);
                         }
                     }
-                    Ok(())
+                    Ok(chats)
                 })
             }
             .await;
+            for g in chats.unwrap_or_default() {
+                k.ausgang_anstossen(g);
+            }
         });
     }
 
@@ -680,6 +732,18 @@ impl Klient {
         if let Some(a) = self.hintergrund.lock().expect("hintergrund").take() {
             a.abort();
         }
+    }
+
+    /// Makes `einwerfen` fail (`Offline`) or hang (`Haengt`) in tests.
+    #[doc(hidden)]
+    pub fn einwerfen_stoeren(&self, s: crate::relais::Stoerung) {
+        self.relais.stoeren(s);
+    }
+
+    /// The queued control messages of a chat (tests).
+    #[doc(hidden)]
+    pub async fn steuer_ausgang_fuer_tests(&self, gruppe: String) -> Ergebnis<Vec<Value>> {
+        mit_lauf!(self, l, chat_laden(&l, &gruppe).map(|c| c.steuer_ausgang))
     }
 
     /// Moves the test clock forward (self-destruct tests).

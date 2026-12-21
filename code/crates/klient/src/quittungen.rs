@@ -59,43 +59,95 @@ pub fn senden_erlaubt(e: &Entsperrt, c: &Chat) -> Ergebnis<bool> {
     Ok(!(t.ist_kontakt() && !c.quittungen_aus_von.is_empty()))
 }
 
-/// The id of the newest message from someone else (the position a `gelesen` reports).
-pub fn neueste_fremde(c: &Chat) -> Option<&str> {
-    c.nachrichten
-        .iter()
-        .rev()
-        .find(|n| !n.eigen && !n.system)
-        .map(|n| n.id.as_str())
+/// The positions a `gelesen` reports: per sender (account identity, 1:1: the contact) the
+/// newest message this device has viewed with every earlier message of that sender viewed too.
+/// Only viewed messages count, so a closed chat never reports unread ones; per-sender order
+/// keeps a late message with an earlier timestamp from another sender out of the range.
+pub fn lesestand_je(c: &Chat) -> Vec<String> {
+    let mut je: Vec<(Option<&str>, Option<&str>, bool)> = Vec::new();
+    for n in c.nachrichten.iter().filter(|n| !n.eigen && !n.system) {
+        let wer = n.absender_identitaet.as_deref();
+        let i = match je.iter().position(|(w, ..)| *w == wer) {
+            Some(i) => i,
+            None => {
+                je.push((wer, None, false));
+                je.len() - 1
+            }
+        };
+        let (_, bis, gesperrt) = &mut je[i];
+        if *gesperrt {
+            continue;
+        }
+        if n.angesehen.is_some() {
+            *bis = Some(n.id.as_str());
+        } else {
+            *gesperrt = true;
+        }
+    }
+    je.into_iter()
+        .filter_map(|(_, b, _)| b.map(str::to_owned))
+        .collect()
 }
 
-/// Queues a `gelesen` up to the newest message from someone else, if allowed and new. True if
-/// one was queued.
+/// Queues a `gelesen` with the viewed positions, if allowed and new. True if one was queued.
 pub fn gelesen_einreihen(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<bool> {
     if !senden_erlaubt(l.e, c)? {
         return Ok(false);
     }
-    let Some(bis) = neueste_fremde(c).map(str::to_owned) else {
-        return Ok(false);
-    };
-    if c.gelesen_gesendet.as_deref() == Some(bis.as_str()) {
+    let bis = lesestand_je(c);
+    let schluessel = bis.join(",");
+    if bis.is_empty() || c.gelesen_gesendet.as_deref() == Some(schluessel.as_str()) {
         return Ok(false);
     }
     c.steuer_ausgang.push(
         Inhalt::Gelesen {
             id: neue_id()?,
             zeit: l.jetzt(),
-            bis: Some(bis.clone()),
+            bis,
             an: true,
         }
         .json(),
     );
-    c.gelesen_gesendet = Some(bis);
+    c.gelesen_gesendet = Some(schluessel);
     Ok(true)
+}
+
+/// Announces that this side is on again (`gelesen` with `an: true`), independent of read
+/// positions and of what the other side last reported, so a contact that remembers this side
+/// as off clears that flag. Carries the viewed positions only while sending them is allowed.
+fn an_ansagen(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
+    let bis = if senden_erlaubt(l.e, c)? {
+        lesestand_je(c)
+    } else {
+        Vec::new()
+    };
+    c.gelesen_gesendet = (!bis.is_empty()).then(|| bis.join(","));
+    c.steuer_ausgang.push(
+        Inhalt::Gelesen {
+            id: neue_id()?,
+            zeit: l.jetzt(),
+            bis,
+            an: true,
+        }
+        .json(),
+    );
+    Ok(())
+}
+
+/// Drops queued `gelesen` that carry read positions (the announcement and `an: false` stay).
+pub fn positionen_verwerfen(c: &mut Chat) {
+    c.steuer_ausgang.retain(|i| !traegt_position(i));
+}
+
+/// Whether a queued control item is a `gelesen` with read positions.
+pub fn traegt_position(i: &Value) -> bool {
+    i.get("art").and_then(Value::as_str) == Some("gelesen")
+        && i.get("bis").is_some_and(|b| !b.is_null())
 }
 
 /// The effective switch of a chat changed on this device (`von` → `zu`). Off: drop the stored
 /// read state, forget pending signals and (only on the device that made the change, `melden`)
-/// queue one `gelesen` with `an: false`. On: report the current position.
+/// queue one `gelesen` with `an: false`. On: announce it (`an: true`, viewed positions only).
 fn umgeschaltet(l: &mut Lauf<'_>, chat: &str, von: bool, zu: bool, melden: bool) -> Ergebnis<()> {
     if von == zu {
         return Ok(());
@@ -104,7 +156,7 @@ fn umgeschaltet(l: &mut Lauf<'_>, chat: &str, von: bool, zu: bool, melden: bool)
     if zu {
         c.gelesen_gesendet = None;
         if melden {
-            gelesen_einreihen(l, &mut c)?;
+            an_ansagen(l, &mut c)?;
         }
     } else {
         c.gelesen_von.clear();
@@ -116,7 +168,7 @@ fn umgeschaltet(l: &mut Lauf<'_>, chat: &str, von: bool, zu: bool, melden: bool)
                 Inhalt::Gelesen {
                     id: neue_id()?,
                     zeit: l.jetzt(),
-                    bis: None,
+                    bis: Vec::new(),
                     an: false,
                 }
                 .json(),

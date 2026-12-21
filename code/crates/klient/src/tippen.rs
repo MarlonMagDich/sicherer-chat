@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::Klient;
-use crate::fehler::Ergebnis;
+use crate::fehler::{Ergebnis, KlientFehler};
 use crate::nachrichten::{mit_lauf, steuerung};
 
 /// A typing state expires after 6 s without a new start.
@@ -173,10 +173,19 @@ impl Klient {
         if !faellig {
             return Ok(());
         }
-        mit_lauf!(self, l, {
-            let _ = steuerung::tippen_senden(&mut l, &gruppe, tippt).await;
-            Ok(())
-        })
+        let ausstehend = mit_lauf!(self, l, {
+            Ok::<_, KlientFehler>(
+                steuerung::tippen_senden(&mut l, &gruppe, tippt)
+                    .await
+                    .ok()
+                    .flatten(),
+            )
+        })?;
+        // The relay's answer is awaited without the account lock.
+        if let Some(a) = ausstehend {
+            let _ = self.relais.antwort(a).await;
+        }
+        Ok(())
     }
 
     /// Names of the members typing in chat `gruppe` right now (empty while read receipts are

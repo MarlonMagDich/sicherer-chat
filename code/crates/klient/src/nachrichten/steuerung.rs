@@ -289,7 +289,7 @@ pub fn gelesen_anwenden(
     l: &mut Lauf<'_>,
     c: &mut Chat,
     t: &Teilnahme,
-    bis: Option<String>,
+    bis: Vec<String>,
     an: bool,
     eigen: bool,
     absender: Option<&Absender>,
@@ -304,6 +304,10 @@ pub fn gelesen_anwenden(
             // Report the position again once the member is back on.
             c.gelesen_gesendet = None;
         }
+        if !quittungen::senden_erlaubt(l.e, c)? {
+            // Positions queued before the opt-out must not leave any more.
+            quittungen::positionen_verwerfen(c);
+        }
         return Ok(weg || neu);
     }
     let mut geaendert = false;
@@ -314,10 +318,15 @@ pub fn gelesen_anwenden(
     if !quittungen::eigen_an(l.e, &c.gruppe) {
         return Ok(geaendert);
     }
-    let Some(bis) = bis else {
-        return Ok(geaendert);
-    };
-    let Some(neu) = c.nachrichten.iter().position(|n| n.id == bis) else {
+    // Only own messages count: the newest one among the reported per-sender positions.
+    let Some((neu, bis)) = c
+        .nachrichten
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.eigen && bis.contains(&n.id))
+        .map(|(i, n)| (i, n.id.clone()))
+        .next_back()
+    else {
         return Ok(geaendert);
     };
     let alt = c
@@ -370,19 +379,30 @@ pub fn tippen_beendet(l: &mut Lauf<'_>, c: &Chat, t: &Teilnahme, absender: Optio
 /// Encrypts a `tippt` for chat `gruppe` and hands it to the relay as an ephemeral signal (relay
 /// request `tippt`: online members only, never stored, no push). Nothing happens while read
 /// receipts are off, the chat cannot send or the relay is not connected (never queued).
-pub async fn tippen_senden(l: &mut Lauf<'_>, gruppe: &str, tippt: bool) -> Ergebnis<()> {
+/// Returns the pending reply, awaited by the caller without the account lock.
+///
+/// Every `tippt` uses a sender-ratchet generation that members offline at the time never see;
+/// MLS refuses a message more than `MAX_VORAUS` generations ahead. So at most
+/// [`MAX_TIPPT_OHNE_EINWURF`] are sent between two stored messages of this device; beyond that
+/// typing stays silent until the next message goes out, which keeps durable delivery intact.
+pub async fn tippen_senden(
+    l: &mut Lauf<'_>,
+    gruppe: &str,
+    tippt: bool,
+) -> Ergebnis<Option<crate::relais::Ausstehend>> {
     let t = teilnahme::teilnahme(l.e, gruppe)?;
     if t.ist_konto() || t.pausiert {
-        return Ok(());
+        return Ok(None);
     }
-    let c = chat_laden(l, gruppe)?;
+    let mut c = chat_laden(l, gruppe)?;
     if c.beendet
         || c.gestoert
         || c.offener_commit.is_some()
+        || c.tippt_seit_einwurf >= MAX_TIPPT_OHNE_EINWURF
         || !quittungen::senden_erlaubt(l.e, &c)?
         || !l.relais.ist_verbunden().await
     {
-        return Ok(());
+        return Ok(None);
     }
     let i = Inhalt::Tippt {
         id: neue_id()?,
@@ -393,10 +413,16 @@ pub async fn tippen_senden(l: &mut Lauf<'_>, gruppe: &str, tippt: bool) -> Ergeb
     let g = aus_b64(gruppe)?;
     let daten = l.e.kern.senden(&g, &i.kodieren())?;
     konto::speichern(l.e)?;
+    c.tippt_seit_einwurf += 1;
+    chat_sichern(l, &c)?;
     let mut a = t.ziel();
     a["daten"] = json!(b64(&daten));
-    l.relais.anfrage(l.api, l.e, "tippt", a).await.map(|_| ())
+    l.relais.abschicken(l.api, l.e, "tippt", a).await.map(Some)
 }
+
+/// Most `tippt` between two stored messages of this device: half the MLS forward distance
+/// (`kern::gruppe::MAX_VORAUS`), leaving room for out-of-order and concurrent traffic.
+pub const MAX_TIPPT_OHNE_EINWURF: u32 = kern::gruppe::MAX_VORAUS / 2;
 
 #[cfg(test)]
 mod tests {

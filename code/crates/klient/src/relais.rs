@@ -53,6 +53,24 @@ struct Zustand {
 pub struct Relais {
     zustand: Mutex<Zustand>,
     ereignisse: broadcast::Sender<Value>,
+    /// Test hook for `einwerfen` (see [`Stoerung`]).
+    stoerung: std::sync::atomic::AtomicU8,
+}
+
+/// Test hook: how `einwerfen` requests behave (offline and stalled relay, BA-33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stoerung {
+    Keine = 0,
+    /// Fails at once with a network error.
+    Offline = 1,
+    /// Waits until the hook changes, then fails with a network error.
+    Haengt = 2,
+}
+
+/// The reply to a request sent with [`Relais::abschicken`], awaited with [`Relais::antwort`].
+pub struct Ausstehend {
+    rx: oneshot::Receiver<Ergebnis<Value>>,
+    haengt: bool,
 }
 
 impl Default for Relais {
@@ -60,6 +78,7 @@ impl Default for Relais {
         Self {
             zustand: Mutex::new(Zustand::default()),
             ereignisse: broadcast::channel(256).0,
+            stoerung: std::sync::atomic::AtomicU8::new(Stoerung::Keine as u8),
         }
     }
 }
@@ -79,26 +98,75 @@ impl Relais {
         typ: &str,
         felder: Value,
     ) -> Ergebnis<Value> {
+        let a = self.abschicken(api, e, typ, felder).await?;
+        self.antwort(a).await
+    }
+
+    /// First half of [`Self::anfrage`]: connects if needed (needs the unlocked account) and
+    /// sends the request. The reply is awaited with [`Self::antwort`], which needs no account
+    /// state, so callers can release the account lock while the relay is slow (BA-33).
+    pub async fn abschicken(
+        &self,
+        api: &Api,
+        e: &mut Entsperrt,
+        typ: &str,
+        felder: Value,
+    ) -> Ergebnis<Ausstehend> {
         let mut nachricht = match felder {
             Value::Object(m) => m,
             Value::Null => Map::new(),
             _ => return Err(KlientFehler::intern("relais felder")),
         };
+        let haengt = typ == "einwerfen" && {
+            let s = self.stoerung.load(std::sync::atomic::Ordering::Relaxed);
+            if s == Stoerung::Offline as u8 {
+                return Err(KlientFehler::netzwerk());
+            }
+            s == Stoerung::Haengt as u8
+        };
         nachricht.insert("typ".into(), json!(typ));
         let nachricht = Value::Object(nachricht);
         let tx = self.verbunden(api, e).await?;
         let (ok, rx) = oneshot::channel();
+        if haengt {
+            // Never handed to the socket: the hook stands in for a relay that does not answer.
+            drop(ok);
+            return Ok(Ausstehend { rx, haengt });
+        }
         if tx.send((nachricht, ok)).is_err() {
             self.trennen().await;
             return Err(KlientFehler::netzwerk());
         }
-        match tokio::time::timeout(ZEITLIMIT, rx).await {
+        Ok(Ausstehend { rx, haengt })
+    }
+
+    /// Second half of [`Self::anfrage`]: the reply, at most [`ZEITLIMIT`] later.
+    pub async fn antwort(&self, a: Ausstehend) -> Ergebnis<Value> {
+        if a.haengt {
+            let _ = tokio::time::timeout(ZEITLIMIT, async {
+                while self.stoerung.load(std::sync::atomic::Ordering::Relaxed)
+                    == Stoerung::Haengt as u8
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await;
+            return Err(KlientFehler::netzwerk());
+        }
+        match tokio::time::timeout(ZEITLIMIT, a.rx).await {
             Ok(Ok(r)) => r,
             _ => {
                 self.trennen().await;
                 Err(KlientFehler::netzwerk())
             }
         }
+    }
+
+    /// Sets the `einwerfen` test hook.
+    #[doc(hidden)]
+    pub fn stoeren(&self, s: Stoerung) {
+        self.stoerung
+            .store(s as u8, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Opens the socket if it is closed (respecting the reconnect delay), so server pushes

@@ -28,6 +28,8 @@ pub const MAX_ABGLEICH: usize = 5000;
 pub const MAX_EIGENE_SEQS: usize = 500;
 /// Max characters of a screenshot description (AE-20).
 pub const MAX_BESCHREIBUNG: usize = 200;
+/// Most per-sender positions one `gelesen` may carry (group size limit with headroom).
+pub const MAX_GELESEN_BIS: usize = 256;
 /// How far a sender clock may run ahead of the local one for a rule to count (PC-04).
 pub const MAX_VORLAUF: u64 = 5 * 60_000;
 
@@ -179,15 +181,19 @@ pub struct Chat {
     /// Members (account identity) who reported read receipts off.
     #[serde(default)]
     pub quittungen_aus_von: std::collections::BTreeSet<String>,
-    /// Last position this device reported with `gelesen`.
+    /// Last positions this device reported with `gelesen` (comma-joined).
     #[serde(default)]
     pub gelesen_gesendet: Option<String>,
+    /// `tippt` signals encrypted since this device's last stored message: each one uses a
+    /// sender-ratchet generation an offline member never sees (bounded below `MAX_VORAUS`).
+    #[serde(default)]
+    pub tippt_seit_einwurf: u32,
 }
 
 /// Read position of one member.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lesestand {
-    /// Id of the newest message from others the member has read.
+    /// Id of the newest own message the member has read.
     pub bis: String,
     /// Local receive time of the receipt (ms).
     pub zeit: u64,
@@ -256,12 +262,15 @@ pub enum Inhalt {
         bildschirmschutz: bool,
     },
     /// Newer content version: shown as a placeholder.
-    /// Read receipt (v2, AE-23): the sender has read up to message `bis`; `an` = its effective
-    /// „Lesebestätigungen“ switch (`an: false` comes without `bis`: drop what you know).
+    /// Read receipt (v2, AE-23): `bis` = per sender of the chat the newest message the reader
+    /// has viewed with all earlier ones of that sender viewed too (per-sender order is stable
+    /// against late delivery and skewed clocks); `an` = its effective „Lesebestätigungen“
+    /// switch. `an: false` comes without `bis` (drop what you know); `an: true` without `bis`
+    /// only announces the switch.
     Gelesen {
         id: String,
         zeit: u64,
-        bis: Option<String>,
+        bis: Vec<String>,
         an: bool,
     },
     /// Typing start/stop (v2, AE-23): only relayed ephemerally (`tippt` relay request), never
@@ -368,8 +377,8 @@ impl Inhalt {
             }
             Self::Gelesen { id, zeit, bis, an } => {
                 let mut v = json!({"v": 2, "art": "gelesen", "id": id, "zeit": zeit, "an": an});
-                if let Some(b) = bis {
-                    v["bis"] = json!(b);
+                if !bis.is_empty() {
+                    v["bis"] = json!(bis);
                 }
                 v
             }
@@ -496,11 +505,15 @@ impl Inhalt {
             "gelesen" if version >= 2 => {
                 let an = o.get("an")?.as_bool()?;
                 let bis = match o.get("bis") {
-                    None | Some(Value::Null) => None,
-                    Some(b) => Some(b.as_str().filter(|i| id_gueltig(i))?.to_owned()),
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(Value::Array(a)) if a.len() <= MAX_GELESEN_BIS => a
+                        .iter()
+                        .map(|b| b.as_str().filter(|i| id_gueltig(i)).map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()?,
+                    Some(_) => return None,
                 };
-                // `an: true` always names a position.
-                (!an || bis.is_some()).then_some(Self::Gelesen { id, zeit, bis, an })
+                // `an: false` never names a position.
+                (an || bis.is_empty()).then_some(Self::Gelesen { id, zeit, bis, an })
             }
             "tippt" if version >= 2 => Some(Self::Tippt {
                 id,

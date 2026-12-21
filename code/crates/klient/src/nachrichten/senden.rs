@@ -145,6 +145,12 @@ pub fn erneut(l: &mut Lauf<'_>, gruppe: &str, id: &str) -> Ergebnis<()> {
     chat_sichern(l, &c)
 }
 
+/// A queued read position the contact has opted out of since it was queued (AE-23): checked
+/// right before dispatch, so nothing queued offline leaves after the opt-out is known.
+pub fn steuer_veraltet(l: &Lauf<'_>, c: &Chat, i: &Value) -> Ergebnis<bool> {
+    Ok(crate::quittungen::traegt_position(i) && !crate::quittungen::senden_erlaubt(l.e, c)?)
+}
+
 /// Queues a control message (e.g. „geöffnet“) in a chat.
 pub fn steuer_einreihen(l: &mut Lauf<'_>, gruppe: &str, i: &Inhalt) -> Ergebnis<()> {
     let mut c = chat_laden(l, gruppe)?;
@@ -194,6 +200,11 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
         if t.pausiert {
             return Ok(());
         }
+        if steuer_veraltet(l, c, &i)? {
+            c.steuer_ausgang.remove(0);
+            chat_sichern(l, c)?;
+            continue;
+        }
         einwerfen_inhalt(l, c, &i).await?;
         c.steuer_ausgang.remove(0);
         chat_sichern(l, c)?;
@@ -219,21 +230,7 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
             return Ok(());
         }
         let n = &c.nachrichten[pos];
-        let i = match &n.datei {
-            Some(d) => Inhalt::Datei {
-                id: n.id.clone(),
-                zeit: n.zeit,
-                text: n.text.clone(),
-                datei: d.clone(),
-                einmal: n.einmal.is_some(),
-            },
-            None => Inhalt::Text {
-                id: n.id.clone(),
-                zeit: n.zeit,
-                text: n.text.clone(),
-                einmal: n.einmal.is_some(),
-            },
-        };
+        let i = inhalt_von(n);
         let (id, einmal) = (n.id.clone(), n.einmal.is_some());
         let seq = match einwerfen_inhalt(l, c, &i.json()).await {
             Ok(seq) => seq,
@@ -252,18 +249,7 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
             }
             Err(f) => return Err(f),
         };
-        l.geaendert.insert(c.gruppe.clone());
-        if let Some(n) = c.nachrichten.iter_mut().find(|n| n.id == id) {
-            n.zustand = Some(Zustellung::Gesendet);
-            n.seq = Some(seq);
-            if einmal {
-                // AE-04: the sender keeps no readable copy once it is out.
-                crate::einmal::inhalt_entfernen(n);
-            }
-        }
-        if einmal {
-            crate::einmal::datei_cache_entfernen(l, &c.gruppe, &id)?;
-        }
+        nachricht_gesendet(l, c, &id, einmal, seq)?;
         chat_sichern(l, c)?;
     }
     // Update policy (7 days / 100 own messages); failures are retried on the next occasion.
@@ -273,36 +259,206 @@ pub async fn ausgang_jetzt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
     Ok(())
 }
 
+/// The content a waiting own message is deposited with.
+fn inhalt_von(n: &Nachricht) -> Inhalt {
+    match &n.datei {
+        Some(d) => Inhalt::Datei {
+            id: n.id.clone(),
+            zeit: n.zeit,
+            text: n.text.clone(),
+            datei: d.clone(),
+            einmal: n.einmal.is_some(),
+        },
+        None => Inhalt::Text {
+            id: n.id.clone(),
+            zeit: n.zeit,
+            text: n.text.clone(),
+            einmal: n.einmal.is_some(),
+        },
+    }
+}
+
+/// An own message is out: state `Gesendet`, view-once content dropped.
+fn nachricht_gesendet(
+    l: &mut Lauf<'_>,
+    c: &mut Chat,
+    id: &str,
+    einmal: bool,
+    seq: u64,
+) -> Ergebnis<()> {
+    l.geaendert.insert(c.gruppe.clone());
+    if let Some(n) = c.nachrichten.iter_mut().find(|n| n.id == id) {
+        n.zustand = Some(Zustellung::Gesendet);
+        n.seq = Some(seq);
+        if einmal {
+            // AE-04: the sender keeps no readable copy once it is out.
+            crate::einmal::inhalt_entfernen(n);
+        }
+    }
+    if einmal {
+        crate::einmal::datei_cache_entfernen(l, &c.gruppe, id)?;
+    }
+    Ok(())
+}
+
+/// Encrypts `inhalt` for the chat (the sender ratchet advances and is saved) and builds the
+/// `einwerfen` request.
+fn einwurf_bauen(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<Value> {
+    let g = aus_b64(&c.gruppe)?;
+    let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
+    let daten = l.e.kern.senden(&g, &inhalt.to_string().into_bytes())?;
+    let epoche = l.e.kern.epoche(&g)?;
+    let erwartet = l.e.kern.mitglieder(&g)?.len();
+    konto::speichern(l.e)?;
+    let mut a = t.ziel();
+    a["epoche"] = json!(epoche);
+    a["commit"] = json!(false);
+    a["erwartet"] = json!(erwartet);
+    a["daten"] = json!(b64(&daten));
+    // A stored message reaches every recipient, so the generations typing signals used up
+    // before it are no longer a gap for offline members (BA-33 R, `MAX_TIPPT_OHNE_EINWURF`).
+    c.tippt_seit_einwurf = 0;
+    Ok(a)
+}
+
+/// Records the seq of an accepted deposit.
+fn seq_verbuchen(c: &mut Chat, a: &Value) -> Ergebnis<u64> {
+    let seq = a
+        .get("seq")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| KlientFehler::server("intern"))?;
+    c.eigene_seqs.push(seq);
+    let n = c.eigene_seqs.len();
+    if n > MAX_EIGENE_SEQS {
+        c.eigene_seqs.drain(..n - MAX_EIGENE_SEQS);
+    }
+    c.update.nachrichten += 1;
+    Ok(seq)
+}
+
+/// What the background outbox deposits in one round trip.
+pub enum Posten {
+    Steuer(Value),
+    Nachricht { id: String, einmal: bool },
+}
+
+/// A deposit on its way: encrypted and sent under the account lock, its reply awaited
+/// without it (BA-33 R: a stalled relay must not block enqueueing and reading).
+pub struct Unterwegs {
+    pub posten: Posten,
+    pub ausstehend: crate::relais::Ausstehend,
+}
+
+/// Locked step of the background outbox: settles pending welcomes and commits, drops read
+/// positions the contact opted out of, then encrypts and sends the next item (control
+/// messages first). `None`: nothing to send now. Unlike [`ausgang_jetzt`] it does not fetch
+/// first; an `epoche_veraltet` reply fetches and retries (in [`verbuchen`]).
+pub async fn naechster(l: &mut Lauf<'_>, gruppe: &str) -> Ergebnis<Option<Unterwegs>> {
+    let mut c = chat_laden(l, gruppe)?;
+    let r = naechster_in(l, &mut c).await;
+    chat_sichern(l, &c)?;
+    r
+}
+
+async fn naechster_in(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<Option<Unterwegs>> {
+    welcomes_senden(l, c).await?;
+    let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
+    if c.beendet || c.gestoert {
+        wartende_aufgeben(l, c);
+        return Ok(None);
+    }
+    if t.pausiert || !hat_ausgang(l, c, &t)? {
+        return Ok(None);
+    }
+    if c.offener_commit.is_some() && pflegen_jetzt(l, c).await? == Commitausgang::Offen {
+        return Err(KlientFehler::netzwerk());
+    }
+    if c.gestoert || c.beendet {
+        wartende_aufgeben(l, c);
+        return Ok(None);
+    }
+    while let Some(i) = c.steuer_ausgang.first() {
+        if !steuer_veraltet(l, c, i)? {
+            break;
+        }
+        c.steuer_ausgang.remove(0);
+    }
+    let (posten, inhalt) = if let Some(i) = c.steuer_ausgang.first() {
+        (Posten::Steuer(i.clone()), i.clone())
+    } else if let Some(n) = c.nachrichten.iter().find(|n| wartet(n)) {
+        let p = Posten::Nachricht {
+            id: n.id.clone(),
+            einmal: n.einmal.is_some(),
+        };
+        (p, inhalt_von(n).json())
+    } else {
+        if update_faellig(&c.update, l.jetzt()) {
+            let _ = pflegen_jetzt(l, c).await;
+        }
+        return Ok(None);
+    };
+    let a = einwurf_bauen(l, c, &inhalt)?;
+    let ausstehend = l.relais.abschicken(l.api, l.e, "einwerfen", a).await?;
+    Ok(Some(Unterwegs { posten, ausstehend }))
+}
+
+/// Locked step after the reply of [`naechster`]: books the result on the chat as it is now
+/// (it may have changed meanwhile). `Ok(true)`: go on with the next item.
+pub async fn verbuchen(
+    l: &mut Lauf<'_>,
+    gruppe: &str,
+    posten: Posten,
+    antwort: Ergebnis<Value>,
+    versuch: &mut u32,
+) -> Ergebnis<bool> {
+    let mut c = chat_laden(l, gruppe)?;
+    let r = match antwort {
+        Ok(a) => {
+            let seq = seq_verbuchen(&mut c, &a)?;
+            match posten {
+                Posten::Steuer(i) => {
+                    if let Some(p) = c.steuer_ausgang.iter().position(|x| *x == i) {
+                        c.steuer_ausgang.remove(p);
+                    }
+                }
+                Posten::Nachricht { id, einmal } => {
+                    nachricht_gesendet(l, &mut c, &id, einmal, seq)?;
+                }
+            }
+            *versuch = 0;
+            Ok(true)
+        }
+        Err(f) if f.code() == Some("nicht_gefunden") => {
+            c.beendet = true;
+            wartende_aufgeben(l, &mut c);
+            Err(f)
+        }
+        Err(f) if f.code() == Some("epoche_veraltet") && *versuch < 3 => {
+            *versuch += 1;
+            abholen_jetzt(l, &mut c).await.map(|_| true)
+        }
+        Err(f) => match posten {
+            Posten::Nachricht { id, .. } if endgueltig(&f) => {
+                if let Some(n) = c.nachrichten.iter_mut().find(|n| n.id == id) {
+                    n.fehler = true;
+                }
+                l.geaendert.insert(c.gruppe.clone());
+                Ok(true)
+            }
+            _ => Err(f),
+        },
+    };
+    chat_sichern(l, &c)?;
+    r
+}
+
 /// Encrypt → deposit; returns the seq. `epoche_veraltet`: process commits, encrypt again.
 async fn einwerfen_inhalt(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<u64> {
-    let g = aus_b64(&c.gruppe)?;
-    let klartext = inhalt.to_string().into_bytes();
     let mut versuch = 0;
     loop {
-        let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
-        let daten = l.e.kern.senden(&g, &klartext)?;
-        let epoche = l.e.kern.epoche(&g)?;
-        let erwartet = l.e.kern.mitglieder(&g)?.len();
-        konto::speichern(l.e)?;
-        let mut a = t.ziel();
-        a["epoche"] = json!(epoche);
-        a["commit"] = json!(false);
-        a["erwartet"] = json!(erwartet);
-        a["daten"] = json!(b64(&daten));
+        let a = einwurf_bauen(l, c, inhalt)?;
         match l.relais.anfrage(l.api, l.e, "einwerfen", a).await {
-            Ok(a) => {
-                let seq = a
-                    .get("seq")
-                    .and_then(Value::as_u64)
-                    .ok_or_else(|| KlientFehler::server("intern"))?;
-                c.eigene_seqs.push(seq);
-                let n = c.eigene_seqs.len();
-                if n > MAX_EIGENE_SEQS {
-                    c.eigene_seqs.drain(..n - MAX_EIGENE_SEQS);
-                }
-                c.update.nachrichten += 1;
-                return Ok(seq);
-            }
+            Ok(a) => return seq_verbuchen(c, &a),
             Err(f) if f.code() == Some("nicht_gefunden") => {
                 c.beendet = true;
                 chat_sichern(l, c)?;

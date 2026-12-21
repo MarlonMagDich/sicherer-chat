@@ -117,6 +117,8 @@ pub struct Klient {
     pub(crate) test_geraeteschluessel: StdMutex<Option<Vec<u8>>>,
     /// Typing indicator state, memory only (`tippen.rs`, AE-23).
     pub(crate) tippen: StdMutex<tippen::Tippzustand>,
+    /// Chats with a background outbox worker running → „run again when done“ (BA-33 R).
+    pub(crate) ausgang_laeuft: StdMutex<std::collections::HashMap<String, bool>>,
 }
 
 impl Klient {
@@ -166,6 +168,7 @@ impl Klient {
             attestierer: StdMutex::new(None),
             test_geraeteschluessel: StdMutex::new(None),
             tippen: StdMutex::new(tippen::Tippzustand::default()),
+            ausgang_laeuft: StdMutex::new(Default::default()),
         })
     }
 
