@@ -131,6 +131,16 @@ impl Tippzustand {
         Some(e.tippt)
     }
 
+    /// The signal left only now (it waited for the account lock): the gap to the next one counts
+    /// from here, or the server would drop that one as too early.
+    pub fn abgeschickt(&mut self, chat: &str, tippt: bool, jetzt: u64) {
+        if let Some(Some((zeit, zustand))) = self.eigene.get_mut(chat).map(|e| &mut e.gesendet)
+            && *zustand == tippt
+        {
+            *zeit = jetzt.max(*zeit);
+        }
+    }
+
     /// Milliseconds until [`Self::senden_faellig`] has to be asked again; `None` = nothing open.
     pub fn warten(&self, chat: &str, jetzt: u64) -> Option<u64> {
         let e = self.eigene.get(chat)?;
@@ -201,6 +211,13 @@ impl Klient {
                     .flatten(),
             )
         })?;
+        if ausstehend.is_some() {
+            let jetzt = self.jetzt_ms();
+            self.tippen
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .abgeschickt(gruppe, tippt, jetzt);
+        }
         // Neither the caller nor the timer waits for the relay's answer: a slow reply must not
         // delay the next refresh or stop. It is still read, so a dead socket is noticed.
         if let Some(a) = ausstehend
@@ -357,5 +374,21 @@ mod tests {
         assert_eq!(z.senden_faellig("c", LEERLAUF_MS), None);
         assert_eq!(z.senden_faellig("c", 8_000 + ABSTAND_MS), Some(false));
         assert_eq!(z.warten("c", 12_000), None);
+    }
+
+    #[test]
+    fn abstand_zaehlt_ab_dem_abschicken() {
+        let mut z = Tippzustand::default();
+        z.eingabe("c", true, 0);
+        assert_eq!(z.senden_faellig("c", 0), Some(true));
+        // Two seconds of waiting for the account lock.
+        z.abgeschickt("c", true, 2_000);
+        assert_eq!(z.senden_faellig("c", AUFFRISCHEN_MS), None);
+        assert_eq!(z.senden_faellig("c", 2_000 + AUFFRISCHEN_MS), Some(true));
+        // A stop is held back from there, too.
+        z.abgeschickt("c", true, 7_000);
+        z.eingabe("c", false, 7_100);
+        assert_eq!(z.senden_faellig("c", 6_000 + ABSTAND_MS), None);
+        assert_eq!(z.senden_faellig("c", 7_000 + ABSTAND_MS), Some(false));
     }
 }

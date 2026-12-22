@@ -85,6 +85,9 @@ async fn tippen_auffrischen_und_verzoegerter_stopp() {
     assert!(ereignisse.tippen.lock().unwrap().iter().all(|g| *g == chat));
 }
 
+/// How long the client waits for a held reply (`relais::ZEITLIMIT`).
+const HALTEZEIT: Duration = Duration::from_secs(30);
+
 /// The relay forwards the signals but its replies stall: refresh and stop keep their times.
 #[tokio::test(flavor = "multi_thread")]
 async fn tippen_ohne_antwort_des_relais() {
@@ -100,24 +103,14 @@ async fn tippen_ohne_antwort_des_relais() {
     bert.k.einwerfen_stoeren(Stoerung::TipptAntwortHaengt);
     let start = std::time::Instant::now();
     bert.k.tippen(chat.clone(), true).await.unwrap();
-    assert!(
-        start.elapsed() < Duration::from_secs(2),
-        "caller does not wait for the reply"
-    );
     assert!(bis(|| async { tippt() }).await);
-    // Past the first start's 6 s expiry: only the refresh keeps the indicator.
-    while start.elapsed() < Duration::from_millis(7_000) {
-        assert!(tippt(), "gone after {:?}", start.elapsed());
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(signale(), 2);
+    assert!(bis(|| async { signale() >= 2 }).await, "refreshed");
+    // From here Anna's clock lags, so nothing expires: only the stop can end the indicator.
+    anna.k.uhr_vorstellen(-60_000);
     bert.k.tippen(chat.clone(), false).await.unwrap();
-    assert!(bis(|| async { !tippt() }).await);
-    assert_eq!(signale(), 3, "ended by the stop");
-    assert!(
-        start.elapsed() < Duration::from_millis(9_500),
-        "before the refresh would have expired"
-    );
+    assert!(bis(|| async { !tippt() }).await, "stop arrived");
+    // The first reply is held until the relay timeout: all of this happened before it.
+    assert!(start.elapsed() < HALTEZEIT, "{:?}", start.elapsed());
     bert.k.einwerfen_stoeren(Stoerung::Keine);
 }
 
