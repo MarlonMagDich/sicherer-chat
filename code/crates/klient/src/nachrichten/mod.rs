@@ -240,7 +240,8 @@ pub enum Sendestatus {
 /// The explicitly acknowledged own message ids of every required reader (AE-23, BA-33 R3),
 /// `None` without one or while this side has read receipts off. An own message is read once
 /// every set contains its id, independent of order and clocks. 1:1: the contact; groups: every
-/// other member who has not reported them off (at least one).
+/// other member known to have them on (at least one); a member whose setting has not arrived
+/// yet counts as off and holds nothing back.
 pub fn lesegrenze<'c>(
     e: &Entsperrt,
     c: &'c Chat,
@@ -254,7 +255,13 @@ pub fn lesegrenze<'c>(
         teilnahme::Partner::Gruppe(g) => g
             .mitglieder
             .iter()
-            .filter(|m| !m.eigen && !c.quittungen_aus_von.contains(&m.identitaet))
+            .filter(|m| {
+                !m.eigen
+                    && !c.quittungen_aus_von.contains(&m.identitaet)
+                    && c.quittungen_bekannt
+                        .as_ref()
+                        .is_none_or(|b| b.contains(&m.identitaet))
+            })
             .map(|m| m.identitaet.clone())
             .collect(),
         teilnahme::Partner::Konto => return None,
