@@ -101,7 +101,7 @@ fun GeraetAngebot(modell: Entsperrwege) {
             Marke("Eingerichtet", Markenton.GUT)
         } else {
             Knopf("Fingerabdruck/Gesicht einrichten", Modifier.testTag("geraet-einrichten"), laeuft = modell.laeuft) {
-                bereich.launch { modell.geraetEinrichten { a?.let { Biometrie.freigeben(it) } ?: "" } }
+                bereich.launch { modell.geraetEinrichten { Biometrie.freigeben(a) } }
             }
         }
         Fehlerzeile(modell.fehler)

@@ -91,8 +91,10 @@ object Biometrie {
     /**
      * Asks for biometrics right when the user sets it up (AE-17): a first scan happens here, not
      * at the first unlock. null = granted, "" = cancelled, otherwise a German error text.
+     * Never chain it with `?: ""`: that turned every successful scan into a silent cancel (FE-04).
      */
-    suspend fun freigeben(a: FragmentActivity): String? {
+    suspend fun freigeben(a: FragmentActivity?): String? {
+        if (a == null) return "Das hat nicht geklappt. Bitte öffne die App neu und versuche es noch einmal."
         if (!verfuegbar(a)) {
             return if (nichtEingerichtet(a)) {
                 "Auf diesem Telefon ist kein Fingerabdruck und keine Gesichtserkennung eingerichtet. Du kannst sie in den Android-Einstellungen unter „Sicherheit“ einrichten."
@@ -100,10 +102,13 @@ object Biometrie {
                 "Dieses Telefon unterstützt kein sicheres Entsperren mit Fingerabdruck oder Gesicht."
             }
         }
-        return when (val e = fragen(a, "Entsperren mit Fingerabdruck/Gesicht einrichten")) {
-            is Ergebnis.Erfolg -> null
-            Ergebnis.Abgebrochen -> ""
-            is Ergebnis.Fehler -> "Das hat nicht geklappt (${e.text}, Code ${e.code}). Bitte versuche es noch einmal."
-        }
+        return antwort(fragen(a, "Entsperren mit Fingerabdruck/Gesicht einrichten"))
+    }
+
+    /** Prompt result as the answer of [freigeben]. */
+    internal fun antwort(e: Ergebnis): String? = when (e) {
+        is Ergebnis.Erfolg -> null
+        Ergebnis.Abgebrochen -> ""
+        is Ergebnis.Fehler -> "Das hat nicht geklappt (${e.text}, Code ${e.code}). Bitte versuche es noch einmal."
     }
 }

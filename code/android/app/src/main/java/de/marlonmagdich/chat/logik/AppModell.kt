@@ -160,9 +160,12 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     /**
      * Sends the token to the server (`PUT /api/push`, art „fcm“, ton „standard“: the sound is
      * chosen on the device, BA-30), or removes this device's subscription when notifications are
-     * off. Failures are silent.
+     * off. Runs in the app's scope: callers are screens that disappear with the phase change of
+     * [entsperrt], and their cancelled scope aborted every registration silently (FE-05).
      */
-    suspend fun pushAnmelden() {
+    suspend fun pushAnmelden() = bereich.launch { pushAnmeldenJetzt() }.join()
+
+    private suspend fun pushAnmeldenJetzt() {
         val k = klient ?: return
         if (phase != Phase.Offen && phase != Phase.Einfuehrung) return
         if (!Benachrichtigungen.an) {

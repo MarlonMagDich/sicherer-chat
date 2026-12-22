@@ -173,7 +173,7 @@ fun EntsperrEinstellungen(modell: Entsperrwege) {
             when {
                 modell.mitGeraet -> Marke("Eingerichtet", Markenton.GUT)
                 Biometrie.verfuegbar(c) -> Knopf("Fingerabdruck/Gesicht einrichten", laeuft = modell.laeuft) {
-                    bereich.launch { modell.geraetEinrichten { a?.let { Biometrie.freigeben(it) } ?: "" } }
+                    bereich.launch { modell.geraetEinrichten { Biometrie.freigeben(a) } }
                 }
                 else -> Fliesstext("Auf diesem Gerät ist kein Fingerabdruck und keine Gesichtserkennung eingerichtet.", klein = true)
             }
