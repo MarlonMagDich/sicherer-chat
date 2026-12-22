@@ -92,6 +92,35 @@ final class EndeZuEndeTests: XCTestCase {
         let eigene = try XCTUnwrap(chat.nachrichten.first { $0.einmal && $0.eigen })
         XCTAssertNotEqual(eigene.text, "Nur einmal", "der Absender behält keine Kopie")
 
+        // Ticks (AE-23): the partner reads everything it gets, so „Hallo“ is read.
+        try await warten(60, chat) {
+            chat.nachrichten.first { $0.text == "Hallo" }.flatMap { Sendeanzeige($0) } == .gelesen
+        }
+        // Switched off for this chat: sent, answered, but no read tick on this side.
+        let q = Chatquittungen(klient: k, gruppe: zeile.gruppe)
+        await q.laden()
+        XCTAssertEqual(q.einstellung, Quittungseinstellung(an: true, eigeneWahl: nil, partnerAus: false))
+        await q.setzen(false)
+        XCTAssertNil(q.fehler)
+        await q.laden()
+        XCTAssertEqual(q.einstellung, Quittungseinstellung(an: false, eigeneWahl: false, partnerAus: false))
+        chat.entwurf = "Ohne Haken"
+        await chat.senden()
+        try await warten(60, chat) { chat.nachrichten.contains { $0.text == "Antwort: Ohne Haken" } }
+        let ohne = try XCTUnwrap(chat.nachrichten.first { $0.text == "Ohne Haken" })
+        XCTAssertEqual(Sendeanzeige(ohne), .gesendet)
+        await q.setzen(nil)
+        // The global switch reaches every chat without its own choice.
+        let global = SicherheitsEinstellungen(klient: k)
+        await global.laden()
+        XCTAssertTrue(global.quittungen)
+        await global.quittungenSetzen(false)
+        XCTAssertFalse(global.quittungen)
+        await q.laden()
+        XCTAssertFalse(q.standard)
+        XCTAssertEqual(q.einstellung?.an, false)
+        await global.quittungenSetzen(true)
+
         // Device level of a contact without confirmation from the pinned key.
         let kontakte = KontakteModell(klient: k)
         await kontakte.laden()
@@ -126,5 +155,28 @@ final class EndeZuEndeTests: XCTestCase {
         let nochmal = await e.versuchen(.geraet)
         XCTAssertFalse(nochmal)
         XCTAssertNil(e.fehler)
+
+        // AE-23: unlocked while Tor still starts → wait on the lock screen, then open by itself.
+        XCTAssertTrue(app.selbstGesperrt, "no Face ID prompt right after „Jetzt sperren“")
+        app.meldenTor(TorStatus(phase: .startet, prozent: 30, text: "…", art: nil, details: ""))
+        await app.geoeffnet()
+        XCTAssertTrue(app.wartetAufTor)
+        XCTAssertEqual(app.phase, .gesperrt)
+        app.meldenTor(TorStatus(phase: .bereit, prozent: 100, text: "Verbunden über Tor.", art: nil, details: ""))
+        XCTAssertFalse(app.wartetAufTor)
+        for _ in 0..<100 where app.phase != .offen { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(app.phase, .offen)
+
+        // Locked while waiting: a fresh lock screen, and Tor alone does not open it.
+        await app.sperren()
+        let stand = app.sperrStand
+        app.meldenTor(TorStatus(phase: .startet, prozent: 30, text: "…", art: nil, details: ""))
+        await app.geoeffnet()
+        await app.sperren()
+        XCTAssertFalse(app.wartetAufTor)
+        XCTAssertEqual(app.sperrStand, stand + 1)
+        app.meldenTor(TorStatus(phase: .bereit, prozent: 100, text: "Verbunden über Tor.", art: nil, details: ""))
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(app.phase, .gesperrt)
     }
 }

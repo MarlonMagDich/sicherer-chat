@@ -1,0 +1,65 @@
+package de.marlonmagdich.chat
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import uniffi.klient.Chatzeile
+import uniffi.klient.Einstellungen
+import uniffi.klient.Entsperrart
+import uniffi.klient.Entsperrweg
+import uniffi.klient.FehlversucheAnsicht
+import uniffi.klient.Klient
+import uniffi.klient.NachrichtAnsicht
+import uniffi.klient.NoHandle
+import uniffi.klient.Quittungseinstellung
+import uniffi.klient.Regel
+import uniffi.klient.Sendestatus
+
+/** Core stand-in for the chat signals (BA-34/T09): answers only what these tests need. */
+class SignalKlient : Klient(NoHandle) {
+    var wege: List<Entsperrweg> = emptyList()
+    var gespeichert: List<NachrichtAnsicht> = emptyList()
+    var sendeFehler = false
+    /** One entry lets one held-back send finish. */
+    val freigabe = Channel<Unit>(Channel.UNLIMITED)
+    val erneut = mutableListOf<String>()
+    var scans = 0
+    val scan = CompletableDeferred<Unit>()
+    var global = true
+    var wahl: Boolean? = null
+    var partnerAus = false
+
+    override fun entsperrwege() = wege
+    override fun fehlversuche() = FehlversucheAnsicht(0u, 0uL, null, "")
+    override suspend fun entsperrenMitGeraet() {
+        scans++
+        scan.await()
+    }
+    override suspend fun einstellungen(): Einstellungen = throw IllegalStateException()
+    override suspend fun synchronisieren() = Unit
+    override suspend fun chats(): List<Chatzeile> = emptyList()
+    override suspend fun nachrichten(gruppe: String) = gespeichert
+    override suspend fun chatRegel(gruppe: String): Regel = throw IllegalStateException()
+    override suspend fun sendenImHintergrund(gruppe: String, text: String, einmal: Boolean): NachrichtAnsicht {
+        freigabe.receive()
+        check(!sendeFehler)
+        return nachricht("kern-${gespeichert.size}", text, Sendestatus.SENDET).also { gespeichert = gespeichert + it }
+    }
+    override suspend fun erneutSenden(gruppe: String, nachricht: String) {
+        erneut += nachricht
+    }
+    override suspend fun quittungen() = global
+    override suspend fun chatQuittungen(gruppe: String) = Quittungseinstellung(wahl ?: global, wahl, partnerAus)
+    override suspend fun chatQuittungenSetzen(gruppe: String, an: Boolean?) {
+        wahl = an
+    }
+
+    companion object {
+        fun nachricht(id: String, text: String, status: Sendestatus?) = NachrichtAnsicht(
+            id = id, eigen = status != null, text = text, zeitMs = 1_766_400_000_000uL, zustand = null, sendestatus = status,
+            absender = null, absenderMarke = "", absenderWarnung = null, datei = null, einmal = false,
+            geoeffnet = false, geoeffnetVon = emptyList(), unbekannt = false, loeschtInMs = 0uL, system = false,
+        )
+
+        fun geraeteweg() = Entsperrweg("1", Entsperrart.PLATTFORM, "")
+    }
+}

@@ -1,0 +1,161 @@
+import Foundation
+import Klient
+import XCTest
+@testable import ChatLogik
+
+/// Core stand-in: answers only what these tests need; `freigeben` lets a held-back send finish.
+private final class FalscherKlient: Klient, @unchecked Sendable {
+    var wege: [Entsperrweg] = []
+    var gespeichert: [NachrichtAnsicht] = []
+    var sendeFehler = false
+    private var tor: AsyncStream<Void>.Continuation!
+    private var warteschlange: AsyncStream<Void>.Iterator
+
+    init() {
+        var c: AsyncStream<Void>.Continuation!
+        let s = AsyncStream<Void> { c = $0 }
+        warteschlange = s.makeAsyncIterator()
+        super.init(noHandle: NoHandle())
+        tor = c
+    }
+
+    required init(unsafeFromHandle handle: UInt64) { fatalError("not used") }
+
+    func freigeben() { tor.yield() }
+
+    override func entsperrwege() throws -> [Entsperrweg] { wege }
+    override func fehlversuche() -> FehlversucheAnsicht {
+        FehlversucheAnsicht(anzahl: 0, wartenMs: 0, loeschenNach: nil, hinweis: "")
+    }
+    override func chats() async throws -> [Chatzeile] { [] }
+    override func nachrichten(gruppe: String) async throws -> [NachrichtAnsicht] { gespeichert }
+    override func chatRegel(gruppe: String) async throws -> Regel { throw CancellationError() }
+    override func sendenImHintergrund(gruppe: String, text: String, einmal: Bool) async throws -> NachrichtAnsicht {
+        _ = await warteschlange.next()
+        if sendeFehler { throw CancellationError() }
+        let n = SignaleTests.nachricht(id: "kern-\(gespeichert.count)", text: text, status: .sendet)
+        gespeichert.append(n)
+        return n
+    }
+}
+
+/// Typing, ticks, pulsing, skeletons, start prompt (BA-34/T09).
+final class SignaleTests: XCTestCase {
+    static func nachricht(id: String = "n", text: String = "Hallo", status: Sendestatus?) -> NachrichtAnsicht {
+        NachrichtAnsicht(id: id, eigen: status != nil, text: text, zeitMs: 1, zustand: nil, sendestatus: status,
+                         absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false,
+                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false)
+    }
+
+    func testTippdrossel() {
+        var d = Tippdrossel()
+        let t = Date(timeIntervalSince1970: 1000)
+        XCTAssertFalse(d.faellig(tippt: false, jetzt: t), "nothing typed yet")
+        XCTAssertTrue(d.faellig(tippt: true, jetzt: t))
+        XCTAssertFalse(d.faellig(tippt: true, jetzt: t.addingTimeInterval(0.5)))
+        XCTAssertTrue(d.faellig(tippt: true, jetzt: t.addingTimeInterval(1.1)))
+        XCTAssertTrue(d.faellig(tippt: false, jetzt: t.addingTimeInterval(1.2)), "stop goes out at once")
+        XCTAssertFalse(d.faellig(tippt: false, jetzt: t.addingTimeInterval(9)))
+    }
+
+    func testTipptText() {
+        XCTAssertNil(Texte.tippt([], gruppe: true))
+        XCTAssertEqual(Texte.tippt(["jonas"], gruppe: false), "tippt…")
+        XCTAssertEqual(Texte.tippt(["jonas"], gruppe: true), "jonas tippt…")
+        XCTAssertEqual(Texte.tippt(["jonas", "mia"], gruppe: true), "jonas und mia tippen…")
+        XCTAssertEqual(Texte.tippt(["a", "b", "c"], gruppe: true), "3 Personen tippen…")
+    }
+
+    func testHaken() {
+        let erwartet: [(Sendestatus, String, Bool)] = [
+            (.sendet, "Wird gesendet", true), (.gesendet, "Gesendet", false),
+            (.gelesen, "Gelesen", false), (.fehler, "Nicht gesendet", false),
+        ]
+        for (status, text, pulsiert) in erwartet {
+            let a = Sendeanzeige(Self.nachricht(status: status))
+            XCTAssertEqual(a?.text, text)
+            XCTAssertEqual(a?.pulsiert, pulsiert, text)
+        }
+        XCTAssertNil(Sendeanzeige(Self.nachricht(status: nil)), "received messages have no ticks")
+    }
+
+    func testPulsierenOhneBewegung() {
+        XCTAssertEqual(Pulsieren.ziel(an: true, ruhig: false), Pulsieren.dunkel)
+        XCTAssertEqual(Pulsieren.ziel(an: true, ruhig: true), Pulsieren.ruhend, "reduce motion: one fixed opacity")
+        XCTAssertEqual(Pulsieren.ziel(an: false, ruhig: false), Pulsieren.hell)
+        XCTAssertEqual(Pulsieren.ziel(an: false, ruhig: true), Pulsieren.hell)
+    }
+
+    func testQuittungstexte() {
+        XCTAssertEqual(Quittungstexte.wahl(standard: true).map(\.1), ["Standard (an)", "An", "Aus"])
+        XCTAssertEqual(Quittungstexte.wahl(standard: false).map(\.1), ["Standard (aus)", "An", "Aus"])
+        XCTAssertEqual(Quittungstexte.wahl(standard: true).map(\.0), [nil, true, false])
+    }
+
+    /// The message shows (pulsing) and the field is free while the core still holds the first one.
+    @MainActor func testOptimistischSenden() async {
+        let k = FalscherKlient()
+        let chat = ChatModell(klient: k, gruppe: "g")
+        chat.entwurf = "Eins"
+        let eins = Task { await chat.senden() }
+        await bis { chat.anzeige.count == 1 }
+        XCTAssertEqual(chat.entwurf, "")
+        XCTAssertTrue(ChatModell.istVorlaeufig(chat.anzeige[0]))
+        XCTAssertEqual(Sendeanzeige(chat.anzeige[0])?.pulsiert, true)
+        chat.entwurf = "Zwei"
+        XCTAssertTrue(chat.sendenMoeglich, "the next message can be sent right away")
+        await chat.senden()
+        XCTAssertEqual(chat.anzeige.map(\.text), ["Eins", "Zwei"])
+        k.freigeben()
+        k.freigeben()
+        await eins.value
+        XCTAssertEqual(chat.anzeige.map(\.id), ["kern-0", "kern-1"], "in order, no doubles")
+        XCTAssertEqual(chat.anzeige.map(\.text), ["Eins", "Zwei"])
+    }
+
+    /// Refused by the core: the text returns to the field, before anything typed since.
+    @MainActor func testAbgelehntKommtZurueck() async {
+        let k = FalscherKlient()
+        k.sendeFehler = true
+        let chat = ChatModell(klient: k, gruppe: "g")
+        chat.entwurf = "Eins"
+        let t = Task { await chat.senden() }
+        await bis { chat.anzeige.count == 1 }
+        chat.entwurf = "danach"
+        k.freigeben()
+        await t.value
+        XCTAssertEqual(chat.entwurf, "Eins\ndanach")
+        XCTAssertTrue(chat.anzeige.isEmpty)
+        XCTAssertNotNil(chat.fehler)
+    }
+
+    /// AE-23: Face ID by itself once per lock screen, only when set up, not after „Jetzt sperren“.
+    @MainActor func testStartabfrage() async {
+        let k = FalscherKlient()
+        XCTAssertFalse(Entsperren(klient: k).startabfrage(selbstGesperrt: false), "not set up")
+        k.wege = [Entsperrweg(id: "1", art: .plattform, name: "")]
+        let e = Entsperren(klient: k)
+        XCTAssertFalse(e.startabfrage(selbstGesperrt: true))
+        XCTAssertTrue(e.startabfrage(selbstGesperrt: false))
+        XCTAssertFalse(e.startabfrage(selbstGesperrt: false), "a cancelled prompt does not come back by itself")
+        e.verlassen()
+        XCTAssertTrue(e.startabfrage(selbstGesperrt: false), "again after leaving the app")
+    }
+
+    /// An event of another chat right after must not hide the change of the open one.
+    @MainActor func testChatStaende() async {
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil,
+                                               verzeichnis: FileManager.default.temporaryDirectory))
+        a.meldenChat("offen")
+        a.meldenChat("anderer")
+        XCTAssertEqual(a.chatStaende["offen"], 1)
+        a.meldenChat("offen")
+        XCTAssertEqual(a.chatStaende["offen"], 2)
+        XCTAssertEqual(a.chatStaende["anderer"], 1)
+    }
+
+    @MainActor private func bis(_ bedingung: () -> Bool) async {
+        for _ in 0..<1000 where !bedingung() { await Task.yield(); try? await Task.sleep(nanoseconds: 2_000_000) }
+        XCTAssertTrue(bedingung())
+    }
+}
