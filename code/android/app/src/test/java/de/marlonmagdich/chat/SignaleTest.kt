@@ -10,6 +10,7 @@ import de.marlonmagdich.chat.logik.Sendeanzeige
 import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
 import de.marlonmagdich.chat.logik.Texte
 import de.marlonmagdich.chat.logik.Tippdrossel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -170,6 +171,32 @@ class SignaleTest {
         m.laden()
         assertEquals(false, m.quittungen)
         assertNull(m.quittungenFehler)
+    }
+
+    /** A second tap on „Erneut versuchen“ starts no second read; a slow read never undoes a newer choice. */
+    @Test
+    fun quittungenUeberlappend() = runBlocking {
+        val k = SignalKlient().apply { global = false; lesesperre = CompletableDeferred() }
+        val m = SicherheitsEinstellungen(k)
+        val erste = launch { m.quittungenLaden() }
+        while (k.lesungen == 0) yield()
+        assertTrue(m.quittungenLaedt)
+        m.quittungenLaden()
+        assertEquals(1, k.lesungen)
+        k.lesesperre?.complete(Unit)
+        erste.join()
+        assertFalse(m.quittungenLaedt)
+        assertEquals(false, m.quittungen)
+
+        k.lesesperre = CompletableDeferred()
+        val alte = launch { m.quittungenLaden() }
+        while (k.lesungen == 1) yield()
+        m.quittungenSetzen(true)
+        assertEquals(true, m.quittungen)
+        k.lesesperre?.complete(Unit)
+        alte.join()
+        assertTrue(k.global)
+        assertEquals("outdated read is dropped", true, m.quittungen)
     }
 
     /** AE-23: the tap on „Neue Nachricht“ reloads the open chat, and only while unlocked. */

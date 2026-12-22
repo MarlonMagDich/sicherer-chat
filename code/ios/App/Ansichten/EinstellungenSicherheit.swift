@@ -128,7 +128,8 @@ struct SicherheitsKarten: View {
                 Label(Quittungstexte.titel, systemImage: "checkmark.message").font(.kartentitel)
                 Fehlerzeile(text: modell.quittungenFehler)
                 Button("Erneut versuchen") { Task { await modell.quittungenLaden() } }
-                    .buttonStyle(.zweit).accessibilityIdentifier("lesebestaetigungen-laden")
+                    .buttonStyle(.zweit).disabled(modell.quittungenLaedt)
+                    .accessibilityIdentifier("lesebestaetigungen-laden")
             }
             Text(Quittungstexte.global).font(.info).foregroundStyle(Color.leise)
             Text(Quittungstexte.einzeln).font(.info).foregroundStyle(Color.leise)

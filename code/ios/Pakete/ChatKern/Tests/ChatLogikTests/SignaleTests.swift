@@ -10,6 +10,9 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
     var sendeFehler = false
     var global = false
     var quittungenKaputt = false
+    var lesungen = 0
+    /// Holds reads back; they answer with the value from their start.
+    var lesesperre = false
     var neuGeladen: [String] = []
     private var tor: AsyncStream<Void>.Continuation!
     private var warteschlange: AsyncStream<Void>.Iterator
@@ -35,8 +38,11 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
     override func notfallEingerichtet() throws -> Bool { false }
     override func blockierte() async throws -> [BlockiertAnsicht] { [] }
     override func quittungen() async throws -> Bool {
+        let wert = global
+        lesungen += 1
+        while lesesperre { try await Task.sleep(nanoseconds: 1_000_000) }
         if quittungenKaputt { throw CancellationError() }
-        return global
+        return wert
     }
     override func quittungenSetzen(an: Bool) async throws { global = an }
     override func chatNeuLaden(gruppe: String) async throws { neuGeladen.append(gruppe) }
@@ -186,6 +192,35 @@ final class SignaleTests: XCTestCase {
         await m.laden()
         XCTAssertEqual(m.quittungen, false)
         XCTAssertNil(m.quittungenFehler)
+    }
+
+    /// A second tap on „Erneut versuchen“ starts no second read; a slow read never undoes a newer choice.
+    @MainActor func testQuittungenUeberlappend() async {
+        let k = FalscherKlient()
+        k.lesesperre = true
+        let m = SicherheitsEinstellungen(klient: k)
+        let erste = Task { await m.quittungenLaden() }
+        await bis { k.lesungen == 1 }
+        XCTAssertTrue(m.quittungenLaedt)
+        let zweite = Task { await m.quittungenLaden() }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(k.lesungen, 1)
+        k.lesesperre = false
+        await erste.value
+        await zweite.value
+        XCTAssertFalse(m.quittungenLaedt)
+        XCTAssertEqual(m.quittungen, false)
+
+        k.lesesperre = true
+        let alte = Task { await m.quittungenLaden() }
+        await bis { k.lesungen == 2 }
+        let schreiben = Task { await m.quittungenSetzen(true) }
+        await bis { k.global && !m.laeuft }
+        XCTAssertEqual(m.quittungen, true)
+        k.lesesperre = false
+        await alte.value
+        await schreiben.value
+        XCTAssertEqual(m.quittungen, true, "outdated read is dropped")
     }
 
     /// AE-23: the tap on „Neue Nachricht“ reloads the open chat, and only while unlocked.

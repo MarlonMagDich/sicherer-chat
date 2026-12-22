@@ -33,6 +33,11 @@ public final class SicherheitsEinstellungen {
     public private(set) var quittungen: Bool?
     /// Why the switch is unavailable.
     public private(set) var quittungenFehler: String?
+    /// A read is in flight; retry waits for it.
+    public private(set) var quittungenLaedt = false
+    private var quittungenSchreibt = false
+    /// Counts finished writes: a read that began before one is outdated.
+    private var quittungenStand = 0
 
     public func laden() async {
         name = (try? await klient.benutzername()) ?? ""
@@ -48,13 +53,27 @@ public final class SicherheitsEinstellungen {
     public func quittungenSetzen(_ an: Bool) async {
         guard !laeuft, let vorher = quittungen, an != vorher else { return }
         quittungen = an
-        if !(await ausfuehren { try await klient.quittungenSetzen(an: an) }) { quittungen = vorher }
+        quittungenSchreibt = true
+        let gespeichert = await ausfuehren {
+            defer {
+                quittungenSchreibt = false
+                quittungenStand += 1
+            }
+            try await klient.quittungenSetzen(an: an)
+        }
+        if !gespeichert { quittungen = vorher }
     }
 
-    /// A failed read never guesses a value; one already read stays.
+    /// A failed read never guesses a value; one already read stays. One read at a time, and none
+    /// overwrites a newer write.
     public func quittungenLaden() async {
+        guard !quittungenLaedt else { return }
+        quittungenLaedt = true
+        defer { quittungenLaedt = false }
+        let stand = quittungenStand
         do {
-            quittungen = try await klient.quittungen()
+            let wert = try await klient.quittungen()
+            if !quittungenSchreibt, stand == quittungenStand { quittungen = wert }
             quittungenFehler = nil
         } catch {
             quittungenFehler = quittungen == nil

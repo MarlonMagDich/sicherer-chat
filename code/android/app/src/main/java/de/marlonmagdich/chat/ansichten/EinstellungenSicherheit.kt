@@ -55,7 +55,7 @@ fun QuittungenGlobal(modell: SicherheitsEinstellungen) {
         } else {
             Fliesstext(Quittungstexte.TITEL)
             Fehlerzeile(modell.quittungenFehler)
-            Knopf("Erneut versuchen", Modifier.testTag("lesebestaetigungen-laden"), Knopfart.ZWEIT) {
+            Knopf("Erneut versuchen", Modifier.testTag("lesebestaetigungen-laden"), Knopfart.ZWEIT, aktiv = !modell.quittungenLaedt) {
                 bereich.launch { modell.quittungenLaden() }
             }
         }

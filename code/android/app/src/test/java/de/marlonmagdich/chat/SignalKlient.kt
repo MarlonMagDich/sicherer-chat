@@ -55,7 +55,15 @@ class SignalKlient : Klient(NoHandle) {
     override suspend fun benutzername() = "anna"
     override fun notfallEingerichtet() = false
     override suspend fun blockierte() = emptyList<uniffi.klient.BlockiertAnsicht>()
-    override suspend fun quittungen() = if (quittungenKaputt) throw IllegalStateException() else global
+    var lesungen = 0
+    /** Holds reads back; they answer with the value from their start. */
+    var lesesperre: CompletableDeferred<Unit>? = null
+    override suspend fun quittungen(): Boolean {
+        val wert = global
+        lesungen++
+        lesesperre?.await()
+        return if (quittungenKaputt) throw IllegalStateException() else wert
+    }
     override suspend fun quittungenSetzen(an: Boolean) {
         global = an
     }
