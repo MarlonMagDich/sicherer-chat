@@ -65,7 +65,7 @@ async fn tippen_auffrischen_und_verzoegerter_stopp() {
 
     // One input edit: the timer repeats the start, the observer hears of it.
     bert.k.tippen(chat.clone(), true).await.unwrap();
-    assert_eq!(signale(), 1);
+    assert!(bis(|| async { signale() == 1 }).await);
     assert!(bis(|| async { tippt() && meldungen() == 1 }).await);
     assert!(
         bis(|| async { signale() == 2 && meldungen() == 2 }).await,
@@ -83,6 +83,42 @@ async fn tippen_auffrischen_und_verzoegerter_stopp() {
     tokio::time::sleep(Duration::from_millis(4_500)).await;
     assert_eq!(signale(), 3, "timer ended");
     assert!(ereignisse.tippen.lock().unwrap().iter().all(|g| *g == chat));
+}
+
+/// The relay forwards the signals but its replies stall: refresh and stop keep their times.
+#[tokio::test(flavor = "multi_thread")]
+async fn tippen_ohne_antwort_des_relais() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let (bert, _, netz) = s.konto_beobachtet("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    let tippt = || !anna.k.tippt_gerade(chat.clone()).is_empty();
+    let signale = || {
+        let g = netz.gesendet.lock().unwrap();
+        g.iter().filter(|r| r.contains(r#""typ":"tippt""#)).count()
+    };
+    bert.k.einwerfen_stoeren(Stoerung::TipptAntwortHaengt);
+    let start = std::time::Instant::now();
+    bert.k.tippen(chat.clone(), true).await.unwrap();
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "caller does not wait for the reply"
+    );
+    assert!(bis(|| async { tippt() }).await);
+    // Past the first start's 6 s expiry: only the refresh keeps the indicator.
+    while start.elapsed() < Duration::from_millis(7_000) {
+        assert!(tippt(), "gone after {:?}", start.elapsed());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(signale(), 2);
+    bert.k.tippen(chat.clone(), false).await.unwrap();
+    assert!(bis(|| async { !tippt() }).await);
+    assert_eq!(signale(), 3, "ended by the stop");
+    assert!(
+        start.elapsed() < Duration::from_millis(9_500),
+        "before the refresh would have expired"
+    );
+    bert.k.einwerfen_stoeren(Stoerung::Keine);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -107,9 +143,40 @@ async fn abmeldung_beendet_tippanzeige() {
     assert!(bis(|| async { ereignisse.tippen.lock().unwrap().len() > vorher }).await);
 }
 
+/// Turns the stored chat into one written before read receipts existed.
+async fn altbestand(g: &Geraet, chat: &str) {
+    let o = g.k.offen_fuer_tests().await;
+    let mut n = 0;
+    for name in o.tresor.namen("").unwrap() {
+        let Ok(Some(mut c)) = o.tresor.lesen_json::<serde_json::Value>(&name) else {
+            continue;
+        };
+        if c["gruppe"] != chat || c.get("quittungen_bekannt").is_none() {
+            continue;
+        }
+        let m = c.as_object_mut().unwrap();
+        for feld in ["quittungen_bekannt", "quittungen_aus_von", "gelesen_durch"] {
+            m.remove(feld);
+        }
+        o.tresor.schreiben_json(&name, &c).unwrap();
+        n += 1;
+    }
+    assert_eq!(n, 1, "one stored chat");
+}
+
 /// A member whose settings announcement is late does not hold the read state back.
 #[tokio::test(flavor = "multi_thread")]
 async fn gruppe_wartet_nicht_auf_unbekannte_einstellung() {
+    spaete_einstellung(false).await;
+}
+
+/// The same in a group restored from storage without any receipt fields.
+#[tokio::test(flavor = "multi_thread")]
+async fn altbestand_gruppe_wartet_nicht_auf_unbekannte_einstellung() {
+    spaete_einstellung(true).await;
+}
+
+async fn spaete_einstellung(alt: bool) {
     let s = Testserver::starten().await;
     let anna = s.konto("anna").await;
     let bert = s.konto("bert").await;
@@ -125,6 +192,9 @@ async fn gruppe_wartet_nicht_auf_unbekannte_einstellung() {
         .gruppe;
     bert.k.synchronisieren().await.unwrap();
     let _ = cara.k.synchronisieren().await;
+    if alt {
+        altbestand(&anna, &g).await;
+    }
     let n = anna
         .k
         .senden(g.clone(), "An alle".into(), false)
@@ -144,13 +214,67 @@ async fn gruppe_wartet_nicht_auf_unbekannte_einstellung() {
     assert!(bis(|| async { status(&anna, &g, &n.id).await == Some(Sendestatus::Gelesen) }).await);
 }
 
-/// Millisecond timestamps of today (13 digits) in `t`.
-fn zeitstempel(t: &str, jetzt: u64) -> Vec<u64> {
-    t.split(|c: char| !c.is_ascii_digit())
-        .filter(|z| z.len() == 13)
-        .filter_map(|z| z.parse().ok())
-        .filter(|z: &u64| z.abs_diff(jetzt) < 86_400_000)
-        .collect()
+/// Whether `d` carries a time from `von..=bis` (ms): decimal digits (JSON, as in the
+/// encrypted control messages) or binary integers/floats of either byte order, each in
+/// milliseconds or seconds.
+fn zeit_enthalten(d: &[u8], von: u64, bis: u64) -> bool {
+    let passt = |z: u64| (von..=bis).contains(&z) || (von / 1000..=bis / 1000).contains(&z);
+    let dezimal = d
+        .split(|b| !b.is_ascii_digit())
+        .filter_map(|z| std::str::from_utf8(z).ok()?.parse().ok())
+        .any(passt);
+    let vier = d.windows(4).any(|w| {
+        let w: [u8; 4] = w.try_into().unwrap();
+        passt(u32::from_be_bytes(w).into()) || passt(u32::from_le_bytes(w).into())
+    });
+    let acht = d.windows(8).any(|w| {
+        let w: [u8; 8] = w.try_into().unwrap();
+        passt(u64::from_be_bytes(w))
+            || passt(u64::from_le_bytes(w))
+            || passt(f64::from_be_bytes(w) as u64)
+            || passt(f64::from_le_bytes(w) as u64)
+    });
+    dezimal || vier || acht
+}
+
+#[test]
+fn zeitsuche_erkennt_alle_formen() {
+    let (ms, s) = (1_790_000_123_456u64, 1_790_000_123u64);
+    let formen: [Vec<u8>; 8] = [
+        format!("{{\"zeit\":{ms}}}").into_bytes(),
+        format!("{{\"zeit\":{s}}}").into_bytes(),
+        ms.to_be_bytes().to_vec(),
+        ms.to_le_bytes().to_vec(),
+        s.to_be_bytes().to_vec(),
+        (s as u32).to_le_bytes().to_vec(),
+        (ms as f64).to_be_bytes().to_vec(),
+        (s as f64).to_le_bytes().to_vec(),
+    ];
+    for f in formen {
+        let d = [b"\xffab".as_slice(), &f, b"\xff"].concat();
+        assert!(zeit_enthalten(&d, ms - 5, ms + 5), "{f:?}");
+        assert!(!zeit_enthalten(&d, ms + 60_000, ms + 70_000), "{f:?}");
+    }
+}
+
+/// The only fields a relay frame may carry in clear.
+fn erlaubte_felder(typ: &str) -> &'static [&'static str] {
+    match typ {
+        "einwerfen" => &[
+            "id", "typ", "ziel", "postfach", "token", "daten", "epoche", "commit", "erwartet",
+        ],
+        "tippt" => &["id", "typ", "ziel", "postfach", "token", "daten"],
+        "abholen" => &["id", "typ", "ziel", "postfach", "token", "leser", "ab"],
+        "quittieren" => &["id", "typ", "ziel", "postfach", "token", "leser", "bis"],
+        _ => &[],
+    }
+}
+
+fn wanduhr() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
 }
 
 /// Relay boundary: everything Bert's client hands to the network while he reads, types and
@@ -171,7 +295,11 @@ async fn nichts_lesbares_an_der_relaisgrenze() {
         .unwrap();
     bert.k.abholen(chat.clone()).await.unwrap();
 
+    // Bert's clock runs ahead, so his receipt time is known and no other time can match it.
+    const VOR: u64 = 5_000_000;
+    bert.k.uhr_vorstellen(VOR as i64);
     netz.gesendet.lock().unwrap().clear();
+    let von = wanduhr() + VOR;
     lesen(&bert, &chat).await;
     assert!(
         bis(|| async { status(&anna, &chat, &n.id).await == Some(Sendestatus::Gelesen) }).await,
@@ -185,14 +313,19 @@ async fn nichts_lesbares_an_der_relaisgrenze() {
         .await
         .unwrap();
 
-    let jetzt = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64;
+    let bis_zeit = wanduhr() + VOR;
     let rahmen = netz.gesendet.lock().unwrap().clone();
     let (mut einwuerfe, mut tippt) = (0, 0);
     for r in &rahmen {
         let v: serde_json::Value = serde_json::from_str(r).unwrap_or_default();
+        if let Some(typ) = v["typ"].as_str() {
+            for feld in v.as_object().unwrap().keys() {
+                assert!(
+                    erlaubte_felder(typ).contains(&feld.as_str()),
+                    "{typ}.{feld} in clear"
+                );
+            }
+        }
         let daten = v["daten"].as_str().map(|d| aus_b64(d).unwrap());
         match v["typ"].as_str() {
             Some("einwerfen") if daten.is_some() => einwuerfe += 1,
@@ -209,12 +342,11 @@ async fn nichts_lesbares_an_der_relaisgrenze() {
             let roh = aus_b64(id).unwrap();
             assert!(!daten.windows(roh.len()).any(|w| w == roh), "raw id");
         }
-        assert_eq!(zeitstempel(r, jetzt), Vec::<u64>::new(), "time in frame");
-        assert_eq!(
-            zeitstempel(&klar, jetzt),
-            Vec::<u64>::new(),
-            "time in payload"
+        assert!(
+            !zeit_enthalten(r.as_bytes(), von, bis_zeit),
+            "time in frame"
         );
+        assert!(!zeit_enthalten(&daten, von, bis_zeit), "time in payload");
     }
     assert!(einwuerfe >= 2, "receipt and message recorded: {einwuerfe}");
     assert_eq!(tippt, 1);
