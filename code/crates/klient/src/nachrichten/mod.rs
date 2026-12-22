@@ -148,7 +148,6 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         quittungen_bekannt: Some(Default::default()),
         tippt_seit_einwurf: 0,
         vorbereitet: None,
-        folge: 0,
     })
 }
 

@@ -387,7 +387,6 @@ fn inhalt_anwenden(
         unbekannt,
         system: false,
         fehler: false,
-        folge: c.naechste_folge(),
         gemeldet: false,
     };
     if einmal {

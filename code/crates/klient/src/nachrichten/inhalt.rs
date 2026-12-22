@@ -98,11 +98,6 @@ pub struct Nachricht {
     /// Own message that cannot be sent (chat ended or disturbed, server refused it).
     #[serde(default)]
     pub fehler: bool,
-    /// Local delivery order in the chat (own: when queued, others: when received), from a
-    /// per-chat counter; independent of every clock, so read ranges use it (BA-33 R2). 0 for
-    /// messages stored before it existed; those never take part in read receipts (BA-33 R3).
-    #[serde(default)]
-    pub folge: u64,
     /// Another member's message whose read receipt this device has queued (AE-23, BA-33 R3).
     #[serde(default)]
     pub gemeldet: bool,
@@ -205,17 +200,6 @@ pub struct Chat {
     /// sender-ratchet generations an offline member would have to skip.
     #[serde(default)]
     pub vorbereitet: Option<Vorbereitet>,
-    /// Last [`Nachricht::folge`] handed out.
-    #[serde(default)]
-    pub folge: u64,
-}
-
-impl Chat {
-    /// The next local delivery position (see [`Nachricht::folge`]).
-    pub fn naechste_folge(&mut self) -> u64 {
-        self.folge += 1;
-        self.folge
-    }
 }
 
 pub fn chat_name(gruppe: &str) -> String {

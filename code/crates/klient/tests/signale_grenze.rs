@@ -201,10 +201,60 @@ async fn altbestand(g: &Geraet, chat: &str) {
         for feld in ["quittungen_bekannt", "quittungen_aus_von", "gelesen_durch"] {
             m.remove(feld);
         }
+        for nachricht in m["nachrichten"].as_array_mut().unwrap() {
+            let nachricht = nachricht.as_object_mut().unwrap();
+            for feld in ["folge", "gemeldet"] {
+                nachricht.remove(feld);
+            }
+        }
         o.tresor.schreiben_json(&name, &c).unwrap();
         n += 1;
     }
     assert_eq!(n, 1, "one stored chat");
+}
+
+/// Repair 7: a message stored before the upgrade is acknowledged once it is viewed; another
+/// one that nobody viewed stays unacknowledged.
+#[tokio::test(flavor = "multi_thread")]
+async fn altbestand_angesehene_nachricht_wird_gemeldet() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    let mut ids = Vec::new();
+    for text in ["Angesehen", "Nicht angesehen"] {
+        let n = anna
+            .k
+            .senden(chat.clone(), text.into(), false)
+            .await
+            .unwrap();
+        assert!(
+            bis(|| async { status(&anna, &chat, &n.id).await == Some(Sendestatus::Gesendet) })
+                .await
+        );
+        bert.k.abholen(chat.clone()).await.unwrap();
+        altbestand(&bert, &chat).await;
+        if ids.is_empty() {
+            bert.k.ansehen(chat.clone()).await.unwrap();
+            assert!(
+                bis(|| async { status(&anna, &chat, &n.id).await == Some(Sendestatus::Gelesen) })
+                    .await,
+                "the viewed legacy message is acknowledged"
+            );
+        }
+        ids.push(n.id);
+    }
+    // Switching off and on reports every viewed message again, but not the unviewed one.
+    bert.k.quittungen_setzen(false).await.unwrap();
+    bert.k.quittungen_setzen(true).await.unwrap();
+    assert!(
+        bis(|| async { status(&anna, &chat, &ids[0]).await == Some(Sendestatus::Gelesen) }).await
+    );
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(
+        status(&anna, &chat, &ids[1]).await,
+        Some(Sendestatus::Gesendet)
+    );
 }
 
 /// A member whose settings announcement is late does not hold the read state back.

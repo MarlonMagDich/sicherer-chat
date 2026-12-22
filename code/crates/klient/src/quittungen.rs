@@ -84,11 +84,11 @@ pub fn senden_erlaubt(e: &Entsperrt, c: &Chat) -> Ergebnis<bool> {
 /// The message ids a `gelesen` acknowledges (BA-33 R3): other members' messages this device
 /// has viewed and not reported yet. Explicit ids instead of a range, so neither delivery order
 /// (paired devices, late messages) nor clocks matter. Messages stored before BA-33
-/// (`folge == 0`) never take part, so legacy history stays „gesendet“ on the other side.
+/// count like any other: acknowledged if viewed, never otherwise (repair 7).
 pub fn ungemeldet(c: &Chat) -> Vec<String> {
     c.nachrichten
         .iter()
-        .filter(|n| !n.eigen && !n.system && n.folge > 0 && !n.gemeldet && n.angesehen.is_some())
+        .filter(|n| !n.eigen && !n.system && !n.gemeldet && n.angesehen.is_some())
         .map(|n| n.id.clone())
         .collect()
 }
@@ -388,16 +388,15 @@ mod tests {
         assert_eq!(schluessel(Some("abc")), "quittungen:abc");
     }
 
-    /// R3 finding 3: messages stored before BA-33 (no `folge`) are never acknowledged, and a
-    /// receipt names explicit ids, so an upgraded chat with read and unread history reports
-    /// only new viewed messages.
+    /// A receipt names explicit ids, so an upgraded chat with read and unread history reports
+    /// exactly the viewed messages, stored before BA-33 (no `gemeldet`) or after.
     #[test]
-    fn altbestand_wird_nicht_gemeldet() {
-        let n = |id: &str, eigen: bool, folge: Option<u64>, angesehen: Option<u64>| {
+    fn altbestand_meldet_nur_angesehene() {
+        let n = |id: &str, eigen: bool, gemeldet: Option<bool>, angesehen: Option<u64>| {
             let mut v = json!({"id": id, "eigen": eigen, "text": "", "zeit": 1, "empfangen": 1,
                 "angesehen": angesehen});
-            if let Some(f) = folge {
-                v["folge"] = json!(f);
+            if let Some(g) = gemeldet {
+                v["gemeldet"] = json!(g);
             }
             v
         };
@@ -407,16 +406,17 @@ mod tests {
             "nachrichten": [
                 n("alt-gelesen", false, None, Some(5)),
                 n("alt-ungelesen", false, None, None),
-                n("neu-gelesen", false, Some(1), Some(6)),
-                n("neu-ungelesen", false, Some(2), None),
+                n("neu-gelesen", false, Some(false), Some(6)),
+                n("neu-ungelesen", false, Some(false), None),
             ],
         }))
         .unwrap();
-        assert_eq!(c.nachrichten[0].folge, 0);
-        assert_eq!(ungemeldet(&c), vec!["neu-gelesen".to_owned()]);
-        c.nachrichten[2].gemeldet = true;
+        assert_eq!(ungemeldet(&c), ["alt-gelesen", "neu-gelesen"]);
+        for i in [0, 2] {
+            c.nachrichten[i].gemeldet = true;
+        }
         assert!(ungemeldet(&c).is_empty());
         neu_melden(&mut c);
-        assert_eq!(ungemeldet(&c), vec!["neu-gelesen".to_owned()]);
+        assert_eq!(ungemeldet(&c), ["alt-gelesen", "neu-gelesen"]);
     }
 }

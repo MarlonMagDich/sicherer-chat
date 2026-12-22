@@ -131,7 +131,6 @@ fn systemzeile(l: &Lauf<'_>, id: String, zeit: u64, eigen: bool, text: String) -
         system: true,
         fehler: false,
         // System lines never take part in read receipts.
-        folge: 0,
         gemeldet: false,
     }
 }
