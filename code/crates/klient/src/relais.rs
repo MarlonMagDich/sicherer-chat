@@ -47,6 +47,8 @@ struct Zustand {
     verbindung: Option<Verbindung>,
     versuch: u32,
     nicht_vor: Option<Instant>,
+    /// Number of locks so far; a connect started before the last one is void.
+    sperrungen: u64,
 }
 
 /// Relay connection of the unlocked account.
@@ -261,6 +263,22 @@ impl Relais {
         }
     }
 
+    /// Closes the connection for a lock, called once the account is closed: also voids every
+    /// connect still under way without the account lock, which would otherwise leave an open
+    /// socket on a locked device.
+    pub async fn sperren(&self) {
+        let mut z = self.zustand.lock().await;
+        z.sperrungen += 1;
+        if let Some(v) = z.verbindung.take() {
+            v.aufgabe.abort();
+        }
+    }
+
+    /// Number of locks so far, read before copying the token for [`Self::verbinden_ohne_konto`].
+    pub async fn sperrungen(&self) -> u64 {
+        self.zustand.lock().await.sperrungen
+    }
+
     /// The open socket, or a network error (no connecting).
     async fn offene(&self) -> Ergebnis<mpsc::UnboundedSender<Auftrag>> {
         let z = self.zustand.lock().await;
@@ -273,8 +291,14 @@ impl Relais {
     /// Opens the socket with a copied session `token`, without the account (BA-33 R4): the
     /// slow part (Tor, TLS, login round trip) runs while nobody holds the account lock or the
     /// relay state. `Ok(false)`: no or expired session, the caller logs in the usual way
-    /// ([`Self::sicherstellen`] under the account lock). Respects the reconnect delay.
-    pub async fn verbinden_ohne_konto(&self, api: &Api, token: Option<String>) -> Ergebnis<bool> {
+    /// ([`Self::sicherstellen`] under the account lock). Respects the reconnect delay. A lock
+    /// since `sperrungen` was read discards the new socket.
+    pub async fn verbinden_ohne_konto(
+        &self,
+        api: &Api,
+        token: Option<String>,
+        sperrungen: u64,
+    ) -> Ergebnis<bool> {
         {
             let z = self.zustand.lock().await;
             if z.verbindung.as_ref().is_some_and(|v| !v.tx.is_closed()) {
@@ -295,6 +319,9 @@ impl Relais {
         }
         .await;
         let mut z = self.zustand.lock().await;
+        if z.sperrungen != sperrungen {
+            return Err(KlientFehler::netzwerk());
+        }
         match ergebnis {
             Ok(kanal) => {
                 z.versuch = 0;

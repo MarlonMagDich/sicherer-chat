@@ -768,11 +768,17 @@ impl Klient {
         if self.relais.ist_verbunden().await {
             return Ok(());
         }
+        // Before the token: a lock from here on voids this connect.
+        let sperrungen = self.relais.sperrungen().await;
         let token = {
             let o = self.offen().await?;
             o.server.token().map(str::to_owned)
         };
-        if self.relais.verbinden_ohne_konto(&self.api, token).await? {
+        if self
+            .relais
+            .verbinden_ohne_konto(&self.api, token, sperrungen)
+            .await?
+        {
             return Ok(());
         }
         mit_lauf!(self, l, l.relais.sicherstellen(l.api, l.e).await)

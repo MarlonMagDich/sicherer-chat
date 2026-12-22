@@ -80,7 +80,7 @@ impl Klient {
             let _ = geraet_abmelden(&mut l).await;
         };
         let _ = tokio::time::timeout(ONLINE_FRIST, online).await;
-        self.relais.trennen().await;
+        self.relais.sperren().await;
         drop(e);
         self.dateien_loeschen();
     }

@@ -2,6 +2,7 @@
 //! Tor path uses the same calls, see `tests/tor.rs`).
 mod gemeinsam;
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use gemeinsam::Testserver;
@@ -42,4 +43,32 @@ async fn geweckt_gesperrt_tut_nichts() {
     g.k.sperren().await;
     g.k.geweckt().await.unwrap();
     assert!(!g.k.relais_verbunden_fuer_tests().await);
+}
+
+/// A connect under way while the app locks must not leave an open socket behind (BA-33 R).
+#[tokio::test(flavor = "multi_thread")]
+async fn sperren_verwirft_laufenden_verbindungsaufbau() {
+    let s = Testserver::starten().await;
+    let (g, _, netz) = s.konto_beobachtet("cora").await;
+    assert!(warten_bis_verbunden(&g.k, true).await);
+    netz.kanal_anhalten.store(true, Ordering::SeqCst);
+    g.k.relais_trennen_fuer_tests().await;
+    assert!(!g.k.vordergrund().await);
+    for _ in 0..200 {
+        if netz.kanal_wartet.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        netz.kanal_wartet.load(Ordering::SeqCst),
+        "connect under way"
+    );
+
+    g.k.sperren().await;
+    netz.kanal_anhalten.store(false, Ordering::SeqCst);
+    for _ in 0..50 {
+        assert!(!g.k.relais_verbunden_fuer_tests().await, "open after lock");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }

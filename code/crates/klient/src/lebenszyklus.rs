@@ -108,6 +108,8 @@ impl Klient {
             .unwrap_or_else(|e| e.into_inner())
             .leeren();
         sperre::sperren(&mut *self.zustand.lock().await);
+        // After closing the account: a connect that still got a token is void as well.
+        self.relais.sperren().await;
     }
 
     /// The app went to the background; locks after the chosen time (at once for „sofort“).

@@ -122,6 +122,8 @@ impl Testserver {
             innen: Direkt::neu(&self.basis).unwrap(),
             offline: Default::default(),
             gesendet: Default::default(),
+            kanal_anhalten: Default::default(),
+            kanal_wartet: Default::default(),
         });
         let g = self.geraet_mit(m.clone(), Some(e.clone()));
         g.k.attestierung_setzen(Arc::new(TestAttestierung));
@@ -261,6 +263,9 @@ pub struct Mitschnitt {
     innen: Direkt,
     pub offline: Arc<AtomicBool>,
     pub gesendet: Arc<Mutex<Vec<String>>>,
+    /// Holds new relay sockets back (`kanal_wartet` tells that one is held).
+    pub kanal_anhalten: AtomicBool,
+    pub kanal_wartet: AtomicBool,
 }
 
 struct MitschnittKanal {
@@ -290,6 +295,10 @@ impl Transport for Mitschnitt {
                 return Err(KlientFehler::netzwerk());
             }
             let innen = self.innen.kanal(&pfad).await?;
+            while self.kanal_anhalten.load(Ordering::SeqCst) {
+                self.kanal_wartet.store(true, Ordering::SeqCst);
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
             Ok(Box::new(MitschnittKanal {
                 innen,
                 offline: self.offline.clone(),
