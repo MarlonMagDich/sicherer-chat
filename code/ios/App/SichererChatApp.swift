@@ -14,6 +14,11 @@ struct SichererChatApp: App {
         WindowGroup {
             Wurzel()
                 .bildschutz()
+                .overlay(alignment: .topLeading) {
+                    if Start.testMitteilung, app.getipptGeladen != nil {
+                        Text(verbatim: "·").font(.system(size: 4)).accessibilityIdentifier("getippt-geladen")
+                    }
+                }
                 .environment(app)
                 .environment(geraet)
                 .onAppear {
@@ -77,7 +82,7 @@ enum Start {
 
     /// UI test of the notification tap (BA-34/T10, `CHAT_MITTEILUNG=1`, DEBUG only): the simulator
     /// gets no push, so the app posts the same text locally when it goes to the background.
-    private static var testMitteilung: Bool {
+    static var testMitteilung: Bool {
         uiTest && ProcessInfo.processInfo.environment["CHAT_MITTEILUNG"] == "1"
     }
 

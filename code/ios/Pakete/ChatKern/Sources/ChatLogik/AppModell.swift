@@ -23,8 +23,8 @@ public final class AppModell {
         case defekt(String)
     }
 
-    public private(set) var phase: Phase = .start
-    public private(set) var klient: Klient?
+    public internal(set) var phase: Phase = .start
+    public internal(set) var klient: Klient?
     /// Bumped when contacts / any chat / Tor state changed.
     public private(set) var kontakteStand = 0
     public private(set) var chatStand = 0
@@ -215,12 +215,16 @@ public final class AppModell {
         _ = try? await klient?.geweckt()
     }
 
+    /// Chat last reloaded by a notification tap; the UI test tells the tap from normal updates by it.
+    public private(set) var getipptGeladen: String?
+
     /// The user tapped „Neue Nachricht“ (AE-23): reload the open chat (the core reports it with
     /// `chatGeaendert`), otherwise fetch everything. While locked nothing: unlocking fetches.
     public func mitteilungGetippt() async {
         guard let k = klient, phase == .offen else { return }
         if let g = sicht.offenerChat {
-            try? await k.chatNeuLaden(gruppe: g)
+            guard (try? await k.chatNeuLaden(gruppe: g)) != nil else { return }
+            getipptGeladen = g
         } else {
             try? await k.synchronisieren()
         }

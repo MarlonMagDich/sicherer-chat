@@ -23,6 +23,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -73,7 +75,12 @@ class AblaufTest {
         regel.onNodeWithTag("eingabe").performTextInput("Zweite vom Emulator")
         regel.onNodeWithTag("senden").performClick()
         wartenText("Zweite vom Emulator", 3_000)
+        val app = (kontext.applicationContext as Anwendung).app
+        assertNull(app.getipptGeladen)
         szene.onActivity { it.startActivity(Hauptaktivitaet.ausMitteilung(it)) }
+        // Set only by the tap handler; the reply alone could come from a normal update.
+        regel.waitUntil(60_000) { app.getipptGeladen != null }
+        assertEquals(app.sicht.offenerChat, app.getipptGeladen)
         wartenText("Antwort: Zweite vom Emulator", 90_000)
         regel.onNodeWithTag("nachrichten").assertExists()
         regel.onNodeWithTag("eingabe").assertExists()

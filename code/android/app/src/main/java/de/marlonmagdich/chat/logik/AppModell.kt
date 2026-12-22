@@ -229,6 +229,10 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         return versuch { k.geweckt() } ?: true
     }
 
+    /** Chat last reloaded by a notification tap; the UI test tells the tap from normal updates by it. */
+    var getipptGeladen: String? by mutableStateOf(null)
+        private set
+
     /**
      * The user tapped „Neue Nachricht“ (AE-23): reload the open chat (the core reports it with
      * `chatGeaendert`), otherwise fetch everything. While locked nothing: unlocking fetches.
@@ -237,7 +241,16 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         val k = klient ?: return
         if (phase != Phase.Offen) return
         val offen = sicht.offenerChat
-        bereich.launch { versuch { if (offen != null) k.chatNeuLaden(offen) else k.synchronisieren() } }
+        bereich.launch {
+            versuch {
+                if (offen != null) {
+                    k.chatNeuLaden(offen)
+                    getipptGeladen = offen
+                } else {
+                    k.synchronisieren()
+                }
+            }
+        }
     }
 
     suspend fun einfuehrungFertig() {

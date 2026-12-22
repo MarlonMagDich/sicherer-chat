@@ -59,14 +59,17 @@ final class AblaufTests: XCTestCase {
             eingabefeld.typeText("Zweite aus dem Simulator")
             app.buttons["senden"].tap()
             XCTAssertTrue(sichtbar("Zweite aus dem Simulator").waitForExistence(timeout: 3))
+            XCTAssertFalse(app.staticTexts["getippt-geladen"].exists)
             XCUIDevice.shared.press(.home)
             let mitteilung = springboard.descendants(matching: .any)
                 .matching(NSPredicate(format: "label CONTAINS %@", "Neue Nachricht")).firstMatch
             XCTAssertTrue(mitteilung.waitForExistence(timeout: 20), "Mitteilung fehlt")
             mitteilung.tap()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
-            XCTAssertTrue(sichtbar("Antwort: Zweite aus dem Simulator").waitForExistence(timeout: 60),
+            // Set only by the tap handler; the reply alone could come from a normal update.
+            XCTAssertTrue(app.staticTexts["getippt-geladen"].waitForExistence(timeout: 60),
                           "Offener Chat nicht neu geladen")
+            XCTAssertTrue(sichtbar("Antwort: Zweite aus dem Simulator").waitForExistence(timeout: 60))
             XCTAssertTrue(eingabefeld.exists, "Chat nicht mehr offen")
             bild("mitteilung-angetippt")
         }
