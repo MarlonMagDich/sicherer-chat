@@ -244,13 +244,19 @@ async fn altbestand_angesehene_nachricht_wird_gemeldet() {
         }
         ids.push(n.id);
     }
-    // Switching off and on reports every viewed message again, but not the unviewed one.
+    // Switching off and on reports every viewed message again, but not the unviewed one. Each
+    // change is awaited at Anna's side: the opt-out clears the receipt, the re-enable restores it.
     bert.k.quittungen_setzen(false).await.unwrap();
+    assert!(
+        bis(|| async { status(&anna, &chat, &ids[0]).await == Some(Sendestatus::Gesendet) }).await,
+        "the opt-out clears the receipt"
+    );
     bert.k.quittungen_setzen(true).await.unwrap();
     assert!(
-        bis(|| async { status(&anna, &chat, &ids[0]).await == Some(Sendestatus::Gelesen) }).await
+        bis(|| async { status(&anna, &chat, &ids[0]).await == Some(Sendestatus::Gelesen) }).await,
+        "the re-enable restores the receipt"
     );
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    // One `gelesen` names all reported ids, so a wrong one would have arrived with the first.
     assert_eq!(
         status(&anna, &chat, &ids[1]).await,
         Some(Sendestatus::Gesendet)
