@@ -309,6 +309,8 @@ pub fn gelesen_anwenden(
         .as_mut()
         .is_some_and(|b| b.insert(wer.clone()));
     if !an {
+        // Its typing indicator goes at once, not only with the expiry.
+        tippen_beendet(l, c, t, absender);
         let weg = c.gelesen_durch.remove(&wer).is_some();
         let neu = c.quittungen_aus_von.insert(wer);
         if !quittungen::senden_erlaubt(l.e, c)? {
@@ -347,6 +349,12 @@ pub fn gelesen_anwenden(
     Ok(geaendert || ids.len() != vorher)
 }
 
+/// Whether a received typing start counts: both sides on, and the member not recorded as off
+/// (a start delayed past its opt-out must not bring the indicator back).
+fn tippen_zaehlt(c: &Chat, wer: &str, an: bool, eigen_an: bool) -> bool {
+    an && eigen_an && !c.quittungen_aus_von.contains(wer)
+}
+
 /// Applies a received `tippt` (memory only, reported after the run). Ignored from own devices
 /// and while either side is off.
 pub fn tippt_anwenden(
@@ -361,7 +369,7 @@ pub fn tippt_anwenden(
     let Some(wer) = identitaet(t, absender).filter(|_| !eigen) else {
         return;
     };
-    let tippt = tippt && an && quittungen::eigen_an(l.e, &c.gruppe);
+    let tippt = tippt && tippen_zaehlt(c, &wer, an, quittungen::eigen_an(l.e, &c.gruppe));
     let name = anzeigename(t, absender);
     l.tippen
         .push((c.gruppe.clone(), Some(Tippsignal { wer, name, tippt })));
@@ -435,6 +443,24 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// BA-33 R6: a start that arrives after the opt-out stays hidden until the member is on.
+    #[test]
+    fn verspaeteter_start_nach_abmeldung_zaehlt_nicht() {
+        let mut c: Chat = serde_json::from_value(json!({
+            "gruppe": "g", "leser": "l", "eigene_seqs": [], "aktivitaet": 0,
+            "update": {"zeit": 0, "nachrichten": 0}, "nachrichten": [],
+        }))
+        .unwrap();
+        assert!(tippen_zaehlt(&c, "bert", true, true));
+        c.quittungen_aus_von.insert("bert".into());
+        assert!(!tippen_zaehlt(&c, "bert", true, true));
+        assert!(tippen_zaehlt(&c, "cara", true, true));
+        c.quittungen_aus_von.remove("bert");
+        assert!(tippen_zaehlt(&c, "bert", true, true));
+        assert!(!tippen_zaehlt(&c, "bert", false, true));
+        assert!(!tippen_zaehlt(&c, "bert", true, false));
+    }
 
     #[test]
     fn steuerinhalte_lesen() {
