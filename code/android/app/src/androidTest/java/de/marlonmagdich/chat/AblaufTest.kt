@@ -14,7 +14,9 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.core.app.ActivityScenario
@@ -62,7 +64,25 @@ class AblaufTest {
         kontaktPerCode()
         nachricht()
         einmal()
+        mitteilungAntippen()
         torOhneSchalter()
+    }
+
+    /** BA-34/T10 (AE-23): the intent of „Neue Nachricht“ returns to the open chat with the new messages. */
+    private fun mitteilungAntippen() {
+        regel.onNodeWithTag("eingabe").performTextInput("Zweite vom Emulator")
+        regel.onNodeWithTag("senden").performClick()
+        wartenText("Zweite vom Emulator", 3_000)
+        szene.onActivity { it.startActivity(Hauptaktivitaet.ausMitteilung(it)) }
+        wartenText("Antwort: Zweite vom Emulator", 90_000)
+        regel.onNodeWithTag("nachrichten").assertExists()
+        regel.onNodeWithTag("eingabe").assertExists()
+        bild("10b-mitteilung-angetippt")
+        szene.onActivity {
+            androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
+        warten("reiter-einstellungen")
     }
 
     private fun warten(tag: String, ms: Long = 30_000) {
@@ -133,8 +153,18 @@ class AblaufTest {
         warten("eingabe")
         regel.onNodeWithTag("eingabe").performTextInput("Hallo vom Emulator")
         regel.onNodeWithTag("senden").performClick()
+        // Optimistic sending (AE-23): bubble at once, the field is free for the next message.
+        regel.waitUntil(3_000) { regel.onAllNodes(hasText("Hallo vom Emulator") and hasTestTag("eingabe").not()).fetchSemanticsNodes().isNotEmpty() }
+        regel.onNodeWithTag("eingabe").performTextInput("Los")
+        regel.onNode(hasTestTag("eingabe") and hasText("Los")).assertExists()
+        regel.onNodeWithTag("senden").assertIsEnabled()
+        regel.onNodeWithTag("eingabe").performTextClearance()
         wartenText("Antwort: Hallo vom Emulator", 90_000)
-        // The reply can arrive (observer) before the send call has returned; wait for the spinner to go.
+        // The partner has read it: two ticks.
+        regel.waitUntil(60_000) {
+            regel.onAllNodesWithContentDescription("Gelesen", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The reply can arrive (observer) before the send call has returned; wait for the clock to go.
         regel.waitUntil(60_000) {
             regel.onAllNodesWithContentDescription("Wird gesendet", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }

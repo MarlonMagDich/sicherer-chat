@@ -31,14 +31,45 @@ final class AblaufTests: XCTestCase {
     }
 
     func testRegistrierungNachrichtUndEinmal() throws {
+        app.launchEnvironment["CHAT_MITTEILUNG"] = "1"
         app.launch()
+        // Permission for the local test notification (asked once per simulator); second button = allow.
+        let erlaubnis = springboard.alerts.firstMatch
+        if erlaubnis.waitForExistence(timeout: 10) { erlaubnis.buttons.element(boundBy: 1).tap() }
         registrieren()
         kontaktPerCode()
         nachricht()
         warnungLoeschenUndRegel()
         einmal()
+        mitteilungAntippen()
         torOhneSchalter()
         benachrichtigungen()
+    }
+
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    private var eingabefeld: XCUIElement {
+        app.textViews["eingabe"].exists ? app.textViews["eingabe"] : app.textFields["eingabe"]
+    }
+
+    /// BA-34/T10 (AE-23): tapping „Neue Nachricht“ returns to the open chat with the new messages.
+    private func mitteilungAntippen() {
+        XCTContext.runActivity(named: "Mitteilung antippen") { _ in
+            eingabefeld.tap()
+            eingabefeld.typeText("Zweite aus dem Simulator")
+            app.buttons["senden"].tap()
+            XCTAssertTrue(sichtbar("Zweite aus dem Simulator").waitForExistence(timeout: 3))
+            XCUIDevice.shared.press(.home)
+            let mitteilung = springboard.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", "Neue Nachricht")).firstMatch
+            XCTAssertTrue(mitteilung.waitForExistence(timeout: 20), "Mitteilung fehlt")
+            mitteilung.tap()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+            XCTAssertTrue(sichtbar("Antwort: Zweite aus dem Simulator").waitForExistence(timeout: 60),
+                          "Offener Chat nicht neu geladen")
+            XCTAssertTrue(eingabefeld.exists, "Chat nicht mehr offen")
+            bild("mitteilung-angetippt")
+        }
     }
 
     /// BA-30 (AE-21): notification settings reachable from the settings, sound choice sticks.
@@ -359,14 +390,24 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(zeile.waitForExistence(timeout: 20))
             bild("09-chatliste")
             zeile.tap()
-            let eingabe = app.textViews["eingabe"].exists ? app.textViews["eingabe"] : app.textFields["eingabe"]
+            let eingabe = app.descendants(matching: .any)["eingabe"].firstMatch
             XCTAssertTrue(eingabe.waitForExistence(timeout: 10))
             eingabe.tap()
             eingabe.typeText("Hallo aus dem Simulator")
             app.buttons["senden"].tap()
+            // Optimistic sending (AE-23): bubble at once, the field is free for the next message.
+            XCTAssertTrue(sichtbar("Hallo aus dem Simulator").waitForExistence(timeout: 3), "Nachricht erscheint nicht sofort")
+            eingabe.typeText("Los")
+            XCTAssertEqual(eingabe.value as? String, "Los", "Eingabe nicht frei")
+            XCTAssertTrue(app.buttons["senden"].isEnabled)
+            eingabe.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
             XCTAssertTrue(sichtbar("Antwort: Hallo aus dem Simulator").waitForExistence(timeout: 60))
-            // T10: loading indicators end; with the draft empty the microphone replaces „Senden“ (BA-31).
-            XCTAssertTrue(app.descendants(matching: .any)["lade-anzeige"].waitForNonExistence(timeout: 15),
+            // The partner has read it: two ticks.
+            let gelesen = app.descendants(matching: .any).matching(identifier: "sendestatus")
+                .matching(NSPredicate(format: "label == %@", "Gelesen")).firstMatch
+            XCTAssertTrue(gelesen.waitForExistence(timeout: 60), "Lesebestätigung fehlt")
+            // Skeletons end; with the draft empty the microphone replaces „Senden“ (BA-31).
+            XCTAssertTrue(app.descendants(matching: .any)["geruest"].waitForNonExistence(timeout: 15),
                           "Ladeanzeige bleibt stehen")
             XCTAssertEqual(app.buttons["aufnehmen"].label, "Sprachnachricht aufnehmen")
             bild("10-chat")
