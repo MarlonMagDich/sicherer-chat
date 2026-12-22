@@ -32,6 +32,14 @@ object Biometrie {
         data class Fehler(val code: Int, val text: String) : Ergebnis
     }
 
+    /**
+     * Only the user's own cancel stays silent. `ERROR_CANCELED` comes from the system (sensor
+     * busy, prompt dismissed by the device, FE-04 on a Samsung S25+) and must show a message with
+     * its code instead of looking like „nothing happened“.
+     */
+    fun vomNutzer(code: Int): Boolean =
+        code == BiometricPrompt.ERROR_USER_CANCELED || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON
+
     private fun info(titel: String, abbrechen: String): BiometricPrompt.PromptInfo =
         BiometricPrompt.PromptInfo.Builder()
             .setTitle(titel)
@@ -50,9 +58,7 @@ object Biometrie {
         val rueckruf = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = fertig(Ergebnis.Erfolg(result))
             override fun onAuthenticationError(code: Int, text: CharSequence) {
-                val abbruch = code == BiometricPrompt.ERROR_USER_CANCELED || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
-                    code == BiometricPrompt.ERROR_CANCELED
-                fertig(if (abbruch) Ergebnis.Abgebrochen else Ergebnis.Fehler(code, text.toString()))
+                fertig(if (vomNutzer(code)) Ergebnis.Abgebrochen else Ergebnis.Fehler(code, text.toString()))
             }
             // A single failed scan keeps the prompt open; the system counts and locks out itself.
         }
@@ -97,7 +103,7 @@ object Biometrie {
         return when (val e = fragen(a, "Entsperren mit Fingerabdruck/Gesicht einrichten")) {
             is Ergebnis.Erfolg -> null
             Ergebnis.Abgebrochen -> ""
-            is Ergebnis.Fehler -> "Das hat nicht geklappt (${e.text}). Bitte versuche es noch einmal."
+            is Ergebnis.Fehler -> "Das hat nicht geklappt (${e.text}, Code ${e.code}). Bitte versuche es noch einmal."
         }
     }
 }
