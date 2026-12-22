@@ -3,6 +3,7 @@ package de.marlonmagdich.chat.ansichten
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -49,11 +50,12 @@ import de.marlonmagdich.chat.gestaltung.Knopfart
 import de.marlonmagdich.chat.gestaltung.Marke
 import de.marlonmagdich.chat.gestaltung.Markenton
 import de.marlonmagdich.chat.gestaltung.Meldungszeile
-import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Geruest
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Titel
 import de.marlonmagdich.chat.gestaltung.Tokens
 import de.marlonmagdich.chat.logik.AppModell
+import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.KontaktHinzufuegen
 import de.marlonmagdich.chat.logik.KontakteModell
 import de.marlonmagdich.chat.logik.SicherheitsnummerModell
@@ -88,7 +90,7 @@ fun KontakteAnsicht(app: AppModell, k: Klient) {
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            MitLadeAnzeige(modell.istLaden, Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize()) {
                 Blatt(Modifier.testTag("kontakte")) {
                     modell.anfragenText?.let { t ->
                         Karte(Modifier.clickable(role = Role.Button) { nav.zu(Ziel.Anfragen) }.testTag("anfragen")) {
@@ -108,7 +110,9 @@ fun KontakteAnsicht(app: AppModell, k: Klient) {
                             info = "Die Suche läuft nur auf diesem Gerät.", platzhalter = "Name", tag = "suche",
                         )
                     }
-                    if (modell.geladen && modell.sichtbar.isEmpty()) {
+                    if (!modell.geladen) {
+                        Geruest(Geruestart.ZEILEN)
+                    } else if (modell.sichtbar.isEmpty()) {
                         Fliesstext(if (modell.kontakte.isEmpty()) "Noch keine Kontakte." else "Kein Kontakt passt zur Suche.", leise = true)
                     }
                     Fehlerzeile(modell.fehler)
@@ -168,7 +172,7 @@ fun KontaktDetail(app: AppModell, k: Klient, gruppe: String) {
     val kk = modell.kontakt(gruppe)
     Column(Modifier.fillMaxSize()) {
         Kopfzeile(kk?.name ?: "Kontakt")
-        MitLadeAnzeige(modell.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("kontakt-detail")) {
                 if (kk != null) {
                     Titel(kk.name)
@@ -193,6 +197,7 @@ fun KontaktDetail(app: AppModell, k: Klient, gruppe: String) {
                     }
                     Knopf("Chat öffnen", Modifier.testTag("chat-oeffnen"), Knopfart.ZWEIT) { nav.zu(Ziel.Chat(gruppe)) }
                     StummKarte(k, gruppe, app.kontakteStand, gruppenchat = false)
+                    QuittungKarte(app, k, gruppe, gruppenchat = false)
                     Karte {
                         Abschnitt("Sicherheitsnummer")
                         Fliesstext(
@@ -223,6 +228,8 @@ fun KontaktDetail(app: AppModell, k: Klient, gruppe: String) {
                     Fehlerzeile(fehler)
                 } else if (modell.geladen) {
                     Fliesstext("Dieser Kontakt ist nicht mehr vorhanden.", leise = true)
+                } else {
+                    Geruest(Geruestart.KARTEN)
                 }
             }
         }
@@ -256,7 +263,7 @@ fun SicherheitsnummerAnsicht(app: AppModell, k: Klient, gruppe: String, name: St
     }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Sicherheitsnummer")
-        MitLadeAnzeige(modell.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("sicherheitsnummer-ansicht")) {
                 Titel(name)
                 zustand?.let { ZustandMarke(it) }
@@ -317,6 +324,8 @@ fun SicherheitsnummerKarte(modell: SicherheitsnummerModell, zustand: Kontaktzust
                     bereich.launch { if (modell.alsVerifiziert()) geaendert() }
                 }
             }
+        } else if (modell.fehler == null) {
+            Geruest(Geruestart.ZEILEN, anzahl = 2)
         }
         Meldungszeile(modell.meldung)
         Fehlerzeile(modell.fehler)
@@ -456,13 +465,15 @@ fun AnfragenAnsicht(app: AppModell, k: Klient) {
     LaunchedEffect(liste, app.kontakteStand) { liste.laden() }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Kontaktanfragen")
-        MitLadeAnzeige(liste.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("anfragen-liste")) {
                 Titel("Kontaktanfragen")
                 Fliesstext("Diese Personen möchten mit dir schreiben. Wer abgelehnt wird, erfährt davon nichts.")
                 modell.meldung?.let { Fliesstext(it, farbe = Farbe.gut) }
                 Fehlerzeile(modell.fehler)
-                if (liste.geladen && liste.anfragen.isEmpty()) {
+                if (!liste.geladen) {
+                    Geruest(Geruestart.KARTEN, anzahl = 2)
+                } else if (liste.anfragen.isEmpty()) {
                     Karte { Fliesstext("Keine offenen Anfragen.", leise = true) }
                 }
                 liste.anfragen.forEach { a ->

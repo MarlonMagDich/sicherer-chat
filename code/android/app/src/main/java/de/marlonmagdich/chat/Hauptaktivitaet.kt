@@ -1,6 +1,8 @@
 package de.marlonmagdich.chat
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -47,5 +49,24 @@ class Hauptaktivitaet : FragmentActivity() {
                 TastaturOhneLernen { Wurzel(app) }
             }
         }
+        if (savedInstanceState == null) mitteilungPruefen(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        mitteilungPruefen(intent)
+    }
+
+    /** Opened by a tap on „Neue Nachricht“ (AE-23): an already open chat reloads. */
+    private fun mitteilungPruefen(i: Intent?) {
+        if (i?.getBooleanExtra(AUS_MITTEILUNG, false) == true) Anwendung.von(this).app.mitteilungGetippt()
+    }
+
+    companion object {
+        private const val AUS_MITTEILUNG = "aus_mitteilung"
+
+        /** Intent of the notification: brings the running activity to the front. */
+        fun ausMitteilung(c: Context): Intent = Intent(c, Hauptaktivitaet::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(AUS_MITTEILUNG, true)
     }
 }

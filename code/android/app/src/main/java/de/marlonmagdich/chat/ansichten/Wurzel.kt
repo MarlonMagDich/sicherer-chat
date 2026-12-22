@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -36,7 +37,7 @@ fun Wurzel(app: AppModell) {
     Box(Modifier.fillMaxSize().background(Farbe.hintergrund).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize()) {
             val tor = app.tor
-            if (app.torLaedt && tor != null && phase != AppModell.Phase.Start && phase != AppModell.Phase.Gesperrt) {
+            if (app.torLaedt && tor != null && phase != AppModell.Phase.Start && !app.wartetAufTor) {
                 TorLeiste(tor)
             }
             Box(Modifier.weight(1f)) {
@@ -74,7 +75,7 @@ private fun Phasenansicht(app: AppModell, phase: AppModell.Phase) {
         AppModell.Phase.Willkommen -> Willkommen(app)
         AppModell.Phase.Registrieren -> if (k != null) RegistrierenAnsicht(app, remember(k) { Registrierung(k, bereich) })
         AppModell.Phase.Koppeln -> if (k != null) KoppelnAnsicht(app, remember(k) { Koppeln(k, bereich) })
-        AppModell.Phase.Gesperrt -> if (Geraeteeinstellungen.entsperrenGesperrt) UnsicherGesperrt(app) else if (k != null) EntsperrenAnsicht(app, k)
+        AppModell.Phase.Gesperrt -> if (Geraeteeinstellungen.entsperrenGesperrt) UnsicherGesperrt(app) else if (k != null) key(app.sperrStand) { EntsperrenAnsicht(app, k) }
         AppModell.Phase.Einfuehrung -> Einfuehrung(app)
         AppModell.Phase.Offen -> Hauptansicht(app)
         is AppModell.Phase.Defekt -> Defekt(phase.text)

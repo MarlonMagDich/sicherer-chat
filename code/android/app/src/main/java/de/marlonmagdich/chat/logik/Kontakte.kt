@@ -40,8 +40,6 @@ class KontakteModell(val klient: Klient) {
     var fehler: String? by mutableStateOf(null)
         private set
     val stufen = mutableStateMapOf<String, Geraetestufe>()
-    var istLaden by mutableStateOf(false)
-        private set
 
     val sichtbar: List<KontaktAnsicht> get() = treffer ?: kontakte
 
@@ -53,7 +51,6 @@ class KontakteModell(val klient: Klient) {
         }
 
     suspend fun laden() {
-        istLaden = true
         try {
             versuch { klient.eingangAbholen() }
             kontakte = klient.schluesselPruefen().sortedBy { it.name }
@@ -64,7 +61,6 @@ class KontakteModell(val klient: Klient) {
         } catch (e: Exception) {
             fehler = Fehlertext.von(e)
         } finally {
-            istLaden = false
             geladen = true
         }
         suchen()
@@ -239,13 +235,9 @@ class SicherheitsnummerModell(private val klient: Klient, val gruppe: String, va
         private set
     var fehler: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
-        private set
 
     suspend fun laden() {
-        istLaden = true
         fehler = fehlerVon("Die Sicherheitsnummer konnte nicht berechnet werden.") { ansicht = klient.sicherheitsnummer(gruppe) }
-        istLaden = false
     }
 
     /** Returns true when the scan is finished (stop the camera). */
@@ -289,8 +281,6 @@ class GruppeModell(private val klient: Klient, val id: String) {
         private set
     var fehler: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
-        private set
 
     val ichBinAdmin: Boolean get() = gruppe?.admin ?: false
     val aktiv: Boolean get() = !(gruppe?.verlassen ?: true)
@@ -308,9 +298,7 @@ class GruppeModell(private val klient: Klient, val id: String) {
         }
 
     suspend fun laden() {
-        istLaden = true
         fehlerVon { gruppe = klient.gruppe(id) }?.let { fehler = it }
-        istLaden = false
     }
 
     /** Runs a group action; true on success. */
@@ -340,7 +328,8 @@ class GruppeWahl(private val klient: Klient, val bestehend: GruppeAnsicht? = nul
         private set
     var fehler: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
+    /** Contacts are there; before that the screen shows skeleton rows (AE-23). */
+    var geladen by mutableStateOf(false)
         private set
 
     val frei: Int get() = Texte.MAX_MITGLIEDER - (bestehend?.mitglieder?.size ?: 1)
@@ -352,10 +341,9 @@ class GruppeWahl(private val klient: Klient, val bestehend: GruppeAnsicht? = nul
         }
 
     suspend fun laden() {
-        istLaden = true
         val mitglieder = bestehend?.mitglieder?.map { it.name }?.toSet() ?: emptySet()
         kontakte = (versuch { klient.kontakte() } ?: emptyList()).filter { it.name !in mitglieder }.sortedBy { it.name }
-        istLaden = false
+        geladen = true
     }
 
     fun umschalten(k: KontaktAnsicht) {

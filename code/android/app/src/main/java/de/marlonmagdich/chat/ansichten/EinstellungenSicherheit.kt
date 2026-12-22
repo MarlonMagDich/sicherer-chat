@@ -1,5 +1,6 @@
 package de.marlonmagdich.chat.ansichten
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,11 +24,14 @@ import de.marlonmagdich.chat.gestaltung.Knopf
 import de.marlonmagdich.chat.gestaltung.Knopfart
 import de.marlonmagdich.chat.gestaltung.Marke
 import de.marlonmagdich.chat.gestaltung.Markenton
-import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Geruest
+import de.marlonmagdich.chat.gestaltung.Karte
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Titel
 import de.marlonmagdich.chat.logik.AppModell
+import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.PassphraseWahl
+import de.marlonmagdich.chat.logik.Quittungstexte
 import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
 import de.marlonmagdich.chat.logik.Texte
 import kotlinx.coroutines.launch
@@ -60,7 +64,17 @@ fun SicherheitsKarten(modell: SicherheitsEinstellungen) {
     ) {
         Knopf("Notfall-Passphrase einstellen", Modifier.testTag("notfall-einstellen"), Knopfart.ZWEIT) { nav.zu(Ziel.Notfall) }
     }
-    Einstellungskarte(
+    if (!modell.geladen) Geruest(Geruestart.KARTEN)
+    // Read receipts and typing for all chats (AE-23), with the group hint (AU-41).
+    if (modell.geladen) Karte(Modifier.testTag("quittungen-karte")) {
+        Schalter(Quittungstexte.TITEL, modell.quittungen, tag = "lesebestaetigungen") { an ->
+            bereich.launch { modell.quittungenSetzen(an) }
+        }
+        Fliesstext(Quittungstexte.GLOBAL, leise = true, klein = true)
+        Fliesstext(Quittungstexte.EINZELN, leise = true, klein = true)
+        Fliesstext(Quittungstexte.GRUPPE, leise = true, klein = true)
+    }
+    if (modell.geladen) Einstellungskarte(
         "Nach Fehlversuchen löschen",
         "Wird die Passphrase zu oft falsch eingegeben, löscht die App alle Daten auf diesem Gerät. Nach 4 Fehlversuchen musst du ohnehin immer länger warten.",
     ) {
@@ -169,12 +183,14 @@ fun NotfallAnsicht(app: AppModell, k: Klient) {
     LaunchedEffect(modell) { modell.laden() }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Notfall-Passphrase")
-        MitLadeAnzeige(modell.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("notfall")) {
                 Titel("Notfall-Passphrase")
                 Fliesstext("Wirst du gezwungen, den Chat zu entsperren, gib statt deiner Passphrase die Notfall-Passphrase ein. Die App öffnet sich dann scheinbar normal, zeigt aber keine Chats und keine Kontakte – und löscht im Hintergrund alles auf diesem Gerät und meldet es vom Konto ab.")
                 Fliesstext("Ehrlich gesagt: Wer genau hinsieht, merkt, dass etwas fehlt. Die Notfall-Passphrase schützt deine Chats, nicht unbedingt dich.", leise = true, klein = true)
-                if (modell.notfall) {
+                if (!modell.geladen) {
+                    Geruest(Geruestart.ZEILEN, anzahl = 1)
+                } else if (modell.notfall) {
                     Marke("Eingerichtet", Markenton.GUT)
                     Knopf("Notfall-Passphrase entfernen", art = Knopfart.ZWEIT, aktiv = !modell.laeuft) { bereich.launch { modell.notfallEntfernen() } }
                 }

@@ -43,12 +43,13 @@ import de.marlonmagdich.chat.gestaltung.Karte
 import de.marlonmagdich.chat.gestaltung.Knopf
 import de.marlonmagdich.chat.gestaltung.Marke
 import de.marlonmagdich.chat.gestaltung.Markenton
-import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Geruest
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Seite
 import de.marlonmagdich.chat.gestaltung.Tokens
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.Chatliste
+import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.Texte
 import de.marlonmagdich.chat.logik.Zeit
 import kotlinx.coroutines.launch
@@ -80,10 +81,12 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            MitLadeAnzeige(modell.istLaden && !modell.geladen, Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize()) {
                 Seite {
                     LazyColumn(Modifier.fillMaxSize().testTag("chatliste")) {
-                        if (modell.geladen && modell.chats.isEmpty()) {
+                        if (!modell.geladen) {
+                            item { Geruest(Geruestart.ZEILEN, Modifier.padding(horizontal = Tokens.Abstand.M.dp)) }
+                        } else if (modell.chats.isEmpty()) {
                             item {
                                 Box(Modifier.padding(Tokens.Abstand.M.dp)) {
                                     Karte {

@@ -1,6 +1,7 @@
 package de.marlonmagdich.chat.ansichten
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,7 @@ import de.marlonmagdich.chat.gestaltung.Knopf
 import de.marlonmagdich.chat.gestaltung.Knopfart
 import de.marlonmagdich.chat.gestaltung.Marke
 import de.marlonmagdich.chat.gestaltung.Meldungszeile
-import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Geruest
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Titel
 import de.marlonmagdich.chat.gestaltung.Tokens
@@ -55,6 +56,7 @@ import de.marlonmagdich.chat.gestaltung.Warnkasten
 import de.marlonmagdich.chat.logik.Adressen
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.GeraeteModell
+import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
 import de.marlonmagdich.chat.logik.Speicherort
 import de.marlonmagdich.chat.logik.Zeit
@@ -87,11 +89,15 @@ fun EinstellungenAnsicht(app: AppModell, k: Klient) {
     }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Einstellungen")
-        MitLadeAnzeige(modell.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("einstellungen")) {
                 Karte {
                     Kartentitel("Benutzername")
-                    Text(modell.name, style = Schrift.text.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold), color = Farbe.text, modifier = Modifier.testTag("eigener-name"))
+                    if (modell.geladen) {
+                        Text(modell.name, style = Schrift.text.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold), color = Farbe.text, modifier = Modifier.testTag("eigener-name"))
+                    } else {
+                        Geruest(Geruestart.ZEILEN, anzahl = 1)
+                    }
                     Fliesstext("Unter diesem Namen finden dich deine Kontakte. Er lässt sich nicht ändern.", leise = true, klein = true)
                 }
 
@@ -194,6 +200,7 @@ private fun Einladungen(modell: SicherheitsEinstellungen) {
             aktiv = !modell.laeuft,
         ) { bereich.launch { modell.einladungErstellen() } }
     }
+    if (!modell.einladungenGeladen) Geruest(Geruestart.KARTEN, anzahl = 1)
     val l = modell.einladungen
     if (l != null && l.einladungen.isNotEmpty()) {
         Einstellungskarte("Offene Einladungen", "${l.einladungen.size} von ${l.max} offen. Eine zurückgezogene Einladung kann niemand mehr nutzen.") {
@@ -347,13 +354,13 @@ fun GeraeteAnsicht(app: AppModell, k: Klient) {
     LaunchedEffect(modell) { modell.laden() }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Geräte")
-        MitLadeAnzeige(modell.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("geraete")) {
                 Titel("Geräte")
                 Fliesstext("Alle deine Geräte gehören zum selben Konto. Jedes bekommt deine Nachrichten, Kontakte und Gruppen.")
                 Meldungszeile(modell.meldung)
                 Fehlerzeile(modell.fehler)
-                if (!modell.geladen) Fliesstext("Geräte werden geladen …", leise = true)
+                if (!modell.geladen) Geruest(Geruestart.KARTEN, anzahl = 2)
                 modell.geraete.forEach { g ->
                     Karte(Modifier.testTag("geraet-${g.id}")) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

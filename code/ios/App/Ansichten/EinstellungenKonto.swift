@@ -15,7 +15,7 @@ struct GeraeteAnsicht: View {
             Text("Alle deine Geräte gehören zum selben Konto. Jedes bekommt deine Nachrichten, Kontakte und Gruppen.")
             if let m = modell.meldung { Text(m).foregroundStyle(Color.gut) }
             Fehlerzeile(text: modell.fehler)
-            if !modell.geladen { Text("Geräte werden geladen …").foregroundStyle(Color.leise) }
+            if !modell.geladen { Geruest(art: .karten, anzahl: 2) }
             ForEach(modell.geraete, id: \.id) { g in
                 VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                     HStack {
@@ -65,7 +65,6 @@ struct GeraeteAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
-        .ladeAnzeige(modell.istLaden)
         .confirmationDialog("Gerät entfernen?", isPresented: Binding(get: { entfernen != nil }, set: { if !$0 { entfernen = nil } }),
                             titleVisibility: .visible, presenting: entfernen) { g in
             Button("Gerät entfernen", role: .destructive) { Task { await modell.entfernen(g); offen = nil } }

@@ -30,6 +30,9 @@ class Sichtbarkeit {
         zeilen.remove(gruppe)
     }
 
+    /** Id of the chat on screen. */
+    val offenerChat: String? get() = chat?.first
+
     val ziel: Ziel?
         get() {
             chat?.let { return Ziel(listOf(it.first), it.second) }

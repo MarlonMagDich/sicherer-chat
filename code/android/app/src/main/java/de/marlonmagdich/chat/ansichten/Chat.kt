@@ -40,12 +40,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.marlonmagdich.chat.gestaltung.Farbe
-import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Geruest
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Seite
 import de.marlonmagdich.chat.gestaltung.Tokens
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.ChatModell
+import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.Texte
 import de.marlonmagdich.chat.logik.Zeit
 import kotlinx.coroutines.CoroutineScope
@@ -60,11 +61,10 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
     val nav = LokaleNavigation.current
     val bereich = rememberCoroutineScope()
     var regelOffen by remember { mutableStateOf(false) }
-    val startStand = remember { app.chatStand }
+    val stand = app.chatStaende[gruppe] ?: 0
+    val startStand = remember(gruppe) { stand }
     LaunchedEffect(modell) { modell.abholen() }
-    LaunchedEffect(app.chatStand) {
-        if (app.chatStand != startStand && app.zuletztGeaenderterChat == gruppe) modell.laden()
-    }
+    LaunchedEffect(stand) { if (stand != startStand) modell.laden() }
     // A screenshot here concerns this chat only (AE-20).
     DisposableEffect(gruppe, modell.titel) {
         app.sicht.chatOffen(gruppe, modell.titel, modell.istGruppe)
@@ -92,14 +92,14 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
         return
     }
     val liste = rememberLazyListState()
-    val letzte = modell.nachrichten.lastOrNull()?.id
+    val nachrichten = modell.anzeige
+    val letzte = nachrichten.lastOrNull()?.id
     LaunchedEffect(letzte) {
-        // Index 0 is the banner item, messages follow.
-        if (letzte != null) liste.animateScrollToItem(modell.nachrichten.size)
+        if (letzte != null) liste.animateScrollToItem(nachrichten.lastIndex)
     }
 
     Column(Modifier.fillMaxSize().background(Farbe.hintergrund)) {
-        Kopfzeile(modell.titel) {
+        Kopfzeile(modell.titel, untertitel = Texte.tippt(app.tippende[gruppe].orEmpty(), modell.istGruppe)) {
             if (modell.istGruppe) {
                 TextKnopf("Gruppeninfo", Modifier.testTag("gruppeninfo")) { nav.zu(Ziel.Gruppe(gruppe)) }
             } else {
@@ -128,10 +128,7 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
         Box(Modifier.fillMaxWidth().background(Farbe.kopf).padding(horizontal = Tokens.Abstand.M.dp)) {
             ChatWarnungen(app, modell)
         }
-        MitLadeAnzeige(
-            modell.istLaden && modell.nachrichten.isEmpty(), Modifier.weight(1f).fillMaxWidth(),
-            text = "Nachrichten werden geladen …",
-        ) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Seite {
                 LazyColumn(
                     Modifier.fillMaxSize().testTag("nachrichten"),
@@ -139,7 +136,8 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                     contentPadding = PaddingValues(Tokens.Abstand.M.dp),
                     verticalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp),
                 ) {
-                    if (modell.nachrichten.isEmpty()) {
+                    if (nachrichten.isEmpty() && !modell.geladen) item(key = "geruest") { Geruest(Geruestart.BLASEN) }
+                    if (nachrichten.isEmpty() && modell.geladen) {
                         item(key = "leer") {
                             Text(
                                 "Noch keine Nachrichten. Schreib die erste.", style = Schrift.text, color = Farbe.leise,
@@ -147,10 +145,10 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                             )
                         }
                     }
-                    itemsIndexed(modell.nachrichten, key = { _, n -> n.id }) { i, n ->
+                    itemsIndexed(nachrichten, key = { _, n -> n.id }) { i, n ->
                         Column(verticalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp)) {
                             val trenner = Zeit.trenner(n.zeitMs)
-                            if (i == 0 || Zeit.trenner(modell.nachrichten[i - 1].zeitMs) != trenner) {
+                            if (i == 0 || Zeit.trenner(nachrichten[i - 1].zeitMs) != trenner) {
                                 Text(
                                     trenner, style = Schrift.info.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                                     color = Farbe.leise, textAlign = TextAlign.Center,

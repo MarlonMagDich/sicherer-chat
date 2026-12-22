@@ -31,11 +31,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -50,7 +45,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 private val formKarte = RoundedCornerShape(Tokens.RADIUS_KARTE.dp)
 val formFeld = RoundedCornerShape(Tokens.RADIUS.dp)
@@ -280,48 +274,6 @@ fun Fehlerzeile(text: String?) {
 fun Meldungszeile(text: String?) {
     if (!text.isNullOrEmpty()) {
         Text(text, style = Schrift.info, color = Farbe.gut, modifier = Modifier.testTag("meldung").semantics { liveRegion = LiveRegionMode.Polite })
-    }
-}
-
-/**
- * Loading indicator (D-34, AE-18): spinner with text in a small floating capsule. Appears only
- * after 0.3 s so quick local reloads do not flicker, and never shifts the content.
- */
-@Composable
-fun LadeAnzeige(laedt: Boolean, modifier: Modifier = Modifier, text: String = "Wird geladen …") {
-    var sichtbar by remember { mutableStateOf(false) }
-    LaunchedEffect(laedt) {
-        if (laedt) {
-            delay(300)
-            sichtbar = true
-        } else {
-            sichtbar = false
-        }
-    }
-    if (laedt && sichtbar) {
-        val f = Farbe
-        Row(
-            modifier
-                .padding(top = Tokens.Abstand.S.dp)
-                .background(f.flaeche, RoundedCornerShape(50))
-                .border(1.dp, f.rand, RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .testTag("laden"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp),
-        ) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = f.text)
-            Text(text, style = Schrift.info, color = f.leise)
-        }
-    }
-}
-
-/** Box that overlays the loading capsule at the top centre of its content. */
-@Composable
-fun MitLadeAnzeige(laedt: Boolean, modifier: Modifier = Modifier, text: String = "Wird geladen …", inhalt: @Composable BoxScope.() -> Unit) {
-    Box(modifier) {
-        inhalt()
-        LadeAnzeige(laedt, Modifier.align(Alignment.TopCenter), text)
     }
 }
 

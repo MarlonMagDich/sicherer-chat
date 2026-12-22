@@ -36,7 +36,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -51,6 +53,8 @@ import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Tokens
 import de.marlonmagdich.chat.gestaltung.formFeld
 import de.marlonmagdich.chat.logik.ChatModell
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
@@ -64,6 +68,9 @@ fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit, onK
         if (ja) aufnahme.starten() else aufnahme.fehler = "Ohne Mikrofonzugriff kann keine Sprachnachricht aufgenommen werden. Du kannst ihn in den Systemeinstellungen erlauben."
     }
     DisposableEffect(Unit) { onDispose { if (aufnahme.laeuft) aufnahme.abbrechen() } }
+    // Typing signal (AE-23), also when sending clears the field.
+    LaunchedEffect(modell) { snapshotFlow { modell.entwurf }.collect { t -> launch { modell.tippenMelden(t.isNotEmpty()) } } }
+    DisposableEffect(modell) { onDispose { CoroutineScope(Dispatchers.Main).launch { modell.tippenMelden(false) } } }
     Column(
         Modifier.fillMaxWidth().background(Farbe.kopf).imePadding()
             .padding(horizontal = Tokens.Abstand.M.dp, vertical = Tokens.Abstand.S.dp),
@@ -139,18 +146,18 @@ fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit, onK
                 ),
             )
             // Empty draft: microphone for a voice message (R-36) instead of „Senden“.
-            if (modell.entwurf.isBlank() && !modell.sendet) {
+            if (modell.entwurf.isBlank()) {
                 IconButton(
                     {
                         if (ContextCompat.checkSelfPermission(c, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) aufnahme.starten()
                         else mikrofon.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     Modifier.size(Tokens.TIPPFLAECHE.dp).testTag("aufnehmen"),
-                    enabled = !modell.pausiert,
+                    enabled = !modell.pausiert && !modell.sendet,
                 ) {
                     Icon(
                         Icons.Filled.Mic, contentDescription = "Sprachnachricht aufnehmen",
-                        tint = if (modell.pausiert) Farbe.leise else Farbe.akzent, modifier = Modifier.size(28.dp),
+                        tint = if (modell.pausiert || modell.sendet) Farbe.leise else Farbe.akzent, modifier = Modifier.size(28.dp),
                     )
                 }
                 return@Row
@@ -161,14 +168,10 @@ fun ChatEingabe(modell: ChatModell, onBild: () -> Unit, onDatei: () -> Unit, onK
                 Modifier.size(Tokens.TIPPFLAECHE.dp).testTag("senden"),
                 enabled = modell.sendenMoeglich,
             ) {
-                if (modell.sendet) {
-                    CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = "Wird gesendet" }, strokeWidth = 2.dp, color = Farbe.text)
-                } else {
-                    Icon(
-                        Icons.Filled.ArrowCircleUp, contentDescription = "Senden",
-                        tint = if (modell.sendenMoeglich) Farbe.akzent else Farbe.leise, modifier = Modifier.size(32.dp),
-                    )
-                }
+                Icon(
+                    Icons.Filled.ArrowCircleUp, contentDescription = "Senden",
+                    tint = if (modell.sendenMoeglich) Farbe.akzent else Farbe.leise, modifier = Modifier.size(32.dp),
+                )
             }
         }
     }

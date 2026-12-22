@@ -2,6 +2,24 @@ import ChatLogik
 import Klient
 import SwiftUI
 
+/// Title in the navigation bar with the typing indicator below (AE-23).
+struct ChatTitel: View {
+    let titel: String
+    /// „tippt…“ or nil.
+    let tippt: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(titel).font(.headline).lineLimit(1)
+            if let tippt {
+                Text(tippt).font(.caption).foregroundStyle(Color.leise).lineLimit(1)
+                    .accessibilityIdentifier("tippt")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// Chat header part: warnings above the messages and the self-destruct rule sheet.
 struct ChatWarnungen: View {
     let modell: ChatModell

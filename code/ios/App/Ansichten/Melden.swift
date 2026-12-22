@@ -18,7 +18,7 @@ struct MeldenAnsicht: View {
                 Text("Die ausgewählten Nachrichten werden auf diesem Gerät verschlüsselt und an den Betreiber geschickt. Nur der Betreiber kann die Meldung lesen; \(modell.istKontakt ? modell.titel : "die Gruppe") erfährt nichts davon. Bilder und Dateien werden nur mit Namen gemeldet, nicht mit Inhalt.")
                     .font(.info).karte()
                 Text("Nachrichten auswählen").font(.kartentitel)
-                if !modell.geladen { Text("Lädt …").foregroundStyle(Color.leise) }
+                if !modell.geladen { Geruest(art: .zeilen) }
                 if modell.geladen && modell.empfangen.isEmpty {
                     Text("In diesem Chat gibt es keine empfangenen Nachrichten, die du melden könntest.").foregroundStyle(Color.leise)
                 }
@@ -56,6 +56,5 @@ struct MeldenAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
-        .ladeAnzeige(modell.istLaden)
     }
 }

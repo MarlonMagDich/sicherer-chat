@@ -42,21 +42,35 @@ class SicherheitsEinstellungen(val klient: Klient) {
         private set
     var meldung: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
+    /** Values are there; before that the screens show skeleton tiles (AE-23). */
+    var geladen by mutableStateOf(false)
+        private set
+    var einladungenGeladen by mutableStateOf(false)
+        private set
+    /** Global switch „Lesebestätigungen“ (AE-23). */
+    var quittungen by mutableStateOf(true)
         private set
 
+    /** Shows the new state at once; a failure reverts it. */
+    suspend fun quittungenSetzen(an: Boolean) {
+        if (laeuft || an == quittungen) return
+        quittungen = an
+        if (!ausfuehren { klient.quittungenSetzen(an) }) quittungen = !an
+    }
+
     suspend fun laden() {
-        istLaden = true
         name = versuch { klient.benutzername() } ?: ""
         einstellungen = versuch { klient.einstellungen() }
         notfall = versuch { klient.notfallEingerichtet() } ?: false
         versuche = klient.fehlversuche()
+        quittungen = versuch { klient.quittungen() } ?: quittungen
         blockierte = versuch { klient.blockierte() } ?: emptyList()
-        istLaden = false
+        geladen = true
     }
 
     suspend fun einladungenLaden() {
         fehlerVon("Die offenen Einladungen konnten nicht geladen werden.") { einladungen = klient.einladungen() }?.let { fehler = it }
+        einladungenGeladen = true
     }
 
     fun einladungLink(code: String) = "${Adressen.WEBSEITE}/#einladung=$code"
@@ -177,13 +191,9 @@ class GeraeteModell(private val klient: Klient) {
         private set
     var meldung: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
-        private set
 
     suspend fun laden() {
-        istLaden = true
         fehlerVon { geraete = klient.geraete() }?.let { fehler = it }
-        istLaden = false
         geladen = true
     }
 
@@ -261,20 +271,16 @@ class MeldenModell(private val klient: Klient, val gruppe: String) {
         private set
     var fehler: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
-        private set
 
     val zaehler: String get() = "${gewaehlt.size} von höchstens 20 ausgewählt"
 
     suspend fun laden() {
-        istLaden = true
         val k = versuch { klient.kontakte().firstOrNull { it.gruppe == gruppe } }
         istKontakt = k != null
         titel = k?.name ?: versuch { klient.gruppe(gruppe) }?.name ?: ""
         val alle = versuch { klient.nachrichten(gruppe) } ?: emptyList()
         empfangen = alle.filter { !it.eigen && !it.einmal }.reversed().take(50)
         geladen = true
-        istLaden = false
     }
 
     fun umschalten(id: String) {

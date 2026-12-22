@@ -28,12 +28,15 @@ public final class AppModell {
     /// Bumped when contacts / any chat / Tor state changed.
     public private(set) var kontakteStand = 0
     public private(set) var chatStand = 0
-    public private(set) var zuletztGeaenderterChat: String?
+    /// Changes per chat: an open chat reloads on its own count, so an event of another chat right
+    /// after cannot hide it.
+    public private(set) var chatStaende: [String: Int] = [:]
+    /// Names of the members typing right now, per chat (AE-23).
+    public private(set) var tippende: [String: [String]] = [:]
     public private(set) var tor: TorStatus?
     /// Tor is still bootstrapping (progress bar above the screens, D-34).
     public var torLaedt: Bool { tor.map { $0.phase == .startet || $0.phase == .blockiert } ?? false }
-    /// Tor connected (or a local test server without Tor): the lock screen allows unlocking only
-    /// then (FE-02).
+    /// Tor connected (or a local test server without Tor): the app opens only then (AE-23).
     public var torBereit: Bool { tor.map { $0.phase == .bereit || $0.phase == .aus } ?? false }
     /// The user closed „Verbindungsprobleme“ for the current failure; a new failure shows it again.
     public private(set) var torProblemGeschlossen = false
@@ -105,9 +108,33 @@ public final class AppModell {
 
     public func zu(_ p: Phase) { phase = p }
 
+    /// Unlocked before Tor is up (AE-23): the lock screen shows „Entsperrt – Tor wird aufgebaut…“
+    /// until `meldenTor` opens the app.
+    public private(set) var wartetAufTor = false
+    /// Counts locks: each one gets a fresh lock screen with its own biometric prompt.
+    public private(set) var sperrStand = 0
+    /// Locked by the user („Jetzt sperren“): no prompt right after, that would undo it.
+    public private(set) var selbstGesperrt = false
+
+    /// The lock screen opened the store: into the app, or wait for Tor first.
+    public func geoeffnet() async {
+        if torBereit { await entsperrt() } else { wartetAufTor = true }
+    }
+
+    private func sperreZeigen() {
+        // Already on the lock screen (event and return to the foreground can both report it).
+        if phase == .gesperrt && !wartetAufTor { return }
+        wartetAufTor = false
+        tippende = [:]
+        sperrStand &+= 1
+        phase = .gesperrt
+    }
+
     /// After a successful unlock or registration.
     public func entsperrt() async {
         guard let k = klient else { return }
+        wartetAufTor = false
+        selbstGesperrt = false
         let e = try? await k.einstellungen()
         phase = (e?.einfuehrungOffen ?? false) ? .einfuehrung : .offen
         let schutz = bildschirmschutz
@@ -188,6 +215,17 @@ public final class AppModell {
         _ = try? await klient?.geweckt()
     }
 
+    /// The user tapped „Neue Nachricht“ (AE-23): reload the open chat (the core reports it with
+    /// `chatGeaendert`), otherwise fetch everything. While locked nothing: unlocking fetches.
+    public func mitteilungGetippt() async {
+        guard let k = klient, phase == .offen else { return }
+        if let g = sicht.offenerChat {
+            try? await k.chatNeuLaden(gruppe: g)
+        } else {
+            try? await k.synchronisieren()
+        }
+    }
+
     public func einfuehrungFertig() async {
         if let k = klient, var e = try? await k.einstellungen() {
             e.einfuehrungOffen = false
@@ -197,22 +235,31 @@ public final class AppModell {
     }
 
     public func sperren() async {
+        selbstGesperrt = true
         await klient?.sperren()
-        phase = .gesperrt
+        sperreZeigen()
     }
 
     /// Scene went to the background (auto-lock timer runs in the core).
-    public func hintergrund() async { await klient?.hintergrund() }
+    public func hintergrund() async {
+        selbstGesperrt = false
+        await klient?.hintergrund()
+    }
 
-    /// Scene active again: lock screen if the auto-lock time passed.
+    /// Scene active again: lock screen if the auto-lock time passed. On the lock screen the core
+    /// only wakes Tor up; its answer is ignored there (an unlock may finish meanwhile).
     public func vordergrund() async {
-        guard let k = klient, phase == .offen || phase == .einfuehrung else { return }
-        if await k.vordergrund() { phase = .gesperrt }
+        let offen = phase == .offen || phase == .einfuehrung || wartetAufTor
+        guard let k = klient, offen || phase == .gesperrt else { return }
+        if await k.vordergrund(), offen { sperreZeigen() }
     }
 
     /// Account gone on this device (deleted, emergency/remote wipe): back to the welcome screen.
     public func zurueckgesetzt(hinweis: String?) {
         klient = nil
+        wartetAufTor = false
+        selbstGesperrt = false
+        tippende = [:]
         self.hinweis = hinweis
         phase = .start
         starten()
@@ -233,20 +280,29 @@ public final class AppModell {
         if !k.eingerichtet() {
             zurueckgesetzt(hinweis: "Die Daten dieses Geräts wurden gelöscht.")
         } else if phase != .willkommen && phase != .registrieren && phase != .koppeln {
-            phase = .gesperrt
+            sperreZeigen()
         }
     }
 
     func meldenKontakte() { kontakteStand &+= 1 }
 
     func meldenChat(_ gruppe: String) {
-        zuletztGeaenderterChat = gruppe
+        chatStaende[gruppe, default: 0] &+= 1
         chatStand &+= 1
+    }
+
+    func meldenTippen(_ gruppe: String) {
+        let namen = klient?.tipptGerade(gruppe: gruppe) ?? []
+        tippende[gruppe] = namen.isEmpty ? nil : namen
     }
 
     func meldenTor(_ s: TorStatus) {
         if s.phase == .fehler && tor?.phase != .fehler { torProblemGeschlossen = false }
         tor = s
+        if wartetAufTor && torBereit {
+            wartetAufTor = false
+            Task { await entsperrt() }
+        }
     }
 
     public func torProblemSchliessen() { torProblemGeschlossen = true }
@@ -273,8 +329,7 @@ final class Bruecke: Beobachter, @unchecked Sendable {
     func kontakteGeaendert() { Task { @MainActor [weak modell] in modell?.meldenKontakte() } }
     func chatGeaendert(gruppe: String) { Task { @MainActor [weak modell] in modell?.meldenChat(gruppe) } }
     func torGeaendert(status: TorStatus) { Task { @MainActor [weak modell] in modell?.meldenTor(status) } }
-    // Typing indicator (BA-33): refresh the chat for now; BA-34 shows `tipptGerade`.
-    func tippenGeaendert(gruppe: String) { Task { @MainActor [weak modell] in modell?.meldenChat(gruppe) } }
+    func tippenGeaendert(gruppe: String) { Task { @MainActor [weak modell] in modell?.meldenTippen(gruppe) } }
 }
 
 /// The app's data directory (store, Tor state, wrappers). Excluded from iCloud and computer

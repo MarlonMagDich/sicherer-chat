@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import de.marlonmagdich.chat.gestaltung.Blatt
 import de.marlonmagdich.chat.gestaltung.Fehlerzeile
 import de.marlonmagdich.chat.gestaltung.Fliesstext
+import de.marlonmagdich.chat.gestaltung.Geruest
 import de.marlonmagdich.chat.gestaltung.Karte
 import de.marlonmagdich.chat.gestaltung.Knopf
 import de.marlonmagdich.chat.gestaltung.Knopfart
@@ -34,6 +35,9 @@ import de.marlonmagdich.chat.gestaltung.Warnkasten
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.Benachrichtigungen
 import de.marlonmagdich.chat.logik.Benachrichtigungston
+import de.marlonmagdich.chat.logik.Chatquittungen
+import de.marlonmagdich.chat.logik.Geruestart
+import de.marlonmagdich.chat.logik.Quittungstexte
 import de.marlonmagdich.chat.logik.Stummschaltung
 import kotlinx.coroutines.launch
 import uniffi.klient.Klient
@@ -56,6 +60,29 @@ fun StummKarte(k: Klient, gruppe: String, stand: Int, gruppenchat: Boolean) {
             },
             leise = true, klein = true,
         )
+        Fehlerzeile(modell.fehler)
+    }
+}
+
+/** „Lesebestätigungen“ card in the contact and group info (AE-23): own choice or the global switch. */
+@Composable
+fun QuittungKarte(app: AppModell, k: Klient, gruppe: String, gruppenchat: Boolean) {
+    val modell = remember(k, gruppe) { Chatquittungen(k, gruppe) }
+    val bereich = rememberCoroutineScope()
+    // The contact switching theirs off arrives as a chat change.
+    LaunchedEffect(modell, app.chatStaende[gruppe]) { modell.laden() }
+    Karte(Modifier.testTag("quittung-karte")) {
+        val e = modell.einstellung
+        if (e != null) {
+            Menueauswahl(
+                Quittungstexte.TITEL, Quittungstexte.wahl(modell.standard), e.eigeneWahl,
+                tag = "chat-lesebestaetigungen", aktiv = !modell.laeuft,
+            ) { w -> bereich.launch { modell.setzen(w) } }
+            if (e.partnerAus) Fliesstext(Quittungstexte.PARTNER_AUS, Modifier.testTag("partner-aus"), klein = true)
+        } else if (modell.fehler == null) {
+            Geruest(Geruestart.ZEILEN, anzahl = 1)
+        }
+        Fliesstext(if (gruppenchat) Quittungstexte.GRUPPE else Quittungstexte.EINZELN, leise = true, klein = true)
         Fehlerzeile(modell.fehler)
     }
 }

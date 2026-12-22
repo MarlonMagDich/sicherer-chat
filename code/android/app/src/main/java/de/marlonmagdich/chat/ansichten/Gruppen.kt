@@ -1,6 +1,7 @@
 package de.marlonmagdich.chat.ansichten
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -38,14 +39,14 @@ import de.marlonmagdich.chat.gestaltung.Fliesstext
 import de.marlonmagdich.chat.gestaltung.Karte
 import de.marlonmagdich.chat.gestaltung.Knopf
 import de.marlonmagdich.chat.gestaltung.Knopfart
-import de.marlonmagdich.chat.gestaltung.LadeAnzeige
 import de.marlonmagdich.chat.gestaltung.Marke
 import de.marlonmagdich.chat.gestaltung.Markenton
-import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Geruest
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Titel
 import de.marlonmagdich.chat.gestaltung.Tokens
 import de.marlonmagdich.chat.logik.AppModell
+import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.GruppeModell
 import de.marlonmagdich.chat.logik.GruppeWahl
 import de.marlonmagdich.chat.logik.Texte
@@ -70,9 +71,10 @@ fun GruppeInfoAnsicht(app: AppModell, k: Klient, gruppe: String) {
     LaunchedEffect(modell, app.kontakteStand) { modell.laden() }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile(modell.gruppe?.name ?: "Gruppe")
-        MitLadeAnzeige(modell.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("gruppe-info")) {
                 Titel(modell.gruppe?.name ?: "Gruppe")
+                if (modell.gruppe == null && modell.fehler == null) Geruest(Geruestart.KARTEN)
                 modell.gruppe?.let { g ->
                     if (g.verlassen) {
                         Karte {
@@ -107,7 +109,10 @@ fun GruppeInfoAnsicht(app: AppModell, k: Klient, gruppe: String) {
                             }
                         }
                     }
-                    if (!g.verlassen) StummKarte(k, g.gruppe, app.kontakteStand, gruppenchat = true)
+                    if (!g.verlassen) {
+                        StummKarte(k, g.gruppe, app.kontakteStand, gruppenchat = true)
+                        QuittungKarte(app, k, g.gruppe, gruppenchat = true)
+                    }
                     Abschnitt(modell.mitgliederTitel)
                     Column {
                         g.mitglieder.forEach { m ->
@@ -201,9 +206,12 @@ fun MitgliederHinzufuegen(app: AppModell, k: Klient, gruppe: String) {
     if (bestehend != null) {
         GruppeWahlAnsicht(remember(bestehend) { GruppeWahl(k, bestehend) })
     } else {
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize()) {
             Kopfzeile("Mitglieder hinzufügen")
-            LadeAnzeige(true)
+            Blatt {
+                Titel("Mitglieder hinzufügen")
+                Geruest(Geruestart.ZEILEN)
+            }
         }
     }
 }
@@ -218,7 +226,7 @@ private fun GruppeWahlAnsicht(modell: GruppeWahl) {
     LaunchedEffect(modell) { modell.laden() }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile(titel)
-        MitLadeAnzeige(modell.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("gruppe-neu")) {
                 Titel(titel)
                 if (neu) {
@@ -231,7 +239,9 @@ private fun GruppeWahlAnsicht(modell: GruppeWahl) {
                 if (modell.kontakte.size > 6) {
                     Feld("Kontakte durchsuchen", modell.suche, { modell.suche = it }, platzhalter = "Name", tag = "gruppe-suche")
                 }
-                if (modell.sichtbar.isEmpty()) {
+                if (!modell.geladen) {
+                    Geruest(Geruestart.ZEILEN)
+                } else if (modell.sichtbar.isEmpty()) {
                     Fliesstext(
                         when {
                             modell.kontakte.isNotEmpty() -> "Kein Kontakt passt zur Suche."

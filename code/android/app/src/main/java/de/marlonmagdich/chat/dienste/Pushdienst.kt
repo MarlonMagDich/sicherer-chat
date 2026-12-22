@@ -83,7 +83,7 @@ class Pushdienst : FirebaseMessagingService() {
             val nm = c.getSystemService(NotificationManager::class.java)
             val kanal = kanalAnlegen(c, nm)
             val oeffnen = PendingIntent.getActivity(
-                c, 0, Intent(c, Hauptaktivitaet::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                c, 0, Hauptaktivitaet.ausMitteilung(c),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val n = NotificationCompat.Builder(c, kanal)

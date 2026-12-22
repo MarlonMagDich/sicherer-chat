@@ -5,6 +5,7 @@ import SwiftUI
 /// Lock screen (port of Entsperren.svelte): Face ID first when set up, passkey, passphrase.
 struct EntsperrenAnsicht: View {
     @Environment(AppModell.self) private var app
+    @Environment(\.scenePhase) private var szene
     @State private var modell: Entsperren
     @State private var vergessen = false
     @FocusState private var feld: Bool
@@ -13,7 +14,9 @@ struct EntsperrenAnsicht: View {
 
     var body: some View {
         Blatt {
-            if modell.geoeffnet {
+            if app.wartetAufTor {
+                torWarten
+            } else if modell.geoeffnet {
                 HStack(spacing: Tokens.Abstand.s) {
                     ProgressView()
                     Text("Chats werden geöffnet …").foregroundStyle(Color.leise)
@@ -24,10 +27,12 @@ struct EntsperrenAnsicht: View {
                 sperre
             }
         }
-        .task {
-            // AE-17: never scan on launch; Face ID only via „Mit Face ID entsperren“. Without
-            // Face ID the passphrase field gets the focus.
-            if !modell.mitGeraet { feld = true }
+        // Without Face ID the passphrase field gets the focus.
+        .task { if !modell.mitGeraet { feld = true } }
+        // AE-23 (replaces AE-17): Face ID right away when set up, once per lock.
+        .onChange(of: szene, initial: true) { _, s in
+            if s == .background { modell.verlassen() }
+            if s == .active && modell.startabfrage(selbstGesperrt: app.selbstGesperrt) { versuchen(.geraet) }
         }
         .confirmationDialog("Ohne Passphrase lässt sich nichts wiederherstellen.", isPresented: $vergessen,
                             titleVisibility: .visible) {
@@ -38,34 +43,34 @@ struct EntsperrenAnsicht: View {
         }
     }
 
-    /// Lock screen controls; unlocking only once Tor is connected (FE-02).
+    /// Unlocked, Tor still starting (AE-23); the app opens by itself once it is connected.
+    private var torWarten: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.m) {
+            Label("Entsperrt – Tor wird aufgebaut…", systemImage: "lock.open").font(.headline)
+                .accessibilityIdentifier("entsperrt-warte-auf-tor")
+            if app.tor?.phase == .fehler {
+                Text(app.tor?.text ?? "").font(.info).foregroundStyle(Color.gefahr)
+                Button(torTexte().erneutVersuchen) { Task { await app.torErneutVersuchen() } }
+                    .buttonStyle(.zweit).disabled(app.torVersuchLaeuft)
+            } else if let s = app.tor {
+                TorFortschritt(status: s)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 200)
+    }
+
+    /// Lock screen controls; unlocking is local and does not wait for Tor (AE-23).
     @ViewBuilder private var sperre: some View {
             Text("Gesperrt").titel()
             Text("Deine Chats sind auf diesem Gerät verschlüsselt. Entsperre sie, um sie zu öffnen.")
                 .foregroundStyle(Color.leise)
-            if !app.torBereit {
-                VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-                    Text("Entsperren ist möglich, sobald die Verbindung über Tor steht.").font(.info)
-                    if let s = app.tor, s.phase == .startet || s.phase == .blockiert {
-                        TorFortschritt(status: s)
-                    } else if app.tor?.phase == .fehler {
-                        Text(app.tor?.text ?? "").font(.info).foregroundStyle(Color.gefahr)
-                        Button(torTexte().erneutVersuchen) { Task { await app.torErneutVersuchen() } }
-                            .buttonStyle(.zweit).disabled(app.torVersuchLaeuft)
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .karte()
-                .accessibilityIdentifier("warte-auf-tor")
-            }
             if modell.mitGeraet {
                 Button("Mit \(Geraeteschluessel.biometrieName) entsperren") { versuchen(.geraet) }
-                    .buttonStyle(.haupt).disabled(modell.laeuft || !app.torBereit)
+                    .buttonStyle(.haupt).disabled(modell.laeuft)
             }
             if modell.mitPasskey && Passkeydienst.verfuegbar {
                 Button("Mit Passkey entsperren") { versuchen(.passkey) }
-                    .buttonStyle(modell.mitGeraet ? .zweit : .haupt).disabled(modell.laeuft || !app.torBereit)
+                    .buttonStyle(modell.mitGeraet ? .zweit : .haupt).disabled(modell.laeuft)
             }
             Feld(titel: "Passphrase") {
                 SecureField("", text: $modell.passphrase).passphraseEingabe()
@@ -80,7 +85,7 @@ struct EntsperrenAnsicht: View {
                     }
                     Button(modell.laeuft ? "Wird entsperrt …" : "Entsperren") { versuchen(.passphrase) }
                         .buttonStyle(.haupt)
-                        .disabled(modell.laeuft || !app.torBereit || modell.passphrase.isEmpty || modell.wartet(kontext.date))
+                        .disabled(modell.laeuft || modell.passphrase.isEmpty || modell.wartet(kontext.date))
                         .accessibilityIdentifier("entsperren")
                 }
             }
@@ -93,8 +98,7 @@ struct EntsperrenAnsicht: View {
     }
 
     private func versuchen(_ weg: Entsperren.Weg) {
-        guard app.torBereit else { return }
-        Task { if await modell.versuchen(weg) { await app.entsperrt() } }
+        Task { if await modell.versuchen(weg) { await app.geoeffnet() } }
     }
 }
 

@@ -126,3 +126,34 @@ struct StummKarte: View {
         .task { await modell.laden() }
     }
 }
+
+/// „Lesebestätigungen“ card in the contact and group info (AE-23): this chat's own choice or the
+/// global switch.
+struct QuittungKarte: View {
+    @Environment(AppModell.self) private var app
+    @State var modell: Chatquittungen
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            Label(Quittungstexte.titel, systemImage: "checkmark.message").font(.kartentitel)
+            if let e = modell.einstellung {
+                Picker(Quittungstexte.titel, selection: Binding(get: { e.eigeneWahl },
+                                                                set: { w in Task { await modell.setzen(w) } })) {
+                    ForEach(Quittungstexte.wahl(standard: modell.standard), id: \.1) { Text($0.1).tag($0.0) }
+                }
+                .pickerStyle(.menu)
+                .disabled(modell.laeuft)
+                .accessibilityIdentifier("chat-lesebestaetigungen")
+                if e.partnerAus { Text(Quittungstexte.partnerAus).font(.info).accessibilityIdentifier("partner-aus") }
+            } else if modell.fehler == nil {
+                Geruest(art: .zeilen, anzahl: 1)
+            }
+            Text(text).font(.info).foregroundStyle(Color.leise)
+            Fehlerzeile(text: modell.fehler)
+        }
+        .karte()
+        // The contact switching theirs off arrives as a chat change.
+        .task(id: app.chatStaende[modell.gruppe]) { await modell.laden() }
+    }
+}
