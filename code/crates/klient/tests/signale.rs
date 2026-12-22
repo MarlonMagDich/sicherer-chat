@@ -343,6 +343,30 @@ async fn chat_neu_laden_holt_ab() {
     assert!(anna.k.chat_neu_laden("unbekannt".into()).await.is_err());
 }
 
+/// The reload event fires for the requested chat even without news and when the fetch fails.
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_neu_laden_meldet_chat() {
+    let s = Testserver::starten().await;
+    let (anna, ereignisse, netz) = s.konto_beobachtet("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let chat = kontakt(&anna, &bert).await;
+    kontakt(&anna, &cara).await;
+    anna.k.chat_neu_laden(chat.clone()).await.unwrap();
+    // Let the background work of the new contacts settle, so only the reload reports.
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+
+    ereignisse.chats.lock().unwrap().clear();
+    anna.k.chat_neu_laden(chat.clone()).await.unwrap();
+    assert_eq!(*ereignisse.chats.lock().unwrap(), vec![chat.clone()]);
+
+    netz.offline
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    ereignisse.chats.lock().unwrap().clear();
+    assert!(anna.k.chat_neu_laden(chat.clone()).await.is_err());
+    assert_eq!(*ereignisse.chats.lock().unwrap(), vec![chat]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn tippen_wird_nie_gespeichert() {
     let s = Testserver::starten().await;

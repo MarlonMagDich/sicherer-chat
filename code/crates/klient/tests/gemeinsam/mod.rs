@@ -3,7 +3,8 @@
 #![allow(dead_code)]
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use server::{Konfig, SystemUhr, Zustand};
 
@@ -58,9 +59,10 @@ impl Testserver {
     }
 }
 
-use klient::Klient;
 use klient::entsperren::attrappen;
-use klient::netz::{Direkt, Transport};
+use klient::fehler::KlientFehler;
+use klient::netz::{Anfrage, Antwort, Direkt, Kanal, Transport, Zukunft};
+use klient::{Beobachter, Klient};
 
 pub const PASSPHRASE: &str = "Adler Brot Kerze Fluss Tanne Mond";
 
@@ -81,16 +83,20 @@ impl Testserver {
 
     /// A device whose app has no platform attestation (manipulated client, BA-21).
     pub fn geraet_ohne_attestierung(&self) -> Geraet {
+        self.geraet_mit(Arc::new(Direkt::neu(&self.basis).unwrap()), None)
+    }
+
+    /// A device with its own transport and observer.
+    fn geraet_mit(&self, t: Arc<dyn Transport>, b: Option<Arc<dyn Beobachter>>) -> Geraet {
         let verzeichnis = tempfile::tempdir().unwrap();
         let plattform = attrappen::Plattform::neu();
         let passkeys = attrappen::Passkeys::neu();
-        let t: Arc<dyn Transport> = Arc::new(Direkt::neu(&self.basis).unwrap());
         let k = Klient::mit_transport(
             t,
             verzeichnis.path().to_owned(),
             Some(plattform.clone()),
             Some(passkeys.clone()),
-            None,
+            b,
             (
                 kern::passwort::MIN_SPEICHER_KIB,
                 kern::passwort::MIN_DURCHLAEUFE,
@@ -106,7 +112,23 @@ impl Testserver {
 
     /// Registered and unlocked device of account `name`.
     pub async fn konto(&self, name: &str) -> Geraet {
-        let g = self.geraet();
+        self.anmelden(self.geraet(), name).await
+    }
+
+    /// Like [`Self::konto`], with recorded UI events and outgoing requests.
+    pub async fn konto_beobachtet(&self, name: &str) -> (Geraet, Arc<Ereignisse>, Arc<Mitschnitt>) {
+        let e = Arc::new(Ereignisse::default());
+        let m = Arc::new(Mitschnitt {
+            innen: Direkt::neu(&self.basis).unwrap(),
+            offline: Default::default(),
+            gesendet: Default::default(),
+        });
+        let g = self.geraet_mit(m.clone(), Some(e.clone()));
+        g.k.attestierung_setzen(Arc::new(TestAttestierung));
+        (self.anmelden(g, name).await, e, m)
+    }
+
+    async fn anmelden(&self, g: Geraet, name: &str) -> Geraet {
         g.k.clone()
             .registrieren(name.into(), self.einladung(), PASSPHRASE.into())
             .await
@@ -211,5 +233,87 @@ pub fn mit_attestierung(geheim: [u8; 64]) -> impl FnOnce(&mut Konfig) {
         k.geraeteschluessel = Some(Arc::new(
             server::bestaetigung::Schluessel::aus_geheimnis(&geheim).unwrap(),
         ));
+    }
+}
+
+/// Records the UI events per chat.
+#[derive(Default)]
+pub struct Ereignisse {
+    pub chats: Mutex<Vec<String>>,
+    pub tippen: Mutex<Vec<String>>,
+}
+
+impl Beobachter for Ereignisse {
+    fn gesperrt(&self) {}
+    fn kontakte_geaendert(&self) {}
+    fn chat_geaendert(&self, gruppe: String) {
+        self.chats.lock().unwrap().push(gruppe);
+    }
+    fn tor_geaendert(&self, _: klient::netz::TorStatus) {}
+    fn tippen_geaendert(&self, gruppe: String) {
+        self.tippen.lock().unwrap().push(gruppe);
+    }
+}
+
+/// Transport that records everything the client hands to the network (before TLS: HTTP path and
+/// body, relay frames) and can be cut off.
+pub struct Mitschnitt {
+    innen: Direkt,
+    pub offline: Arc<AtomicBool>,
+    pub gesendet: Arc<Mutex<Vec<String>>>,
+}
+
+struct MitschnittKanal {
+    innen: Box<dyn Kanal>,
+    offline: Arc<AtomicBool>,
+    gesendet: Arc<Mutex<Vec<String>>>,
+}
+
+impl Transport for Mitschnitt {
+    fn senden(&self, a: Anfrage) -> Zukunft<'_, Result<Antwort, KlientFehler>> {
+        if self.offline.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(KlientFehler::netzwerk()) });
+        }
+        let koerper = a.koerper.as_ref().map(|(k, _)| k.as_slice()).unwrap_or(&[]);
+        self.gesendet.lock().unwrap().push(format!(
+            "{} {}",
+            a.pfad,
+            String::from_utf8_lossy(koerper)
+        ));
+        self.innen.senden(a)
+    }
+
+    fn kanal(&self, pfad: &str) -> Zukunft<'_, Result<Box<dyn Kanal>, KlientFehler>> {
+        let pfad = pfad.to_owned();
+        Box::pin(async move {
+            if self.offline.load(Ordering::SeqCst) {
+                return Err(KlientFehler::netzwerk());
+            }
+            let innen = self.innen.kanal(&pfad).await?;
+            Ok(Box::new(MitschnittKanal {
+                innen,
+                offline: self.offline.clone(),
+                gesendet: self.gesendet.clone(),
+            }) as Box<dyn Kanal>)
+        })
+    }
+}
+
+impl Kanal for MitschnittKanal {
+    fn senden(&mut self, text: String) -> Zukunft<'_, Result<(), KlientFehler>> {
+        if self.offline.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(KlientFehler::netzwerk()) });
+        }
+        self.gesendet.lock().unwrap().push(text.clone());
+        self.innen.senden(text)
+    }
+    fn empfangen(&mut self) -> Zukunft<'_, Option<String>> {
+        self.innen.empfangen()
+    }
+    fn pingen(&mut self) -> Zukunft<'_, Result<(), KlientFehler>> {
+        self.innen.pingen()
+    }
+    fn still_seit(&self) -> std::time::Duration {
+        self.innen.still_seit()
     }
 }
