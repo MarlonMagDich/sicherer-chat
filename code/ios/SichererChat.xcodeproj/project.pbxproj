@@ -10,6 +10,7 @@
 		0061E8F049C7F7B414CA9D6B /* ChatAnhang.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD768B80138A4637678FCBCC /* ChatAnhang.swift */; };
 		01127D8EDD4AC2B8F594150B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 02233F56C685883E1451A4B1 /* Assets.xcassets */; };
 		01A97156605E01E04468A9D0 /* EinstellungenKonto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42C1D1AA7785334F57C8BE86 /* EinstellungenKonto.swift */; };
+		0E38EB3706E9D40B5539DEF3 /* Geruest.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE6F9DD7DFAB5E49ACED528C /* Geruest.swift */; };
 		11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */; };
 		1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB11A84C36548834E652F834 /* Einfuehrung.swift */; };
 		30E2E0F34C8F0B4CFAA7A139 /* Koppeln.swift in Sources */ = {isa = PBXBuildFile; fileRef = 980F18FCC494EE4CF8914F9B /* Koppeln.swift */; };
@@ -86,6 +87,7 @@
 		AD768B80138A4637678FCBCC /* ChatAnhang.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAnhang.swift; sourceTree = "<group>"; };
 		B346F759980FCE041A6CF463 /* EinstellungenSicherheit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenSicherheit.swift; sourceTree = "<group>"; };
 		C1F946A54432CEAC84E32F10 /* Einstellungen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einstellungen.swift; sourceTree = "<group>"; };
+		CE6F9DD7DFAB5E49ACED528C /* Geruest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Geruest.swift; sourceTree = "<group>"; };
 		CEB0E3E76FA5664F3DF0D476 /* Entsperren.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Entsperren.swift; sourceTree = "<group>"; };
 		D8F2BF3AF1897CEEE1FAEB69 /* EinstellungenTor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenTor.swift; sourceTree = "<group>"; };
 		DD8848FE51F95D95704D57B7 /* SichererChat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SichererChat.entitlements; sourceTree = "<group>"; };
@@ -168,6 +170,7 @@
 		BF1B5A7DED0D43D773FB73D9 /* Gestaltung */ = {
 			isa = PBXGroup;
 			children = (
+				CE6F9DD7DFAB5E49ACED528C /* Geruest.swift */,
 				93C9FF9915AC537CF6570637 /* Gestaltung.swift */,
 			);
 			path = Gestaltung;
@@ -337,6 +340,7 @@
 				3B4193536484A0BA53C163DE /* Entsperren.swift in Sources */,
 				45C839B56D209B1127D9ADCF /* Geraeteschluessel.swift in Sources */,
 				D772B688D2A8567136919E9E /* Geraetestufe.swift in Sources */,
+				0E38EB3706E9D40B5539DEF3 /* Geruest.swift in Sources */,
 				7A6278FFF879121FAB35C738 /* Gestaltung.swift in Sources */,
 				3BA28DCF388530321877751A /* Gruppen.swift in Sources */,
 				BB6231D93C552999A282A6EC /* Hauptansicht.swift in Sources */,

@@ -1,0 +1,87 @@
+import Foundation
+import Klient
+
+/// Which input changes reach the core as typing signal (AE-23): every change between empty and
+/// filled at once, further typing at most once per second. The core throttles what goes out.
+public struct Tippdrossel: Sendable {
+    public static let abstand: TimeInterval = 1
+    private var zuletzt: (tippt: Bool, zeit: Date)?
+
+    public init() {}
+
+    public mutating func faellig(tippt: Bool, jetzt: Date = Date()) -> Bool {
+        if let z = zuletzt {
+            if z.tippt == tippt && (!tippt || jetzt.timeIntervalSince(z.zeit) < Self.abstand) { return false }
+        } else if !tippt {
+            return false
+        }
+        zuletzt = (tippt, jetzt)
+        return true
+    }
+}
+
+/// Ticks under an own message (AE-23).
+public enum Sendeanzeige: Equatable, Sendable {
+    case sendet, gesendet, gelesen, fehler
+
+    /// nil for received messages and system lines.
+    public init?(_ n: NachrichtAnsicht) {
+        switch n.sendestatus {
+        case .sendet: self = .sendet
+        case .gesendet: self = .gesendet
+        case .gelesen: self = .gelesen
+        case .fehler: self = .fehler
+        case nil: return nil
+        }
+    }
+
+    /// Spoken text (VoiceOver); `fehler` is also shown.
+    public var text: String {
+        switch self {
+        case .sendet: return "Wird gesendet"
+        case .gesendet: return "Gesendet"
+        case .gelesen: return "Gelesen"
+        case .fehler: return "Nicht gesendet"
+        }
+    }
+
+    /// The bubble pulses until the message is out.
+    public var pulsiert: Bool { self == .sendet }
+}
+
+/// Pulsing of unsent bubbles and skeleton tiles; with „Bewegung reduzieren“ one fixed opacity.
+public enum Pulsieren {
+    public static let hell = 1.0
+    public static let dunkel = 0.45
+    public static let ruhend = 0.65
+    /// One direction (light → dark), seconds.
+    public static let dauer = 0.8
+
+    /// Opacity to go to: repeatedly to `dunkel` and back while pulsing, else once.
+    public static func ziel(an: Bool, ruhig: Bool) -> Double {
+        guard an else { return hell }
+        return ruhig ? ruhend : dunkel
+    }
+}
+
+/// Skeleton shown while content loads (AE-23): the tiles that are about to appear, pulsing.
+public enum Geruestart: Sendable {
+    /// Rows of a list (chats, contacts, messages to choose from).
+    case zeilen
+    /// Cards (devices, requests, contact detail, settings).
+    case karten
+    /// Message bubbles, alternating sides.
+    case blasen
+
+    /// One entry per tile: widths of its lines relative to the tile.
+    public var kacheln: [[Double]] {
+        switch self {
+        case .zeilen: return [[0.45, 0.8], [0.3, 0.6], [0.55, 0.7], [0.4, 0.75]]
+        case .karten: return [[0.4, 0.95, 0.7], [0.5, 0.9, 0.55], [0.35, 0.95, 0.8]]
+        case .blasen: return [[0.6], [0.45], [0.7], [0.35], [0.55]]
+        }
+    }
+
+    /// Spoken text of the whole skeleton (VoiceOver).
+    public static let text = "Wird geladen"
+}

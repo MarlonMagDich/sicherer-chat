@@ -1,0 +1,81 @@
+package de.marlonmagdich.chat.logik
+
+import uniffi.klient.NachrichtAnsicht
+import uniffi.klient.Sendestatus
+
+/**
+ * Which input changes reach the core as typing signal (AE-23): every change between empty and
+ * filled at once, further typing at most once per second. The core throttles what goes out.
+ */
+class Tippdrossel {
+    private var tippte = false
+    private var zeit = 0L
+
+    fun faellig(tippt: Boolean, jetzt: Long = System.currentTimeMillis()): Boolean {
+        if (tippt == tippte && (!tippt || jetzt - zeit < ABSTAND_MS)) return false
+        tippte = tippt
+        zeit = jetzt
+        return true
+    }
+
+    companion object {
+        const val ABSTAND_MS = 1_000L
+    }
+}
+
+/** Pulsing of unsent bubbles and skeleton tiles; with animations switched off one fixed opacity. */
+object Pulsieren {
+    const val HELL = 1f
+    const val DUNKEL = 0.45f
+    const val RUHEND = 0.65f
+
+    /** One direction (light → dark). */
+    const val DAUER_MS = 800
+
+    /** Opacity to go to: repeatedly to [DUNKEL] and back while pulsing, else once. */
+    fun ziel(an: Boolean, ruhig: Boolean): Float = if (!an) HELL else if (ruhig) RUHEND else DUNKEL
+}
+
+/**
+ * Skeleton shown while content loads (AE-23): the tiles that are about to appear, pulsing.
+ * [kacheln]: one entry per tile with the widths of its lines relative to the tile.
+ */
+enum class Geruestart(val kacheln: List<List<Float>>) {
+    /** Rows of a list (chats, contacts, messages to choose from). */
+    ZEILEN(listOf(listOf(0.45f, 0.8f), listOf(0.3f, 0.6f), listOf(0.55f, 0.7f), listOf(0.4f, 0.75f))),
+
+    /** Cards (devices, requests, contact detail, settings). */
+    KARTEN(listOf(listOf(0.4f, 0.95f, 0.7f), listOf(0.5f, 0.9f, 0.55f), listOf(0.35f, 0.95f, 0.8f))),
+
+    /** Message bubbles, alternating sides. */
+    BLASEN(listOf(listOf(0.6f), listOf(0.45f), listOf(0.7f), listOf(0.35f), listOf(0.55f))),
+    ;
+
+    companion object {
+        /** Spoken text of the whole skeleton. */
+        const val TEXT = "Wird geladen"
+    }
+}
+
+/** Ticks under an own message (AE-23); [text] is spoken, FEHLER is also shown. */
+enum class Sendeanzeige(val text: String) {
+    SENDET("Wird gesendet"),
+    GESENDET("Gesendet"),
+    GELESEN("Gelesen"),
+    FEHLER("Nicht gesendet"),
+    ;
+
+    /** The bubble pulses until the message is out. */
+    val pulsiert: Boolean get() = this == SENDET
+
+    companion object {
+        /** null for received messages and system lines. */
+        fun von(n: NachrichtAnsicht): Sendeanzeige? = when (n.sendestatus) {
+            Sendestatus.SENDET -> SENDET
+            Sendestatus.GESENDET -> GESENDET
+            Sendestatus.GELESEN -> GELESEN
+            Sendestatus.FEHLER -> FEHLER
+            null -> null
+        }
+    }
+}
