@@ -2,8 +2,9 @@
 //! (ephemeral relay, `nachrichten::steuerung`) mark a member as typing for [`ABLAUF_MS`]; a stop
 //! signal, a message from that member or the switch turning off ends it earlier. Outgoing
 //! signals are throttled to one per [`ABSTAND_MS`] per chat (the server allows ~1 per 3 s and
-//! drops the rest); while typing the start is repeated every [`AUFFRISCHEN_MS`] so the other
-//! side's expiry does not hide it.
+//! drops the rest); a change inside that gap goes out when it ends. While typing, a timer
+//! repeats the start every [`AUFFRISCHEN_MS`] so the other side's expiry does not hide it;
+//! without any input for [`LEERLAUF_MS`] typing counts as stopped.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,10 +16,12 @@ use crate::nachrichten::{mit_lauf, steuerung};
 
 /// A typing state expires after 6 s without a new start.
 pub const ABLAUF_MS: u64 = 6_000;
-/// Minimum gap between two own signals in one chat.
-pub const ABSTAND_MS: u64 = 3_000;
+/// Minimum gap between two own signals in one chat: the server's 3 s plus network jitter.
+pub const ABSTAND_MS: u64 = 3_200;
 /// Repeat the start while typing.
 pub const AUFFRISCHEN_MS: u64 = 4_000;
+/// Without a further input change the user no longer counts as typing.
+pub const LEERLAUF_MS: u64 = 10_000;
 
 /// One received typing signal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,12 +33,35 @@ pub struct Tippsignal {
     pub tippt: bool,
 }
 
+/// Own typing in one chat.
+#[derive(Default)]
+struct Eigen {
+    /// What the user does, and when the input last changed.
+    tippt: bool,
+    eingabe: u64,
+    /// (time, state) of the last signal sent.
+    gesendet: Option<(u64, bool)>,
+    /// A timer task looks after this chat.
+    takt: bool,
+}
+
+impl Eigen {
+    /// When the next signal is due (`None` = the other side is up to date).
+    fn faellig_ab(&self) -> Option<u64> {
+        match self.gesendet {
+            None => self.tippt.then_some(0),
+            Some((zeit, zustand)) if zustand != self.tippt => Some(zeit + ABSTAND_MS),
+            Some((zeit, _)) => self.tippt.then_some(zeit + AUFFRISCHEN_MS),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Tippzustand {
     /// Chat → sender identity → (name, typing until ms).
     empfangen: HashMap<String, HashMap<String, (String, u64)>>,
-    /// Chat → (time, state) of the last own signal.
-    gesendet: HashMap<String, (u64, bool)>,
+    /// Chat → own typing.
+    eigene: HashMap<String, Eigen>,
 }
 
 impl Tippzustand {
@@ -45,7 +71,7 @@ impl Tippzustand {
         match s {
             None => {
                 self.empfangen.remove(chat);
-                self.gesendet.remove(chat);
+                self.eigene.remove(chat);
             }
             Some(s) if s.tippt => {
                 self.empfangen
@@ -82,25 +108,44 @@ impl Tippzustand {
         v
     }
 
-    /// Whether an own signal `tippt` should go out now (and records it if so).
-    pub fn senden_faellig(&mut self, chat: &str, tippt: bool, jetzt: u64) -> bool {
-        let faellig = match self.gesendet.get(chat) {
-            None => tippt,
-            Some(&(zeit, zustand)) => {
-                let abstand = jetzt.saturating_sub(zeit);
-                abstand >= ABSTAND_MS && (tippt != zustand || (tippt && abstand >= AUFFRISCHEN_MS))
-            }
-        };
-        if faellig {
-            self.gesendet.insert(chat.to_owned(), (jetzt, tippt));
+    /// Records what the user does now (every input change).
+    pub fn eingabe(&mut self, chat: &str, tippt: bool, jetzt: u64) {
+        if !tippt && !self.eigene.contains_key(chat) {
+            return;
         }
-        faellig
+        let e = self.eigene.entry(chat.to_owned()).or_default();
+        e.tippt = tippt;
+        e.eingabe = jetzt;
+    }
+
+    /// The own signal that should go out now, if any (and records it as sent).
+    pub fn senden_faellig(&mut self, chat: &str, jetzt: u64) -> Option<bool> {
+        let e = self.eigene.get_mut(chat)?;
+        if e.tippt && jetzt.saturating_sub(e.eingabe) >= LEERLAUF_MS {
+            e.tippt = false;
+        }
+        if e.faellig_ab()? > jetzt {
+            return None;
+        }
+        e.gesendet = Some((jetzt, e.tippt));
+        Some(e.tippt)
+    }
+
+    /// Milliseconds until [`Self::senden_faellig`] has to be asked again; `None` = nothing open.
+    pub fn warten(&self, chat: &str, jetzt: u64) -> Option<u64> {
+        let e = self.eigene.get(chat)?;
+        let mut ab = e.faellig_ab()?;
+        if e.tippt {
+            ab = ab.min(e.eingabe + LEERLAUF_MS);
+        }
+        // Bounded, so a clock set back cannot stall the timer.
+        Some(ab.saturating_sub(jetzt).min(AUFFRISCHEN_MS))
     }
 
     /// Forgets everything (lock).
     pub fn leeren(&mut self) {
         self.empfangen.clear();
-        self.gesendet.clear();
+        self.eigene.clear();
     }
 }
 
@@ -137,6 +182,66 @@ impl Klient {
         }
     }
 
+    /// Sends the own signal of `gruppe` that is due now, if any (never queued or stored).
+    async fn tippen_faelliges(&self, gruppe: &str) -> Ergebnis<()> {
+        let jetzt = self.jetzt_ms();
+        let faellig = self
+            .tippen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .senden_faellig(gruppe, jetzt);
+        let Some(tippt) = faellig else {
+            return Ok(());
+        };
+        let ausstehend = mit_lauf!(self, l, {
+            Ok::<_, KlientFehler>(
+                steuerung::tippen_senden(&mut l, gruppe, tippt)
+                    .await
+                    .ok()
+                    .flatten(),
+            )
+        })?;
+        // The relay's answer is awaited without the account lock.
+        if let Some(a) = ausstehend {
+            let _ = self.relais.antwort(a).await;
+        }
+        Ok(())
+    }
+
+    /// Starts the timer that refreshes the start and sends a held-back change, unless one
+    /// runs; it ends once nothing is open (stopped, idle, locked or switched off).
+    fn tippen_takt(&self, gruppe: String) {
+        {
+            let mut z = self.tippen.lock().unwrap_or_else(|e| e.into_inner());
+            match z.eigene.get_mut(&gruppe) {
+                Some(e) if !e.takt && e.faellig_ab().is_some() => e.takt = true,
+                _ => return,
+            }
+        }
+        let schwach = self.selbst.clone();
+        tokio::spawn(async move {
+            loop {
+                let Some(k) = schwach.upgrade() else { return };
+                let warten = {
+                    let jetzt = k.jetzt_ms();
+                    let mut z = k.tippen.lock().unwrap_or_else(|e| e.into_inner());
+                    let w = z.warten(&gruppe, jetzt);
+                    if w.is_none()
+                        && let Some(e) = z.eigene.get_mut(&gruppe)
+                    {
+                        e.takt = false;
+                    }
+                    w
+                };
+                drop(k);
+                let Some(ms) = warten else { return };
+                tokio::time::sleep(Duration::from_millis(ms.max(20))).await;
+                let Some(k) = schwach.upgrade() else { return };
+                let _ = k.tippen_faelliges(&gruppe).await;
+            }
+        });
+    }
+
     fn ablauf_pruefen(self: &Arc<Self>, chat: &str) {
         let jetzt = self.jetzt_ms();
         let abgelaufen = {
@@ -158,34 +263,21 @@ impl Klient {
 #[uniffi::export(async_runtime = "tokio")]
 impl Klient {
     /// The user is typing (`true`) or stopped / cleared the field (`false`) in chat `gruppe`.
-    /// Call on every change of the input; the core throttles, sends nothing while read
-    /// receipts are off and drops the signal when offline (never queued, never stored).
+    /// Call on every change of the input; the core throttles, repeats the start while typing
+    /// goes on, sends a stop as soon as the throttle allows, sends nothing while read receipts
+    /// are off and drops the signal when offline (never queued, never stored).
     pub async fn tippen(&self, gruppe: String, tippt: bool) -> Ergebnis<()> {
         if self.ist_attrappe() {
             return Ok(());
         }
         let jetzt = self.jetzt_ms();
-        let faellig = self
-            .tippen
+        self.tippen
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .senden_faellig(&gruppe, tippt, jetzt);
-        if !faellig {
-            return Ok(());
-        }
-        let ausstehend = mit_lauf!(self, l, {
-            Ok::<_, KlientFehler>(
-                steuerung::tippen_senden(&mut l, &gruppe, tippt)
-                    .await
-                    .ok()
-                    .flatten(),
-            )
-        })?;
-        // The relay's answer is awaited without the account lock.
-        if let Some(a) = ausstehend {
-            let _ = self.relais.antwort(a).await;
-        }
-        Ok(())
+            .eingabe(&gruppe, tippt, jetzt);
+        let r = self.tippen_faelliges(&gruppe).await;
+        self.tippen_takt(gruppe);
+        r
     }
 
     /// Names of the members typing in chat `gruppe` right now (empty while read receipts are
@@ -226,16 +318,40 @@ mod tests {
     #[test]
     fn drosselung() {
         let mut z = Tippzustand::default();
-        assert!(!z.senden_faellig("c", false, 0), "no stop without a start");
-        assert!(z.senden_faellig("c", true, 0));
-        assert!(!z.senden_faellig("c", true, 1_000));
-        assert!(
-            !z.senden_faellig("c", false, 2_999),
-            "stop within 3 s is dropped"
-        );
-        assert!(!z.senden_faellig("c", true, 3_500), "no refresh before 4 s");
-        assert!(z.senden_faellig("c", true, AUFFRISCHEN_MS));
-        assert!(z.senden_faellig("c", false, AUFFRISCHEN_MS + ABSTAND_MS));
-        assert!(!z.senden_faellig("c", false, 20_000), "stop only once");
+        z.eingabe("c", false, 0);
+        assert_eq!(z.senden_faellig("c", 0), None, "no stop without a start");
+        assert_eq!(z.warten("c", 0), None);
+        z.eingabe("c", true, 0);
+        assert_eq!(z.senden_faellig("c", 0), Some(true));
+        assert_eq!(z.senden_faellig("c", 1_000), None);
+        // Refreshed without another input change.
+        assert_eq!(z.warten("c", 1_000), Some(AUFFRISCHEN_MS - 1_000));
+        assert_eq!(z.senden_faellig("c", AUFFRISCHEN_MS), Some(true));
+        // A stop inside the gap waits for its end and goes out once.
+        z.eingabe("c", false, 5_000);
+        let ende = AUFFRISCHEN_MS + ABSTAND_MS;
+        assert_eq!(z.senden_faellig("c", 5_000), None);
+        assert_eq!(z.warten("c", 5_000), Some(ende - 5_000));
+        assert_eq!(z.senden_faellig("c", ende), Some(false));
+        assert_eq!(z.warten("c", ende), None);
+        assert_eq!(z.senden_faellig("c", 20_000), None, "stop only once");
+        // Typing on inside the gap cancels a held-back stop.
+        z.eingabe("c", true, 30_000);
+        assert_eq!(z.senden_faellig("c", 30_000), Some(true));
+        z.eingabe("c", false, 30_500);
+        z.eingabe("c", true, 31_000);
+        assert_eq!(z.senden_faellig("c", 30_000 + ABSTAND_MS), None);
+    }
+
+    #[test]
+    fn leerlauf_beendet_tippen() {
+        let mut z = Tippzustand::default();
+        z.eingabe("c", true, 0);
+        for t in [0, 4_000, 8_000] {
+            assert_eq!(z.senden_faellig("c", t), Some(true));
+        }
+        assert_eq!(z.senden_faellig("c", LEERLAUF_MS), None);
+        assert_eq!(z.senden_faellig("c", 8_000 + ABSTAND_MS), Some(false));
+        assert_eq!(z.warten("c", 12_000), None);
     }
 }
