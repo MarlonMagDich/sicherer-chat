@@ -1,6 +1,7 @@
 # Android release (BA-25/T07, D-21): reproducible build in the pinned image (code/build/Dockerfile.android),
 # checksums of the unsigned APK/AAB, signing of the AAB with the upload key and upload to Google Play
-# with fastlane `supply` (internal track as draft by default). Each uploaded version gets a GitHub
+# with fastlane `supply`. A push to main (only after a passed review) is released on the internal track and
+# then on alpha, the closed test (AU-44); a manual run uses its inputs and never promotes. Each uploaded version gets a GitHub
 # release `android-<versionName>-<versionCode>` with pruefsummen.txt and the unsigned APK/AAB.
 # Secrets come from the vault via code/werkzeuge/github-secrets.sh: ANDROID_KEYSTORE_B64,
 # ANDROID_KEYSTORE_PASSWORT, ANDROID_KEY_ALIAS, PLAY_DIENSTKONTO_JSON, FCM_*, INTEGRITY_PROJEKT.
@@ -137,7 +138,7 @@ jobs:
         env:
           PLAY_DIENSTKONTO_JSON: ${{ secrets.PLAY_DIENSTKONTO_JSON }}
           PLAY_SPUR: ${{ inputs.spur || 'internal' }}
-          PLAY_STATUS: ${{ inputs.status || 'draft' }}
+          PLAY_STATUS: ${{ inputs.status || 'completed' }}
           PLAY_EINTRAG: ${{ inputs.eintrag && 'true' || 'false' }}
         run: bundle exec fastlane android hochladen
 
@@ -153,3 +154,15 @@ jobs:
           gh release create "android-$VERSION" --prerelease --target "$GITHUB_SHA" \
             --title "Android $VERSION" --notes-file "$RUNNER_TEMP/notiz.md" \
             "$RUNNER_TEMP"/aus/pruefsummen.txt "$RUNNER_TEMP"/aus/*-unsigned.apk "$RUNNER_TEMP"/aus/*-unsigned.aab
+
+      # AU-44 (admin, 2026-12-22): reviewed versions go to the closed test automatically. Last step, so a
+      # refusal by Google leaves the internal release and the checksums in place.
+      - name: Promote to the closed test (alpha)
+        if: github.event_name == 'push' && steps.zugang.outputs.da == 'true'
+        working-directory: code/android
+        env:
+          PLAY_DIENSTKONTO_JSON: ${{ secrets.PLAY_DIENSTKONTO_JSON }}
+          PLAY_SPUR: internal
+          PLAY_ZIEL: alpha
+          PLAY_STATUS: completed
+        run: bundle exec fastlane android befoerdern

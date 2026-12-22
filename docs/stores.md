@@ -51,8 +51,9 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
 ## Release
 - CI (`.github/workflows/android.yml`) builds every main push in the pinned image (`code/build/Dockerfile.android`),
   publishes the checksums (artifact; with upload secrets also a GitHub release `android-<version>-<code>`), signs the
-  AAB with the upload key and uploads it to the internal track (`draft` until the app was published once; dispatch
-  with `status: completed` after that). Dispatch inputs: `spur` internal | alpha (closed test) | production, `eintrag`.
+  AAB with the upload key, releases it on the internal track (`completed`) and then promotes it to `alpha` (closed
+  test). Automatic since AU-44 (22.12.2026): main is pushed only after a passed review. Production is never automatic.
+  Manual dispatch: default `internal`/`draft`, no promotion. Dispatch inputs: `spur` internal | alpha (closed test) | production, `eintrag`.
 - Secrets: `code/werkzeuge/github-secrets.sh` (entries `android-upload-schluessel`, `play-dienstkonto-datei` (full
   JSON; `google-play-dienstkonto` holds only the private key), `fcm-dienstkonto`, `play-integrity`).
 - First upload of a new app is manual in Play Console (AU-29, 12.12.2026): versionCode 688 signed locally with the upload
@@ -69,8 +70,8 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
 - The API refuses `edits.testers` on commit (403 „upgraded to use open or closed testing“) until „Google Groups“ is selected
   once in the Play Console; done for `alpha` (AU-33), `internal` has its own tester list there.
 - Order before the closed test: device trial over the internal track (registration = real Play Integrity verdict), then
-  submit the `alpha` release, then share the join link and one code per tester. CI uploads to `internal`; move a version to
-  `alpha` with `play-api.sh PUT /edits/<id>/tracks/alpha` (same versionCode, no second upload).
+  submit the `alpha` release, then share the join link and one code per tester. A push to main also promotes to
+  `alpha`; by hand: `play-api.sh PUT /edits/<id>/tracks/alpha` (same versionCode, no second upload).
 - Store listing saved with AU-37 approval (16.12.2026, AU-38). `code/werkzeuge/play-eintrag.sh` uploads texts and images
   without a new build; the default is a dry run (validated by Google, discarded). `--speichern` commits, and Google then
   sends the changes for review automatically, so run it only together with the submission of the closed test.
