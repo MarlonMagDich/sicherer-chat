@@ -131,8 +131,7 @@ impl Tippzustand {
         Some(e.tippt)
     }
 
-    /// The signal left only now (it waited for the account lock): the gap to the next one counts
-    /// from here, or the server would drop that one as too early.
+    /// The signal left only now (encrypting takes time): the gap to the next one counts from here, or the server would drop that one as too early.
     pub fn abgeschickt(&mut self, chat: &str, tippt: bool, jetzt: u64) {
         if let Some(Some((zeit, zustand))) = self.eigene.get_mut(chat).map(|e| &mut e.gesendet)
             && *zustand == tippt
@@ -192,32 +191,34 @@ impl Klient {
         }
     }
 
-    /// Sends the own signal of `gruppe` that is due now, if any (never queued or stored).
+    /// Sends the own signal of `gruppe` that is due now, if any (never queued or stored). What
+    /// is due is decided under the account lock, right before the dispatch: a caller that
+    /// waited there sees the signal sent meanwhile and keeps the gap to it.
     async fn tippen_faelliges(&self, gruppe: &str) -> Ergebnis<()> {
-        let jetzt = self.jetzt_ms();
-        let faellig = self
-            .tippen
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .senden_faellig(gruppe, jetzt);
-        let Some(tippt) = faellig else {
+        if !self.tippen_ist_faellig(gruppe) {
             return Ok(());
-        };
+        }
         let ausstehend = mit_lauf!(self, l, {
-            Ok::<_, KlientFehler>(
-                steuerung::tippen_senden(&mut l, gruppe, tippt)
-                    .await
-                    .ok()
-                    .flatten(),
-            )
-        })?;
-        if ausstehend.is_some() {
             let jetzt = self.jetzt_ms();
-            self.tippen
+            let faellig = self
+                .tippen
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .abgeschickt(gruppe, tippt, jetzt);
-        }
+                .senden_faellig(gruppe, jetzt);
+            let mut a = None;
+            if let Some(tippt) = faellig {
+                a = steuerung::tippen_senden(&mut l, gruppe, tippt)
+                    .await
+                    .ok()
+                    .flatten();
+                let jetzt = self.jetzt_ms();
+                self.tippen
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .abgeschickt(gruppe, tippt, jetzt);
+            }
+            Ok::<_, KlientFehler>(a)
+        })?;
         // Neither the caller nor the timer waits for the relay's answer: a slow reply must not
         // delay the next refresh or stop. It is still read, so a dead socket is noticed.
         if let Some(a) = ausstehend
@@ -228,6 +229,12 @@ impl Klient {
             });
         }
         Ok(())
+    }
+
+    fn tippen_ist_faellig(&self, gruppe: &str) -> bool {
+        let jetzt = self.jetzt_ms();
+        let z = self.tippen.lock().unwrap_or_else(|e| e.into_inner());
+        z.warten(gruppe, jetzt) == Some(0)
     }
 
     /// Starts the timer that refreshes the start and sends a held-back change, unless one
@@ -259,7 +266,17 @@ impl Klient {
                 let Some(ms) = warten else { return };
                 tokio::time::sleep(Duration::from_millis(ms.max(20))).await;
                 let Some(k) = schwach.upgrade() else { return };
-                let _ = k.tippen_faelliges(&gruppe).await;
+                // A closed socket is reopened here, without the account lock; the caller of
+                // `tippen` never waits for it. Failed: the signal is dropped below.
+                if k.tippen_ist_faellig(&gruppe) && !k.relais.ist_verbunden().await {
+                    let _ = k.ohne_sperre_verbinden().await;
+                }
+                if k.tippen_faelliges(&gruppe).await.is_err() {
+                    // Account locked: count the signal as dropped, so the timer does not spin.
+                    let jetzt = k.jetzt_ms();
+                    let mut z = k.tippen.lock().unwrap_or_else(|e| e.into_inner());
+                    let _ = z.senden_faellig(&gruppe, jetzt);
+                }
             }
         });
     }
@@ -298,6 +315,9 @@ impl Klient {
             .unwrap_or_else(|e| e.into_inner())
             .eingabe(&gruppe, tippt, jetzt);
         self.tippen_takt(gruppe.clone());
+        if !self.relais.ist_verbunden().await {
+            return Ok(()); // The timer connects and sends.
+        }
         self.tippen_faelliges(&gruppe).await
     }
 
