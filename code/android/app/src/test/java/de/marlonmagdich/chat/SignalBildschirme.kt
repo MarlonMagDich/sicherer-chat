@@ -1,10 +1,6 @@
 package de.marlonmagdich.chat
 
 import android.provider.Settings
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
@@ -13,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.unit.dp
 import de.marlonmagdich.chat.ansichten.Blase
 import de.marlonmagdich.chat.ansichten.EntsperrenAnsicht
 import de.marlonmagdich.chat.ansichten.QuittungKarte
@@ -48,7 +43,7 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
     fun haken() {
         val modell = ChatModell(k, "g")
         bild("haken") {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Blatt {
                 Blase(SignalKlient.nachricht("0", "Bist du schon da?", null), false, modell)
                 Sendestatus.entries.forEach { Blase(SignalKlient.nachricht(it.name, "Nachricht $it", it), false, modell) }
             }
@@ -64,7 +59,7 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
     @Test
     fun gerueste() {
         bild("gerueste") {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            Blatt {
                 Geruest(Geruestart.ZEILEN, anzahl = 2)
                 Geruest(Geruestart.KARTEN, anzahl = 2)
                 Geruest(Geruestart.BLASEN)
