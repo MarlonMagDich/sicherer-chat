@@ -1,5 +1,8 @@
 package de.marlonmagdich.chat.gestaltung
 
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -15,8 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -29,11 +35,23 @@ import androidx.compose.ui.unit.dp
 import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.Pulsieren
 
-/** „Animationen entfernen“ (accessibility) or animator duration 0: no pulsing. */
+/** „Animationen entfernen“ (accessibility) or animator duration 0: no pulsing. Follows changes while shown. */
 @Composable
 fun bewegungReduziert(): Boolean {
-    val c = LocalContext.current
-    return remember(c) { Settings.Global.getFloat(c.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    val r = LocalContext.current.contentResolver
+    fun lesen() = Settings.Global.getFloat(r, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    var reduziert by remember(r) { mutableStateOf(lesen()) }
+    DisposableEffect(r) {
+        val beobachter = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selbst: Boolean) {
+                reduziert = lesen()
+            }
+        }
+        r.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, beobachter)
+        reduziert = lesen()
+        onDispose { r.unregisterContentObserver(beobachter) }
+    }
+    return reduziert
 }
 
 /** Pulsing opacity (AE-23); a fixed one with reduced motion. */
