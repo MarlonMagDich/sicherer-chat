@@ -74,6 +74,8 @@ pub enum Stoerung {
     VerbindungHaengt = 3,
     /// `abholen` requests behave like [`Stoerung::Haengt`] (BA-33 R4: stale-epoch recovery).
     AbholenHaengt = 4,
+    /// `tippt` reaches the relay, but its reply is held until the hook changes.
+    TipptAntwortHaengt = 5,
 }
 
 /// The reply to a request sent with [`Relais::abschicken`], awaited with [`Relais::antwort`].
@@ -170,6 +172,7 @@ impl Relais {
             self.trennen().await;
             return Err(KlientFehler::netzwerk());
         }
+        let haengt = typ == "tippt" && s == Stoerung::TipptAntwortHaengt as u8;
         Ok(Ausstehend { rx, haengt })
     }
 
@@ -179,7 +182,9 @@ impl Relais {
             let _ = tokio::time::timeout(ZEITLIMIT, async {
                 while matches!(
                     self.stoerung.load(std::sync::atomic::Ordering::Relaxed),
-                    s if s == Stoerung::Haengt as u8 || s == Stoerung::AbholenHaengt as u8
+                    s if s == Stoerung::Haengt as u8
+                        || s == Stoerung::AbholenHaengt as u8
+                        || s == Stoerung::TipptAntwortHaengt as u8
                 ) {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }

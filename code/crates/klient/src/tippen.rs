@@ -201,9 +201,14 @@ impl Klient {
                     .flatten(),
             )
         })?;
-        // The relay's answer is awaited without the account lock.
-        if let Some(a) = ausstehend {
-            let _ = self.relais.antwort(a).await;
+        // Neither the caller nor the timer waits for the relay's answer: a slow reply must not
+        // delay the next refresh or stop. It is still read, so a dead socket is noticed.
+        if let Some(a) = ausstehend
+            && let Some(k) = self.selbst.upgrade()
+        {
+            tokio::spawn(async move {
+                let _ = k.relais.antwort(a).await;
+            });
         }
         Ok(())
     }
@@ -275,9 +280,8 @@ impl Klient {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .eingabe(&gruppe, tippt, jetzt);
-        let r = self.tippen_faelliges(&gruppe).await;
-        self.tippen_takt(gruppe);
-        r
+        self.tippen_takt(gruppe.clone());
+        self.tippen_faelliges(&gruppe).await
     }
 
     /// Names of the members typing in chat `gruppe` right now (empty while read receipts are
