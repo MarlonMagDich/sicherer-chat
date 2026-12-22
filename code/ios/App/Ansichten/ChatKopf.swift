@@ -152,7 +152,6 @@ struct RegelBogen: View {
                     if gespeichert {
                         Label("Gespeichert", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(Color.akzent)
-                            .accessibilityIdentifier("regel-gespeichert")
                     }
                     if modell.regel != nil {
                         Button("Standard verwenden") { Task { await speichern(nil) } }
@@ -163,8 +162,20 @@ struct RegelBogen: View {
             }
             .navigationTitle("Selbstlöschung für diesen Chat")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { abbrechen() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { abbrechen() } }
+                // The row in the form can lie below the visible part of the sheet (iPhone SE).
+                ToolbarItem(placement: .confirmationAction) {
+                    if gespeichert {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.akzent)
+                            .accessibilityLabel("Gespeichert")
+                            .accessibilityIdentifier("regel-gespeichert")
+                    }
+                }
+            }
             .onAppear {
+                // An open keyboard would cover most of the half-height sheet.
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 let r = modell.regel ?? modell.standardRegel ?? Regel(nachAnsehen: 86_400_000, ungesehen: 345_600_000)
                 nachAnsehen = r.nachAnsehen
                 ungesehen = r.ungesehen
