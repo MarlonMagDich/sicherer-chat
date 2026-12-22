@@ -92,26 +92,76 @@ const HALTEZEIT: Duration = Duration::from_secs(30);
 #[tokio::test(flavor = "multi_thread")]
 async fn tippen_ohne_antwort_des_relais() {
     let s = Testserver::starten().await;
-    let anna = s.konto("anna").await;
-    let (bert, _, netz) = s.konto_beobachtet("bert").await;
+    let (anna, ereignisse, _) = s.konto_beobachtet("anna").await;
+    let bert = s.konto("bert").await;
     let chat = kontakt(&anna, &bert).await;
+    let meldungen = || ereignisse.tippen.lock().unwrap().len();
     let tippt = || !anna.k.tippt_gerade(chat.clone()).is_empty();
-    let signale = || {
-        let g = netz.gesendet.lock().unwrap();
-        g.iter().filter(|r| r.contains(r#""typ":"tippt""#)).count()
-    };
     bert.k.einwerfen_stoeren(Stoerung::TipptAntwortHaengt);
     let start = std::time::Instant::now();
     bert.k.tippen(chat.clone(), true).await.unwrap();
     assert!(bis(|| async { tippt() }).await);
-    assert!(bis(|| async { signale() >= 2 }).await, "refreshed");
-    // From here Anna's clock lags, so nothing expires: only the stop can end the indicator.
+    // From here Anna's clock lags, so nothing expires: the next event can only be a received
+    // refresh, and only the stop can end the indicator.
+    anna.k.uhr_vorstellen(-60_000);
+    assert_eq!(meldungen(), 1);
+    assert!(bis(|| async { meldungen() == 2 }).await, "refresh received");
+    assert!(tippt());
+    // The refresh must not expire either.
     anna.k.uhr_vorstellen(-60_000);
     bert.k.tippen(chat.clone(), false).await.unwrap();
     assert!(bis(|| async { !tippt() }).await, "stop arrived");
     // The first reply is held until the relay timeout: all of this happened before it.
     assert!(start.elapsed() < HALTEZEIT, "{:?}", start.elapsed());
     bert.k.einwerfen_stoeren(Stoerung::Keine);
+}
+
+/// The first start waits for the account lock longer than the throttle gap; a stop follows
+/// meanwhile. The relay must not get both back to back (it would drop the stop).
+#[tokio::test(flavor = "multi_thread")]
+async fn stopp_waehrend_start_auf_kontosperre_wartet() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    let tippt = || !anna.k.tippt_gerade(chat.clone()).is_empty();
+    let tippen = |an: bool| {
+        let (k, c) = (bert.k.clone(), chat.clone());
+        tokio::spawn(async move { k.tippen(c, an).await })
+    };
+    let sperre = bert.k.offen_fuer_tests().await;
+    let start = tippen(true);
+    tokio::time::sleep(Duration::from_millis(3_500)).await;
+    let stopp = tippen(false);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(sperre);
+    start.await.unwrap().unwrap();
+    stopp.await.unwrap().unwrap();
+    // If a start got through, it must not expire: a lost stop would leave the indicator on.
+    for _ in 0..50 {
+        if tippt() {
+            anna.k.uhr_vorstellen(-60_000);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(bis(|| async { !tippt() }).await, "stop lost");
+    // The chat still signals normally.
+    bert.k.tippen(chat.clone(), true).await.unwrap();
+    assert!(bis(|| async { tippt() }).await);
+}
+
+/// A typing start with the relay socket closed reconnects and arrives.
+#[tokio::test(flavor = "multi_thread")]
+async fn tippen_verbindet_neu() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    bert.k.relais_trennen_fuer_tests().await;
+    assert!(!bert.k.relais_verbunden_fuer_tests().await);
+    bert.k.tippen(chat.clone(), true).await.unwrap();
+    assert!(bis(|| async { !anna.k.tippt_gerade(chat.clone()).is_empty() }).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -259,7 +309,7 @@ fn erlaubte_felder(typ: &str) -> &'static [&'static str] {
         "tippt" => &["id", "typ", "ziel", "postfach", "token", "daten"],
         "abholen" => &["id", "typ", "ziel", "postfach", "token", "leser", "ab"],
         "quittieren" => &["id", "typ", "ziel", "postfach", "token", "leser", "bis"],
-        _ => &[],
+        _ => panic!("unknown frame type {typ}"),
     }
 }
 
@@ -310,14 +360,14 @@ async fn nichts_lesbares_an_der_relaisgrenze() {
     let rahmen = netz.gesendet.lock().unwrap().clone();
     let (mut einwuerfe, mut tippt) = (0, 0);
     for r in &rahmen {
-        let v: serde_json::Value = serde_json::from_str(r).unwrap_or_default();
-        if let Some(typ) = v["typ"].as_str() {
-            for feld in v.as_object().unwrap().keys() {
-                assert!(
-                    erlaubte_felder(typ).contains(&feld.as_str()),
-                    "{typ}.{feld} in clear"
-                );
-            }
+        let v: serde_json::Value =
+            serde_json::from_str(r).unwrap_or_else(|_| panic!("not a relay frame: {r}"));
+        let typ = v["typ"].as_str().expect("frame without a type");
+        for feld in v.as_object().unwrap().keys() {
+            assert!(
+                erlaubte_felder(typ).contains(&feld.as_str()),
+                "{typ}.{feld} in clear"
+            );
         }
         let daten = v["daten"].as_str().map(|d| aus_b64(d).unwrap());
         match v["typ"].as_str() {
