@@ -42,6 +42,29 @@ import uniffi.klient.regelWahlNachAnsehen
 import uniffi.klient.regelWahlUngesehen
 
 
+/** Read receipts and typing for all chats (AE-23), with the group hint (AU-41). */
+@Composable
+fun QuittungenGlobal(modell: SicherheitsEinstellungen) {
+    val bereich = rememberCoroutineScope()
+    Karte(Modifier.testTag("quittungen-karte")) {
+        val quittungen = modell.quittungen
+        if (quittungen != null) {
+            Schalter(Quittungstexte.TITEL, quittungen, tag = "lesebestaetigungen") { an ->
+                bereich.launch { modell.quittungenSetzen(an) }
+            }
+        } else {
+            Fliesstext(Quittungstexte.TITEL)
+            Fehlerzeile(modell.quittungenFehler)
+            Knopf("Erneut versuchen", Modifier.testTag("lesebestaetigungen-laden"), Knopfart.ZWEIT) {
+                bereich.launch { modell.quittungenLaden() }
+            }
+        }
+        Fliesstext(Quittungstexte.GLOBAL, leise = true, klein = true)
+        Fliesstext(Quittungstexte.EINZELN, leise = true, klein = true)
+        Fliesstext(Quittungstexte.GRUPPE, leise = true, klein = true)
+    }
+}
+
 /**
  * Security cards of the settings: emergency passphrase, failed attempts, self-destruct default
  * and changing the passphrase. (Screen protection: [BildschirmschutzKarte].)
@@ -65,15 +88,7 @@ fun SicherheitsKarten(modell: SicherheitsEinstellungen) {
         Knopf("Notfall-Passphrase einstellen", Modifier.testTag("notfall-einstellen"), Knopfart.ZWEIT) { nav.zu(Ziel.Notfall) }
     }
     if (!modell.geladen) Geruest(Geruestart.KARTEN)
-    // Read receipts and typing for all chats (AE-23), with the group hint (AU-41).
-    if (modell.geladen) Karte(Modifier.testTag("quittungen-karte")) {
-        Schalter(Quittungstexte.TITEL, modell.quittungen, tag = "lesebestaetigungen") { an ->
-            bereich.launch { modell.quittungenSetzen(an) }
-        }
-        Fliesstext(Quittungstexte.GLOBAL, leise = true, klein = true)
-        Fliesstext(Quittungstexte.EINZELN, leise = true, klein = true)
-        Fliesstext(Quittungstexte.GRUPPE, leise = true, klein = true)
-    }
+    if (modell.geladen) QuittungenGlobal(modell)
     if (modell.geladen) Einstellungskarte(
         "Nach Fehlversuchen löschen",
         "Wird die Passphrase zu oft falsch eingegeben, löscht die App alle Daten auf diesem Gerät. Nach 4 Fehlversuchen musst du ohnehin immer länger warten.",

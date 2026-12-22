@@ -47,15 +47,25 @@ class SicherheitsEinstellungen(val klient: Klient) {
         private set
     var einladungenGeladen by mutableStateOf(false)
         private set
-    /** Global switch „Lesebestätigungen“ (AE-23). */
-    var quittungen by mutableStateOf(true)
+    /** Global switch „Lesebestätigungen“ (AE-23); `null` until its value was read. */
+    var quittungen: Boolean? by mutableStateOf(null)
+        private set
+    /** Why the switch is unavailable. */
+    var quittungenFehler: String? by mutableStateOf(null)
         private set
 
     /** Shows the new state at once; a failure reverts it. */
     suspend fun quittungenSetzen(an: Boolean) {
-        if (laeuft || an == quittungen) return
+        val vorher = quittungen ?: return
+        if (laeuft || an == vorher) return
         quittungen = an
-        if (!ausfuehren { klient.quittungenSetzen(an) }) quittungen = !an
+        if (!ausfuehren { klient.quittungenSetzen(an) }) quittungen = vorher
+    }
+
+    /** A failed read never guesses a value; one already read stays. */
+    suspend fun quittungenLaden() {
+        val f = fehlerVon("Die Einstellung konnte nicht geladen werden.") { quittungen = klient.quittungen() }
+        quittungenFehler = if (quittungen == null) f else null
     }
 
     suspend fun laden() {
@@ -63,7 +73,7 @@ class SicherheitsEinstellungen(val klient: Klient) {
         einstellungen = versuch { klient.einstellungen() }
         notfall = versuch { klient.notfallEingerichtet() } ?: false
         versuche = klient.fehlversuche()
-        quittungen = versuch { klient.quittungen() } ?: quittungen
+        quittungenLaden()
         blockierte = versuch { klient.blockierte() } ?: emptyList()
         geladen = true
     }

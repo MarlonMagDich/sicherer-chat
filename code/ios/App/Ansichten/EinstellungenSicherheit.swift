@@ -119,10 +119,17 @@ struct SicherheitsKarten: View {
     /// Read receipts and typing for all chats (AE-23), with the group hint (AU-41).
     @ViewBuilder private var quittungen: some View {
         VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-            Toggle(isOn: Binding(get: { modell.quittungen }, set: { an in Task { await modell.quittungenSetzen(an) } })) {
-                Label(Quittungstexte.titel, systemImage: "checkmark.message")
+            if let quittungen = modell.quittungen {
+                Toggle(isOn: Binding(get: { quittungen }, set: { an in Task { await modell.quittungenSetzen(an) } })) {
+                    Label(Quittungstexte.titel, systemImage: "checkmark.message")
+                }
+                .font(.kartentitel).disabled(modell.laeuft).accessibilityIdentifier("lesebestaetigungen")
+            } else {
+                Label(Quittungstexte.titel, systemImage: "checkmark.message").font(.kartentitel)
+                Fehlerzeile(text: modell.quittungenFehler)
+                Button("Erneut versuchen") { Task { await modell.quittungenLaden() } }
+                    .buttonStyle(.zweit).accessibilityIdentifier("lesebestaetigungen-laden")
             }
-            .font(.kartentitel).disabled(modell.laeuft).accessibilityIdentifier("lesebestaetigungen")
             Text(Quittungstexte.global).font(.info).foregroundStyle(Color.leise)
             Text(Quittungstexte.einzeln).font(.info).foregroundStyle(Color.leise)
             Text(Quittungstexte.gruppe).font(.info).foregroundStyle(Color.leise)

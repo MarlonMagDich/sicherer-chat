@@ -29,24 +29,37 @@ public final class SicherheitsEinstellungen {
     /// Values are there; before that the views show skeleton tiles (AE-23).
     public private(set) var geladen = false
     public private(set) var einladungenGeladen = false
-    /// Global switch „Lesebestätigungen“ (AE-23).
-    public private(set) var quittungen = true
+    /// Global switch „Lesebestätigungen“ (AE-23); `nil` until its value was read.
+    public private(set) var quittungen: Bool?
+    /// Why the switch is unavailable.
+    public private(set) var quittungenFehler: String?
 
     public func laden() async {
         name = (try? await klient.benutzername()) ?? ""
         einstellungen = try? await klient.einstellungen()
         notfall = (try? klient.notfallEingerichtet()) ?? false
         versuche = klient.fehlversuche()
-        quittungen = (try? await klient.quittungen()) ?? quittungen
+        await quittungenLaden()
         blockierte = (try? await klient.blockierte()) ?? []
         geladen = true
     }
 
     /// Shows the new state at once; a failure reverts it.
     public func quittungenSetzen(_ an: Bool) async {
-        guard !laeuft, an != quittungen else { return }
+        guard !laeuft, let vorher = quittungen, an != vorher else { return }
         quittungen = an
-        if !(await ausfuehren { try await klient.quittungenSetzen(an: an) }) { quittungen = !an }
+        if !(await ausfuehren { try await klient.quittungenSetzen(an: an) }) { quittungen = vorher }
+    }
+
+    /// A failed read never guesses a value; one already read stays.
+    public func quittungenLaden() async {
+        do {
+            quittungen = try await klient.quittungen()
+            quittungenFehler = nil
+        } catch {
+            quittungenFehler = quittungen == nil
+                ? Fehlertext.von(error, sonst: "Die Einstellung konnte nicht geladen werden.") : nil
+        }
     }
 
     public func einladungenLaden() async {

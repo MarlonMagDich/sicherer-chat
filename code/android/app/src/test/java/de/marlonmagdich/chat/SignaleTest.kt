@@ -7,6 +7,7 @@ import de.marlonmagdich.chat.logik.Entsperren
 import de.marlonmagdich.chat.logik.Pulsieren
 import de.marlonmagdich.chat.logik.Quittungstexte
 import de.marlonmagdich.chat.logik.Sendeanzeige
+import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
 import de.marlonmagdich.chat.logik.Texte
 import de.marlonmagdich.chat.logik.Tippdrossel
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.klient.Klient
 import uniffi.klient.Quittungseinstellung
 import uniffi.klient.Sendestatus
 import java.nio.file.Files
@@ -147,5 +149,46 @@ class SignaleTest {
         m.setzen(null)
         assertNull(k.wahl)
         assertEquals("follows the global switch again", false, m.einstellung?.an)
+    }
+
+    /** A failed first read shows an error instead of „on“; a value already read survives a failed reload. */
+    @Test
+    fun quittungenGlobal() = runBlocking {
+        val k = SignalKlient().apply { global = false; quittungenKaputt = true }
+        val m = SicherheitsEinstellungen(k)
+        m.laden()
+        assertTrue(m.geladen)
+        assertNull(m.quittungen)
+        assertNotNull(m.quittungenFehler)
+        m.quittungenSetzen(true)
+        assertFalse("unknown value cannot be switched", k.global)
+        k.quittungenKaputt = false
+        m.quittungenLaden()
+        assertEquals(false, m.quittungen)
+        assertNull(m.quittungenFehler)
+        k.quittungenKaputt = true
+        m.laden()
+        assertEquals(false, m.quittungen)
+        assertNull(m.quittungenFehler)
+    }
+
+    /** AE-23: the tap on „Neue Nachricht“ reloads the open chat, and only while unlocked. */
+    @Test
+    fun mitteilungGetippt() = runBlocking {
+        val a = AppModell(
+            AppModell.Konfiguration(server = "http://127.0.0.1:9", onion = null, verzeichnis = Files.createTempDirectory("signale").toFile()),
+            CoroutineScope(Dispatchers.Unconfined),
+        )
+        val k = SignalKlient()
+        fun setzen(name: String, art: Class<*>, wert: Any) =
+            AppModell::class.java.getDeclaredMethod(name, art).apply { isAccessible = true }.invoke(a, wert)
+        setzen("setKlient", Klient::class.java, k)
+        a.sicht.chatOffen("offen", "anna", false)
+        a.mitteilungGetippt()
+        assertTrue("locked: nothing", k.neuGeladen.isEmpty())
+        setzen("setPhase", AppModell.Phase::class.java, AppModell.Phase.Offen)
+        a.mitteilungGetippt()
+        assertEquals(listOf("offen"), k.neuGeladen)
+        assertEquals("offen", a.getipptGeladen)
     }
 }

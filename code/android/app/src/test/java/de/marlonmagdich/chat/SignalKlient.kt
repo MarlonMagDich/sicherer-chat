@@ -47,7 +47,18 @@ class SignalKlient : Klient(NoHandle) {
     override suspend fun erneutSenden(gruppe: String, nachricht: String) {
         erneut += nachricht
     }
-    override suspend fun quittungen() = global
+    var quittungenKaputt = false
+    val neuGeladen = mutableListOf<String>()
+    override suspend fun chatNeuLaden(gruppe: String) {
+        neuGeladen += gruppe
+    }
+    override suspend fun benutzername() = "anna"
+    override fun notfallEingerichtet() = false
+    override suspend fun blockierte() = emptyList<uniffi.klient.BlockiertAnsicht>()
+    override suspend fun quittungen() = if (quittungenKaputt) throw IllegalStateException() else global
+    override suspend fun quittungenSetzen(an: Boolean) {
+        global = an
+    }
     override suspend fun chatQuittungen(gruppe: String) = Quittungseinstellung(wahl ?: global, wahl, partnerAus)
     override suspend fun chatQuittungenSetzen(gruppe: String, an: Boolean?) {
         wahl = an

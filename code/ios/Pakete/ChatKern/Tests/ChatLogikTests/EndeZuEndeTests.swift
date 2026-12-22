@@ -113,9 +113,9 @@ final class EndeZuEndeTests: XCTestCase {
         // The global switch reaches every chat without its own choice.
         let global = SicherheitsEinstellungen(klient: k)
         await global.laden()
-        XCTAssertTrue(global.quittungen)
+        XCTAssertEqual(global.quittungen, true)
         await global.quittungenSetzen(false)
-        XCTAssertFalse(global.quittungen)
+        XCTAssertEqual(global.quittungen, false)
         await q.laden()
         XCTAssertFalse(q.standard)
         XCTAssertEqual(q.einstellung?.an, false)

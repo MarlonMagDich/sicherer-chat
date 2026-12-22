@@ -8,6 +8,9 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
     var wege: [Entsperrweg] = []
     var gespeichert: [NachrichtAnsicht] = []
     var sendeFehler = false
+    var global = false
+    var quittungenKaputt = false
+    var neuGeladen: [String] = []
     private var tor: AsyncStream<Void>.Continuation!
     private var warteschlange: AsyncStream<Void>.Iterator
 
@@ -27,6 +30,16 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
     override func fehlversuche() -> FehlversucheAnsicht {
         FehlversucheAnsicht(anzahl: 0, wartenMs: 0, loeschenNach: nil, hinweis: "")
     }
+    override func benutzername() async throws -> String { "anna" }
+    override func einstellungen() async throws -> Einstellungen { throw CancellationError() }
+    override func notfallEingerichtet() throws -> Bool { false }
+    override func blockierte() async throws -> [BlockiertAnsicht] { [] }
+    override func quittungen() async throws -> Bool {
+        if quittungenKaputt { throw CancellationError() }
+        return global
+    }
+    override func quittungenSetzen(an: Bool) async throws { global = an }
+    override func chatNeuLaden(gruppe: String) async throws { neuGeladen.append(gruppe) }
     override func chats() async throws -> [Chatzeile] { [] }
     override func nachrichten(gruppe: String) async throws -> [NachrichtAnsicht] { gespeichert }
     override func chatRegel(gruppe: String) async throws -> Regel { throw CancellationError() }
@@ -152,6 +165,42 @@ final class SignaleTests: XCTestCase {
         a.meldenChat("offen")
         XCTAssertEqual(a.chatStaende["offen"], 2)
         XCTAssertEqual(a.chatStaende["anderer"], 1)
+    }
+
+    /// A failed first read shows an error instead of „on“; a value already read survives a failed reload.
+    @MainActor func testQuittungenGlobal() async {
+        let k = FalscherKlient()
+        k.quittungenKaputt = true
+        let m = SicherheitsEinstellungen(klient: k)
+        await m.laden()
+        XCTAssertTrue(m.geladen)
+        XCTAssertNil(m.quittungen)
+        XCTAssertNotNil(m.quittungenFehler)
+        await m.quittungenSetzen(true)
+        XCTAssertFalse(k.global, "unknown value cannot be switched")
+        k.quittungenKaputt = false
+        await m.quittungenLaden()
+        XCTAssertEqual(m.quittungen, false)
+        XCTAssertNil(m.quittungenFehler)
+        k.quittungenKaputt = true
+        await m.laden()
+        XCTAssertEqual(m.quittungen, false)
+        XCTAssertNil(m.quittungenFehler)
+    }
+
+    /// AE-23: the tap on „Neue Nachricht“ reloads the open chat, and only while unlocked.
+    @MainActor func testMitteilungGetippt() async {
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil,
+                                               verzeichnis: FileManager.default.temporaryDirectory))
+        let k = FalscherKlient()
+        a.klient = k
+        a.sicht.chatOffen(gruppe: "offen", titel: "anna", istGruppe: false)
+        await a.mitteilungGetippt()
+        XCTAssertEqual(k.neuGeladen, [], "locked: nothing")
+        a.phase = .offen
+        await a.mitteilungGetippt()
+        XCTAssertEqual(k.neuGeladen, ["offen"])
+        XCTAssertEqual(a.getipptGeladen, "offen")
     }
 
     @MainActor private func bis(_ bedingung: () -> Bool) async {

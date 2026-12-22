@@ -1,8 +1,10 @@
 package de.marlonmagdich.chat
 
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,17 +14,22 @@ import androidx.compose.ui.test.performTextInput
 import de.marlonmagdich.chat.ansichten.Blase
 import de.marlonmagdich.chat.ansichten.EntsperrenAnsicht
 import de.marlonmagdich.chat.ansichten.QuittungKarte
+import de.marlonmagdich.chat.ansichten.QuittungenGlobal
 import de.marlonmagdich.chat.gestaltung.Blatt
 import de.marlonmagdich.chat.gestaltung.Geruest
+import de.marlonmagdich.chat.gestaltung.bewegungReduziert
 import de.marlonmagdich.chat.logik.ChatModell
 import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.Quittungstexte
+import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import uniffi.klient.Sendestatus
 import uniffi.klient.TorPhase
 import uniffi.klient.TorStatus
@@ -66,6 +73,39 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
             }
         }
         assertEquals(3, regel.onAllNodes(hasContentDescription("Wird geladen")).fetchSemanticsNodes().size)
+    }
+
+    /** The motion setting changes both ways while the screen stays composed. */
+    @Test
+    fun bewegungFolgtEinstellung() {
+        val r = RuntimeEnvironment.getApplication().contentResolver
+        var ruhig: Boolean? = null
+        bild(null) { ruhig = bewegungReduziert() }
+        assertEquals(true, ruhig)
+        for ((skala, erwartet) in listOf(1f to false, 0f to true)) {
+            Settings.Global.putFloat(r, Settings.Global.ANIMATOR_DURATION_SCALE, skala)
+            r.notifyChange(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null)
+            shadowOf(Looper.getMainLooper()).idle()
+            regel.waitForIdle()
+            assertEquals(erwartet, ruhig)
+        }
+    }
+
+    /** Unknown value: error and retry instead of a switch; the stored „off“ appears once it is read. */
+    @Test
+    fun quittungenNichtGeladen() {
+        k.global = false
+        k.quittungenKaputt = true
+        val m = SicherheitsEinstellungen(k)
+        runBlocking { m.laden() }
+        bild("quittungen-fehler") { Blatt { QuittungenGlobal(m) } }
+        assertFalse(da("lesebestaetigungen"))
+        assertTrue(da("fehler"))
+        k.quittungenKaputt = false
+        regel.onNodeWithTag("lesebestaetigungen-laden").performClick()
+        regel.waitForIdle()
+        regel.onNodeWithTag("lesebestaetigungen").assertIsOff()
+        assertFalse(da("fehler"))
     }
 
     @Test
