@@ -81,5 +81,7 @@
             android:name="com.google.firebase.provider.FirebaseInitProvider"
             android:authorities="${applicationId}.firebaseinitprovider"
             tools:node="remove" />
+        <!-- FE-06: clears a copied secret after 60 s even while the app is frozen. -->
+        <receiver android:name=".dienste.Zwischenablage$Leeren" android:exported="false" />
     </application>
 </manifest>
