@@ -291,6 +291,8 @@ pub fn wecken(z: &Zustand, p: &Postfach, absender: i64) {
         let z = z.clone();
         handle.spawn(async move {
             if anbieter.senden(&ziel, ton, jetzt).await == Zustellung::Abgelaufen {
+                // FE-05: a dropped subscription was invisible in the logs.
+                tracing::info!(geraet, art = %art, "push subscription expired, removed");
                 let _ = z.db().execute(
                     "DELETE FROM push_abos WHERE geraet = ?1 AND ziel = ?2",
                     params![geraet, ziel],

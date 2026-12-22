@@ -92,6 +92,18 @@ class BenachrichtigungenBildschirme(private val geraet: String, qualifier: Strin
         assertFalse(da("benachrichtigungen-ohne-google"))
     }
 
+    /** FE-05: a failed server registration is shown instead of failing silently. */
+    @Test
+    fun anmeldungFehlt() {
+        Shadows.shadowOf(c).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        app.pushAnmeldungFehlt = true
+        ansicht("benachrichtigungen-anmeldung-fehlt")
+        assertTrue(da("benachrichtigungen-anmeldung-fehlt"))
+        app.pushAnmeldungFehlt = false
+        regel.waitForIdle()
+        assertFalse(da("benachrichtigungen-anmeldung-fehlt"))
+    }
+
     /** The phone size of the acceptance check (390×844 dp), dark and light. */
     @Test
     fun telefon390() {

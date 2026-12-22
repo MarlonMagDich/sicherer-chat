@@ -116,6 +116,8 @@ fun BenachrichtigungenAnsicht(app: AppModell) {
                     }
                 } else if (app.pushFehler) {
                     Warnkasten(Benachrichtigungen.OHNE_GOOGLE, Modifier.testTag("benachrichtigungen-ohne-google"))
+                } else if (app.pushAnmeldungFehlt) {
+                    Warnkasten(Benachrichtigungen.ANMELDUNG_FEHLT, Modifier.testTag("benachrichtigungen-anmeldung-fehlt"))
                 }
             }
             if (Benachrichtigungen.an) {

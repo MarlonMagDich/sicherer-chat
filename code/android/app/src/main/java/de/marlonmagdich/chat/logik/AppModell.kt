@@ -78,6 +78,9 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     /** Google gave no push token at the last try (shown in the settings, retried in the foreground). */
     var pushFehler by mutableStateOf(false)
 
+    /** Token known, but the server registration failed (FE-05). */
+    var pushAnmeldungFehlt by mutableStateOf(false)
+
     /** Tor is still bootstrapping (progress bar above the screens, D-34). */
     val torLaedt: Boolean get() = tor?.let { it.phase == TorPhase.STARTET || it.phase == TorPhase.BLOCKIERT } ?: false
 
@@ -167,7 +170,9 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
             return
         }
         val t = pushToken ?: return
-        versuch { k.pushSetzen("fcm", t, "standard") }
+        // FE-05: a failed registration was silent, so the device never got pushes and nobody
+        // could tell. Shown in the settings and retried when the app comes to the foreground.
+        pushAnmeldungFehlt = versuch { k.pushSetzen("fcm", t, "standard") } == null
     }
 
     /** „Benachrichtigungen“ switched on or off (BA-30): stored on the device, server updated right away. */
