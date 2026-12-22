@@ -113,7 +113,8 @@ struct RegelBogen: View {
         speichert = false
         guard ok else { fehler = "Das hat nicht geklappt."; return }
         gespeichert = true
-        try? await Task.sleep(for: .milliseconds(900))
+        // Slow CI simulators query the screen less than once per second.
+        try? await Task.sleep(for: .milliseconds(Start.uiTest ? 5000 : 900))
         schliessen()
     }
 

@@ -133,6 +133,7 @@ final class AblaufTests: XCTestCase {
             app.sheets.buttons["Speichern"].firstMatch.tap()
             XCTAssertTrue(app.descendants(matching: .any)["regel-gespeichert"].waitForExistence(timeout: 30))
             XCTAssertTrue(speichern.waitForNonExistence(timeout: 10), "Bogen bleibt offen")
+            XCTAssertTrue(app.buttons["regel-oeffnen"].label.contains("1 Stunde nach dem Lesen"), "Löschdauer nicht übernommen")
         }
     }
 
