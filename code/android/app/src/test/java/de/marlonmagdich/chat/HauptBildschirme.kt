@@ -341,7 +341,7 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
 
             // Contact detail with device badge, safety number.
             klickOhneScroll("kontakt-info")
-            regel.waitUntil(30_000) { da("geraetestufe") }
+            regel.waitUntil(30_000) { da("geraetestufe") && da("chat-lesebestaetigungen") }
             bildRuhig("kontakt-detail")
             klick("sicherheitsnummer-oeffnen")
             regel.waitUntil(30_000) { da("sicherheitsnummer") }
