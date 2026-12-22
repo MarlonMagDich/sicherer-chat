@@ -304,10 +304,12 @@ pub fn gelesen_anwenden(
         return Ok(false);
     };
     // Any `gelesen` tells the member's setting (BA-33 R3: unknown counts as off).
+    // A chat stored before that starts with the members whose setting it can prove.
+    let (an_von, aus_von) = (&c.gelesen_durch, &c.quittungen_aus_von);
     let erstmals = c
         .quittungen_bekannt
-        .as_mut()
-        .is_some_and(|b| b.insert(wer.clone()));
+        .get_or_insert_with(|| an_von.keys().chain(aus_von).cloned().collect())
+        .insert(wer.clone());
     if !an {
         // Its typing indicator goes at once, not only with the expiry.
         tippen_beendet(l, c, t, absender);
@@ -431,7 +433,7 @@ pub async fn tippen_senden(
     chat_sichern(l, &c)?;
     let mut a = t.ziel();
     a["daten"] = json!(b64(&daten));
-    l.relais.abschicken(l.api, l.e, "tippt", a).await.map(Some)
+    l.relais.abschicken_offen("tippt", a).await.map(Some)
 }
 
 /// Most `tippt` between two stored messages of this device: half the MLS forward distance

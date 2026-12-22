@@ -191,8 +191,9 @@ pub struct Chat {
     #[serde(default)]
     pub quittungen_aus_von: std::collections::BTreeSet<String>,
     /// Members (account identity) whose „Lesebestätigungen“ setting has arrived (any
-    /// `gelesen`); the others count as off (BA-33 R3). `None` for chats stored before that:
-    /// every member counts as known there.
+    /// `gelesen`); the others count as off (BA-33 R3). `None` for chats stored before that,
+    /// until the first `gelesen`: a contact counts as on there, a group member only once a
+    /// receipt of it is stored.
     #[serde(default)]
     pub quittungen_bekannt: Option<std::collections::BTreeSet<String>>,
     /// `tippt` signals encrypted since this device's last stored message: each one uses a

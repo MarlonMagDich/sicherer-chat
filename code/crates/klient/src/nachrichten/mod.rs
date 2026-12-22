@@ -258,9 +258,11 @@ pub fn lesegrenze<'c>(
             .filter(|m| {
                 !m.eigen
                     && !c.quittungen_aus_von.contains(&m.identitaet)
-                    && c.quittungen_bekannt
-                        .as_ref()
-                        .is_none_or(|b| b.contains(&m.identitaet))
+                    && match &c.quittungen_bekannt {
+                        Some(b) => b.contains(&m.identitaet),
+                        // Stored before the field existed: only a receipt proves „on“.
+                        None => c.gelesen_durch.contains_key(&m.identitaet),
+                    }
             })
             .map(|m| m.identitaet.clone())
             .collect(),
