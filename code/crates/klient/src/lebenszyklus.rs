@@ -42,9 +42,8 @@ impl Klient {
         if self.relais.ist_verbunden().await {
             return;
         }
-        if let Ok(mut e) = self.offen().await {
-            let _ = self.relais.sicherstellen(&self.api, &mut e).await;
-        }
+        // BA-33 R4: the slow connect runs without the account lock.
+        let _ = self.ohne_sperre_verbinden().await;
     }
 
     pub(crate) fn tor_ruhen(&self, ruhig: bool) {

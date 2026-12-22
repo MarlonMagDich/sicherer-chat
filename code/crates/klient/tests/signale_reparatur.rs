@@ -153,8 +153,8 @@ async fn an_aus_wird_unabhaengig_abgeglichen() {
     let chat2 = kontakt(&anna2, &bert).await;
     anna2.k.quittungen_setzen(false).await.unwrap();
     anna2.k.quittungen_setzen(true).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(!partner_aus(&bert, &chat2).await);
+    // Both signals go out through the background outbox (BA-33 R4): wait for the result.
+    assert!(bis(|| async { !partner_aus(&bert, &chat2).await }).await);
     let n2 = bert
         .k
         .senden(chat2.clone(), "Hallo".into(), false)
@@ -637,4 +637,141 @@ async fn gekoppeltes_geraet_quittung_nur_fuer_genannte() {
     assert!(
         bis(|| async { status(&anna, &chat, &frueh.id).await == Some(Sendestatus::Gelesen) }).await
     );
+}
+
+/// Round 4 (BA-33 R4): every failed attempt resends the bytes prepared for the head of the
+/// outbox, so an outage with more attempts than the ratchet's forward limit does not leave
+/// a gap the recipient cannot skip.
+#[tokio::test(flavor = "multi_thread")]
+async fn lange_stoerung_verbraucht_keine_generationen() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    anna.k.abholen(chat.clone()).await.unwrap();
+    bert.k.abholen(chat.clone()).await.unwrap();
+
+    anna.k.einwerfen_stoeren(Stoerung::Offline);
+    let erste = anna
+        .k
+        .senden(chat.clone(), "Erste".into(), false)
+        .await
+        .unwrap();
+    assert_ne!(erste.sendestatus, Some(Sendestatus::Gesendet));
+    // Each drain attempt tries the queued head and fails again.
+    for _ in 0..(kern::gruppe::MAX_VORAUS + 100) {
+        anna.k.ausgang_fuer_tests(chat.clone()).await;
+    }
+    anna.k.einwerfen_stoeren(Stoerung::Keine);
+    anna.k
+        .senden(chat.clone(), "Wieder da".into(), false)
+        .await
+        .unwrap();
+    bert.k.abholen(chat.clone()).await.unwrap();
+    let m = bert.k.nachrichten(chat.clone()).await.unwrap();
+    assert!(
+        m.iter().any(|n| n.text == "Erste"),
+        "first message decrypts"
+    );
+    assert!(m.iter().any(|n| n.text == "Wieder da"));
+}
+
+/// Enqueueing and reading stay immediate while the background outbox waits on the network.
+async fn bleibt_bedienbar(g: &Geraet, chat: &str, text: &str) -> String {
+    let schnell = Duration::from_secs(3);
+    let n = tokio::time::timeout(
+        schnell,
+        g.k.senden_im_hintergrund(chat.to_owned(), text.into(), false),
+    )
+    .await
+    .expect("enqueue not blocked")
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let zwei = tokio::time::timeout(
+        schnell,
+        g.k.senden_im_hintergrund(chat.to_owned(), format!("{text} 2"), false),
+    )
+    .await
+    .expect("second enqueue not blocked by the waiting worker")
+    .unwrap();
+    let liste = tokio::time::timeout(schnell, g.k.nachrichten(chat.to_owned()))
+        .await
+        .expect("reading not blocked")
+        .unwrap();
+    assert!(liste.iter().any(|m| m.id == n.id) && liste.iter().any(|m| m.id == zwei.id));
+    n.id
+}
+
+async fn gesendet(g: &Geraet, chat: &str, id: &str) -> bool {
+    g.k.nachrichten(chat.to_owned())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|n| n.id == id)
+        .and_then(|n| n.sendestatus)
+        == Some(Sendestatus::Gesendet)
+}
+
+/// Round 4, finding 2a: a stalled reconnect of the background outbox holds no lock.
+#[tokio::test(flavor = "multi_thread")]
+async fn haengender_verbindungsaufbau_blockiert_nichts() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    anna.k.abholen(chat.clone()).await.unwrap();
+
+    anna.k.relais_trennen_fuer_tests().await;
+    anna.k.einwerfen_stoeren(Stoerung::VerbindungHaengt);
+    let id = bleibt_bedienbar(&anna, &chat, "Eins").await;
+    anna.k.einwerfen_stoeren(Stoerung::Keine);
+    assert!(bis(|| gesendet(&anna, &chat, &id)).await);
+}
+
+/// Round 4, finding 2b: a pending Welcome is awaited without the lock as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn haengendes_welcome_blockiert_nichts() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    anna.k.abholen(chat.clone()).await.unwrap();
+
+    anna.k
+        .welcome_einreihen_fuer_tests(chat.clone(), "AAAA".into(), "AAAA".into())
+        .await
+        .unwrap();
+    anna.k.einwerfen_stoeren(Stoerung::Haengt);
+    let vorher = anna.k.einwuerfe_fuer_tests();
+    bleibt_bedienbar(&anna, &chat, "Eins").await;
+    assert!(anna.k.einwuerfe_fuer_tests() > vorher, "welcome in flight");
+    anna.k.einwerfen_stoeren(Stoerung::Keine);
+}
+
+/// Round 4, finding 2c: the fetch after `epoche_veraltet` waits for its reply unlocked, and
+/// the queue drains once the relay answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn haengende_epochenerholung_blockiert_nichts() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let chat = kontakt(&anna, &bert).await;
+    anna.k.abholen(chat.clone()).await.unwrap();
+    bert.k.abholen(chat.clone()).await.unwrap();
+
+    // Bert's update commit (policy due after 7 days) moves the chat to a new epoch that
+    // Anna has not fetched.
+    anna.k.relais_trennen_fuer_tests().await;
+    bert.k.uhr_vorstellen(8 * 24 * 3600 * 1000);
+    bert.k
+        .senden(chat.clone(), "Vor dem Commit".into(), false)
+        .await
+        .unwrap();
+    anna.k.einwerfen_stoeren(Stoerung::AbholenHaengt);
+    let id = bleibt_bedienbar(&anna, &chat, "Nach dem Commit").await;
+    anna.k.einwerfen_stoeren(Stoerung::Keine);
+    assert!(bis(|| gesendet(&anna, &chat, &id)).await);
+    bert.k.abholen(chat.clone()).await.unwrap();
+    let b = bert.k.nachrichten(chat.clone()).await.unwrap();
+    assert!(b.iter().any(|n| n.text == "Nach dem Commit"));
 }

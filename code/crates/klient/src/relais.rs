@@ -70,6 +70,10 @@ pub enum Stoerung {
     Offline = 1,
     /// Waits until the hook changes, then fails with a network error.
     Haengt = 2,
+    /// Opening the socket waits until the hook changes, then fails (BA-33 R4).
+    VerbindungHaengt = 3,
+    /// `abholen` requests behave like [`Stoerung::Haengt`] (BA-33 R4: stale-epoch recovery).
+    AbholenHaengt = 4,
 }
 
 /// The reply to a request sent with [`Relais::abschicken`], awaited with [`Relais::antwort`].
@@ -119,6 +123,22 @@ impl Relais {
         typ: &str,
         felder: Value,
     ) -> Ergebnis<Ausstehend> {
+        self.abschicken_mit(Some((api, e)), typ, felder).await
+    }
+
+    /// As [`Self::abschicken`], but only over an open socket: never connects, so it never
+    /// waits for the network. The background outbox uses it under the account lock and
+    /// connects beforehand with [`Self::verbinden_ohne_konto`] (BA-33 R4).
+    pub async fn abschicken_offen(&self, typ: &str, felder: Value) -> Ergebnis<Ausstehend> {
+        self.abschicken_mit(None, typ, felder).await
+    }
+
+    async fn abschicken_mit(
+        &self,
+        api_e: Option<(&Api, &mut Entsperrt)>,
+        typ: &str,
+        felder: Value,
+    ) -> Ergebnis<Ausstehend> {
         let mut nachricht = match felder {
             Value::Object(m) => m,
             Value::Null => Map::new(),
@@ -128,16 +148,18 @@ impl Relais {
             self.einwuerfe
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        let haengt = typ == "einwerfen" && {
-            let s = self.stoerung.load(std::sync::atomic::Ordering::Relaxed);
-            if s == Stoerung::Offline as u8 {
-                return Err(KlientFehler::netzwerk());
-            }
-            s == Stoerung::Haengt as u8
-        };
+        let s = self.stoerung.load(std::sync::atomic::Ordering::Relaxed);
+        if typ == "einwerfen" && s == Stoerung::Offline as u8 {
+            return Err(KlientFehler::netzwerk());
+        }
+        let haengt = (typ == "einwerfen" && s == Stoerung::Haengt as u8)
+            || (typ == "abholen" && s == Stoerung::AbholenHaengt as u8);
         nachricht.insert("typ".into(), json!(typ));
         let nachricht = Value::Object(nachricht);
-        let tx = self.verbunden(api, e).await?;
+        let tx = match api_e {
+            Some((api, e)) => self.verbunden(api, e).await?,
+            None => self.offene().await?,
+        };
         let (ok, rx) = oneshot::channel();
         if haengt {
             // Never handed to the socket: the hook stands in for a relay that does not answer.
@@ -155,9 +177,10 @@ impl Relais {
     pub async fn antwort(&self, a: Ausstehend) -> Ergebnis<Value> {
         if a.haengt {
             let _ = tokio::time::timeout(ZEITLIMIT, async {
-                while self.stoerung.load(std::sync::atomic::Ordering::Relaxed)
-                    == Stoerung::Haengt as u8
-                {
+                while matches!(
+                    self.stoerung.load(std::sync::atomic::Ordering::Relaxed),
+                    s if s == Stoerung::Haengt as u8 || s == Stoerung::AbholenHaengt as u8
+                ) {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
             })
@@ -233,6 +256,79 @@ impl Relais {
         }
     }
 
+    /// The open socket, or a network error (no connecting).
+    async fn offene(&self) -> Ergebnis<mpsc::UnboundedSender<Auftrag>> {
+        let z = self.zustand.lock().await;
+        match &z.verbindung {
+            Some(v) if !v.tx.is_closed() => Ok(v.tx.clone()),
+            _ => Err(KlientFehler::netzwerk()),
+        }
+    }
+
+    /// Opens the socket with a copied session `token`, without the account (BA-33 R4): the
+    /// slow part (Tor, TLS, login round trip) runs while nobody holds the account lock or the
+    /// relay state. `Ok(false)`: no or expired session, the caller logs in the usual way
+    /// ([`Self::sicherstellen`] under the account lock). Respects the reconnect delay.
+    pub async fn verbinden_ohne_konto(&self, api: &Api, token: Option<String>) -> Ergebnis<bool> {
+        {
+            let z = self.zustand.lock().await;
+            if z.verbindung.as_ref().is_some_and(|v| !v.tx.is_closed()) {
+                return Ok(true);
+            }
+            if z.nicht_vor.is_some_and(|t| Instant::now() < t) {
+                return Err(KlientFehler::netzwerk());
+            }
+        }
+        let Some(token) = token else {
+            return Ok(false);
+        };
+        let ergebnis = async {
+            self.verbindung_abwarten().await?;
+            let mut kanal = api.transport().kanal("/api/ws").await?;
+            Self::anmelden(kanal.as_mut(), Some(&token)).await?;
+            Ok::<_, KlientFehler>(kanal)
+        }
+        .await;
+        let mut z = self.zustand.lock().await;
+        match ergebnis {
+            Ok(kanal) => {
+                z.versuch = 0;
+                z.nicht_vor = None;
+                if z.verbindung.as_ref().is_some_and(|v| !v.tx.is_closed()) {
+                    // Someone else connected meanwhile: keep theirs.
+                    return Ok(true);
+                }
+                let (tx, rx) = mpsc::unbounded_channel();
+                let aufgabe = tokio::spawn(schleife(kanal, rx, self.ereignisse.clone()));
+                z.verbindung = Some(Verbindung { tx, aufgabe });
+                Ok(true)
+            }
+            Err(f) if f.code() == Some("nicht_angemeldet") => Ok(false),
+            Err(f) => {
+                if matches!(f, KlientFehler::Netzwerk { .. }) {
+                    z.nicht_vor = Some(Instant::now() + wartezeit(z.versuch, zufall01()));
+                    z.versuch = z.versuch.saturating_add(1);
+                }
+                Err(f)
+            }
+        }
+    }
+
+    /// Test hook [`Stoerung::VerbindungHaengt`]: waits until it changes, then fails.
+    async fn verbindung_abwarten(&self) -> Ergebnis<()> {
+        let haengt = || {
+            self.stoerung.load(std::sync::atomic::Ordering::Relaxed)
+                == Stoerung::VerbindungHaengt as u8
+        };
+        if !haengt() {
+            return Ok(());
+        }
+        while haengt() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Err(KlientFehler::netzwerk())
+    }
+
     async fn verbunden(
         &self,
         api: &Api,
@@ -271,6 +367,7 @@ impl Relais {
         if e.server.token().is_none() {
             crate::sitzung::anmelden(api, e).await?;
         }
+        self.verbindung_abwarten().await?;
         let mut kanal = api.transport().kanal("/api/ws").await?;
         match Self::anmelden(kanal.as_mut(), e.server.token()).await {
             Err(f) if f.code() == Some("nicht_angemeldet") => {

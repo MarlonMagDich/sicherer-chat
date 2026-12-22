@@ -147,6 +147,7 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         quittungen_aus_von: Default::default(),
         quittungen_bekannt: Some(Default::default()),
         tippt_seit_einwurf: 0,
+        vorbereitet: None,
         folge: 0,
     })
 }
@@ -575,18 +576,35 @@ impl Klient {
             return Ok(());
         }
         match ereignis {
-            None => mit_lauf!(self, l, {
-                fegen(&mut l)?;
-                for g in teilnahme::alle_chats(l.e)? {
-                    let mut c = chat_laden(&l, &g)?;
-                    let t = teilnahme::teilnahme(l.e, &g)?;
-                    if senden::hat_ausgang(&l, &c, &t)? {
-                        let _ = senden::ausgang_jetzt(&mut l, &mut c).await;
-                        chat_sichern(&mut l, &c)?;
+            None => {
+                // Chats with a queue go to the background outbox, which waits for the network
+                // without the account lock (BA-33 R4); only the account chat drains here.
+                let anstossen = mit_lauf!(self, l, {
+                    async {
+                        fegen(&mut l)?;
+                        let mut anstossen = Vec::new();
+                        for g in teilnahme::alle_chats(l.e)? {
+                            let mut c = chat_laden(&l, &g)?;
+                            let t = teilnahme::teilnahme(l.e, &g)?;
+                            if !senden::hat_ausgang(&l, &c, &t)? {
+                                continue;
+                            }
+                            if t.ist_konto() {
+                                let _ = senden::ausgang_jetzt(&mut l, &mut c).await;
+                                chat_sichern(&mut l, &c)?;
+                            } else {
+                                anstossen.push(g);
+                            }
+                        }
+                        Ok::<_, KlientFehler>(anstossen)
                     }
+                    .await
+                })?;
+                for g in anstossen {
+                    self.ausgang_anstossen(g);
                 }
                 Ok(())
-            }),
+            }
             Some(v) => {
                 let ziel = v.get("ziel").and_then(Value::as_str).unwrap_or("");
                 match v.get("typ").and_then(Value::as_str) {
@@ -594,15 +612,12 @@ impl Klient {
                         let Some(p) = v.get("postfach").and_then(Value::as_str) else {
                             return Ok(());
                         };
-                        mit_lauf!(self, l, {
-                            if let Some(g) = teilnahme::zu_postfach(l.e, p)? {
-                                let mut c = chat_laden(&l, &g)?;
-                                let r = empfangen::abholen_jetzt(&mut l, &mut c).await;
-                                chat_sichern(&mut l, &c)?;
-                                r?;
-                            }
-                            Ok(())
-                        })
+                        // The fetch waits for its replies without the account lock (BA-33 R4).
+                        let g = mit_lauf!(self, l, teilnahme::zu_postfach(l.e, p))?;
+                        match g {
+                            Some(g) => self.ohne_sperre_abholen(&g).await,
+                            None => Ok(()),
+                        }
                     }
                     Some("neu") => mit_lauf!(
                         self,
@@ -672,8 +687,16 @@ impl Klient {
             laeuft.insert(gruppe.clone(), false);
         }
         tokio::spawn(async move {
+            let mut fehlversuche = 0u32;
             loop {
-                let _ = k.ausgang_durchlauf(&gruppe).await;
+                let r = k.ausgang_durchlauf(&gruppe).await;
+                // Network gone (connect failed or stalled): retry with the relay's backoff
+                // instead of waiting for the next sweep (BA-33 R4), a few times.
+                if matches!(r, Err(KlientFehler::Netzwerk { .. })) && fehlversuche < 5 {
+                    tokio::time::sleep(crate::relais::wartezeit(fehlversuche, 0.5)).await;
+                    fehlversuche += 1;
+                    continue;
+                }
                 let mut laeuft = k.ausgang_laeuft.lock().unwrap_or_else(|e| e.into_inner());
                 match laeuft.get_mut(&gruppe) {
                     Some(nochmal) if *nochmal => *nochmal = false,
@@ -693,6 +716,7 @@ impl Klient {
     async fn ausgang_durchlauf(&self, gruppe: &str) -> Ergebnis<()> {
         let mut versuch = 0;
         loop {
+            self.ohne_sperre_verbinden().await?;
             let unterwegs = mit_lauf!(self, l, {
                 async {
                     if teilnahme::teilnahme(l.e, gruppe)?.ist_konto() {
@@ -721,11 +745,94 @@ impl Klient {
                 .await
             );
             self.relais.ausgang_freigeben(gruppe);
-            let weiter = weiter?;
-            if !weiter {
+            match weiter? {
+                senden::Weiter::Naechster => {}
+                senden::Weiter::Abholen => self.ohne_sperre_abholen(gruppe).await?,
+            }
+        }
+    }
+
+    /// Opens the relay socket without holding the account lock while the network is slow
+    /// (BA-33 R4): the session token is copied under a short lock; only a missing or expired
+    /// session logs in under the lock as before.
+    pub(crate) async fn ohne_sperre_verbinden(&self) -> Ergebnis<()> {
+        if self.relais.ist_verbunden().await {
+            return Ok(());
+        }
+        let token = {
+            let o = self.offen().await?;
+            o.server.token().map(str::to_owned)
+        };
+        if self.relais.verbinden_ohne_konto(&self.api, token).await? {
+            return Ok(());
+        }
+        mit_lauf!(self, l, l.relais.sicherstellen(l.api, l.e).await)
+    }
+
+    /// Fetch whose network waits happen without the account lock (BA-33 R4: stale-epoch
+    /// recovery of the outbox, server pushes): request built and reply applied under the
+    /// lock, both requests sent and awaited without it.
+    async fn ohne_sperre_abholen(&self, gruppe: &str) -> Ergebnis<()> {
+        loop {
+            let Some(anfrage) = mit_lauf!(self, l, empfangen::abholen_vorbereiten(&mut l, gruppe))?
+            else {
+                return Ok(());
+            };
+            let antwort = self.ohne_sperre_anfrage("abholen", anfrage).await;
+            let (quittung, mehr) = mit_lauf!(
+                self,
+                l,
+                empfangen::abholen_einbuchen(&mut l, gruppe, antwort).await
+            )?;
+            if let Some(q) = quittung {
+                let a = self.ohne_sperre_anfrage("quittieren", q).await?;
+                mit_lauf!(self, l, empfangen::quittung_einbuchen(&mut l, gruppe, &a))?;
+            }
+            if !mehr {
                 return Ok(());
             }
         }
+    }
+
+    /// One relay request without the account lock. In the background other runs close the
+    /// socket after themselves (BA-20), so a socket gone before sending is opened again
+    /// (twice at most).
+    async fn ohne_sperre_anfrage(&self, typ: &str, felder: Value) -> Ergebnis<Value> {
+        let mut versuch = 0;
+        loop {
+            self.ohne_sperre_verbinden().await?;
+            match self.relais.abschicken_offen(typ, felder.clone()).await {
+                Ok(a) => return self.relais.antwort(a).await,
+                Err(KlientFehler::Netzwerk { .. }) if versuch < 2 => versuch += 1,
+                Err(f) => return Err(f),
+            }
+        }
+    }
+
+    /// Drains `gruppe` once no background deposit of it is in flight any more (up to three
+    /// rounds), for calls that report the deposit (BA-33 R4).
+    pub(crate) async fn nachsenden(&self, gruppe: &str) {
+        let _ = self.nachsenden_runden(gruppe).await;
+    }
+
+    async fn nachsenden_runden(&self, gruppe: &str) -> Ergebnis<()> {
+        for _ in 0..3 {
+            self.ausgang_abwarten(gruppe).await;
+            let fertig: Ergebnis<bool> = mit_lauf!(self, l, {
+                async {
+                    if l.relais.ausgang_belegt(gruppe) {
+                        return Ok(false);
+                    }
+                    let _ = senden::ausgang(&mut l, gruppe).await;
+                    Ok(true)
+                }
+                .await
+            });
+            if !matches!(fertig, Ok(false)) {
+                return Ok(());
+            }
+        }
+        Ok(())
     }
 
     /// Waits (at most the relay timeout) until no background deposit of `gruppe` is in flight.
@@ -776,6 +883,35 @@ impl Klient {
     #[doc(hidden)]
     pub fn einwerfen_stoeren(&self, s: crate::relais::Stoerung) {
         self.relais.stoeren(s);
+    }
+
+    /// One synchronous drain attempt of chat `gruppe` (tests, BA-33 R4).
+    #[doc(hidden)]
+    pub async fn ausgang_fuer_tests(&self, gruppe: String) {
+        let _: Ergebnis<()> =
+            async { mit_lauf!(self, l, senden::ausgang(&mut l, &gruppe).await) }.await;
+    }
+
+    /// Closes the relay socket without locking (tests, BA-33 R4).
+    #[doc(hidden)]
+    pub async fn relais_trennen_fuer_tests(&self) {
+        self.relais.trennen().await;
+    }
+
+    /// Queues a Welcome for a device inbox in chat `gruppe` (tests, BA-33 R4).
+    #[doc(hidden)]
+    pub async fn welcome_einreihen_fuer_tests(
+        &self,
+        gruppe: String,
+        postfach: String,
+        daten: String,
+    ) -> Ergebnis<()> {
+        mit_lauf!(self, l, {
+            let mut c = chat_laden(&l, &gruppe)?;
+            c.welcome_ausgang
+                .push(inhalt::Umschlagziel { postfach, daten });
+            chat_sichern(&mut l, &c)
+        })
     }
 
     /// Number of `einwerfen` requests this client started (tests).

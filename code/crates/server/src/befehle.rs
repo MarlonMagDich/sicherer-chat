@@ -113,9 +113,15 @@ pub(crate) fn ausfuehren(z: &Zustand, v: &mut Verbindung, b: &Befehl) -> Result<
             let geloescht = quittieren(&mut z.db(), &p, &leser, bis, fenster, heute)?;
             // Group items gone after all acks: tell subscribers (the sender's „zugestellt“).
             if geloescht > 0 && p.art == art::GRUPPE {
-                let _ = z.neu.send(p);
+                let _ = z.neu.send(p.clone());
             }
-            Ok(json!({ "geloescht": geloescht }))
+            let mut a = json!({ "geloescht": geloescht });
+            if p.art == art::GRUPPE {
+                // BA-33 R4: the ack itself can complete delivery (the reader's own device is
+                // the last one), so the reader learns it without another fetch.
+                a["zugestellt_bis"] = json!(zugestellt_bis(&z.db(), &p)?);
+            }
+            Ok(a)
         }
         "tippt" => tippt(z, &s, v, b),
         _ => Err(Fehler::Ungueltig("typ")),

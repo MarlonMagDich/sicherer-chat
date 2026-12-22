@@ -310,18 +310,34 @@ fn nachricht_gesendet(
 
 /// Encrypts `inhalt` for the chat (the sender ratchet advances and is saved) and builds the
 /// `einwerfen` request, plus the number of `tippt` encrypted before it (see [`seq_verbuchen`]).
-fn einwurf_bauen(l: &mut Lauf<'_>, c: &Chat, inhalt: &Value) -> Ergebnis<(Value, u32)> {
+fn einwurf_bauen(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<(Value, u32)> {
     let g = aus_b64(&c.gruppe)?;
+    let epoche = l.e.kern.epoche(&g)?;
+    if let Some(v) = &c.vorbereitet
+        && v.inhalt == *inhalt
+        && v.epoche == epoche
+    {
+        // Same item, same epoch: resend the stored bytes (BA-33 R4). If the first attempt did
+        // arrive, receivers drop the duplicate as undecryptable.
+        return Ok((v.einwurf.clone(), v.tippt_vorher));
+    }
     let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
     let daten = l.e.kern.senden(&g, &inhalt.to_string().into_bytes())?;
-    let epoche = l.e.kern.epoche(&g)?;
     let erwartet = l.e.kern.mitglieder(&g)?.len();
-    konto::speichern(l.e)?;
     let mut a = t.ziel();
     a["epoche"] = json!(epoche);
     a["commit"] = json!(false);
     a["erwartet"] = json!(erwartet);
     a["daten"] = json!(b64(&daten));
+    c.vorbereitet = Some(super::inhalt::Vorbereitet {
+        inhalt: inhalt.clone(),
+        epoche,
+        einwurf: a.clone(),
+        tippt_vorher: c.tippt_seit_einwurf,
+    });
+    // Ratchet state and the kept bytes are stored together, before anything leaves.
+    chat_sichern(l, c)?;
+    konto::speichern(l.e)?;
     Ok((a, c.tippt_seit_einwurf))
 }
 
@@ -334,6 +350,7 @@ fn seq_verbuchen(c: &mut Chat, a: &Value, tippt_vorher: u32) -> Ergebnis<u64> {
         .and_then(Value::as_u64)
         .ok_or_else(|| KlientFehler::server("intern"))?;
     c.tippt_seit_einwurf = c.tippt_seit_einwurf.saturating_sub(tippt_vorher);
+    c.vorbereitet = None;
     c.eigene_seqs.push(seq);
     let n = c.eigene_seqs.len();
     if n > MAX_EIGENE_SEQS {
@@ -346,7 +363,21 @@ fn seq_verbuchen(c: &mut Chat, a: &Value, tippt_vorher: u32) -> Ergebnis<u64> {
 /// What the background outbox deposits in one round trip.
 pub enum Posten {
     Steuer(Value),
-    Nachricht { id: String, einmal: bool },
+    Nachricht {
+        id: String,
+        einmal: bool,
+    },
+    /// A pending Welcome for a new member's device (BA-33 R4: its reply is awaited without
+    /// the account lock too).
+    Welcome(super::inhalt::Umschlagziel),
+}
+
+/// What the background outbox does after booking a reply.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Weiter {
+    Naechster,
+    /// `epoche_veraltet`: fetch first (split like a deposit, [`super::empfangen::abholen_schicken`]).
+    Abholen,
 }
 
 /// A deposit on its way: encrypted and sent under the account lock, its reply awaited
@@ -369,7 +400,16 @@ pub async fn naechster(l: &mut Lauf<'_>, gruppe: &str) -> Ergebnis<Option<Unterw
 }
 
 async fn naechster_in(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<Option<Unterwegs>> {
-    welcomes_senden(l, c).await?;
+    if let Some(u) = c.welcome_ausgang.first().cloned() {
+        let a = json!({ "ziel": "geraet", "postfach": u.postfach, "daten": u.daten });
+        let ausstehend = l.relais.abschicken_offen("einwerfen", a).await?;
+        l.relais.ausgang_belegen(&c.gruppe);
+        return Ok(Some(Unterwegs {
+            posten: Posten::Welcome(u),
+            ausstehend,
+            tippt_vorher: 0,
+        }));
+    }
     let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
     if c.beendet || c.gestoert {
         wartende_aufgeben(l, c);
@@ -406,7 +446,8 @@ async fn naechster_in(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<Option<Unterwe
         return Ok(None);
     };
     let (a, tippt_vorher) = einwurf_bauen(l, c, &inhalt)?;
-    let ausstehend = l.relais.abschicken(l.api, l.e, "einwerfen", a).await?;
+    // Over the open socket only: the worker connected without the lock (BA-33 R4).
+    let ausstehend = l.relais.abschicken_offen("einwerfen", a).await?;
     // Still under the lock: no other drain path can pick up this item from here on.
     l.relais.ausgang_belegen(&c.gruppe);
     Ok(Some(Unterwegs {
@@ -417,7 +458,8 @@ async fn naechster_in(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<Option<Unterwe
 }
 
 /// Locked step after the reply of [`naechster`]: books the result on the chat as it is now
-/// (it may have changed meanwhile). `Ok(true)`: go on with the next item.
+/// (it may have changed meanwhile). An `epoche_veraltet` reply asks the worker to fetch
+/// ([`Weiter::Abholen`]) instead of fetching here under the lock (BA-33 R4).
 pub async fn verbuchen(
     l: &mut Lauf<'_>,
     gruppe: &str,
@@ -425,11 +467,18 @@ pub async fn verbuchen(
     tippt_vorher: u32,
     antwort: Ergebnis<Value>,
     versuch: &mut u32,
-) -> Ergebnis<bool> {
+) -> Ergebnis<Weiter> {
     l.relais.ausgang_freigeben(gruppe);
     let mut c = chat_laden(l, gruppe)?;
-    let r = match antwort {
-        Ok(a) => {
+    let r = match (antwort, posten) {
+        (Ok(_), Posten::Welcome(u)) => {
+            if let Some(p) = c.welcome_ausgang.iter().position(|x| *x == u) {
+                c.welcome_ausgang.remove(p);
+            }
+            Ok(Weiter::Naechster)
+        }
+        (Err(f), Posten::Welcome(_)) => Err(f),
+        (Ok(a), posten) => {
             let seq = seq_verbuchen(&mut c, &a, tippt_vorher)?;
             match posten {
                 Posten::Steuer(i) => {
@@ -440,35 +489,33 @@ pub async fn verbuchen(
                 Posten::Nachricht { id, einmal } => {
                     nachricht_gesendet(l, &mut c, &id, einmal, seq)?;
                 }
+                Posten::Welcome(_) => {}
             }
             *versuch = 0;
-            Ok(true)
+            Ok(Weiter::Naechster)
         }
-        Err(f) if f.code() == Some("nicht_gefunden") => {
+        (Err(f), _) if f.code() == Some("nicht_gefunden") => {
             c.beendet = true;
             wartende_aufgeben(l, &mut c);
             Err(f)
         }
-        Err(f) if f.code() == Some("epoche_veraltet") && *versuch < 3 => {
+        (Err(f), _) if f.code() == Some("epoche_veraltet") && *versuch < 3 => {
             *versuch += 1;
-            abholen_jetzt(l, &mut c).await.map(|_| true)
+            Ok(Weiter::Abholen)
         }
-        Err(f) => match posten {
-            Posten::Nachricht { id, .. } if endgueltig(&f) => {
-                if let Some(n) = c.nachrichten.iter_mut().find(|n| n.id == id) {
-                    n.fehler = true;
-                }
-                l.geaendert.insert(c.gruppe.clone());
-                Ok(true)
+        (Err(f), Posten::Nachricht { id, .. }) if endgueltig(&f) => {
+            if let Some(n) = c.nachrichten.iter_mut().find(|n| n.id == id) {
+                n.fehler = true;
             }
-            _ => Err(f),
-        },
+            l.geaendert.insert(c.gruppe.clone());
+            Ok(Weiter::Naechster)
+        }
+        (Err(f), _) => Err(f),
     };
     chat_sichern(l, &c)?;
     r
 }
 
-/// Encrypt → deposit; returns the seq. `epoche_veraltet`: process commits, encrypt again.
 async fn einwerfen_inhalt(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<u64> {
     einwerfen_geprueft(l, c, inhalt, false)
         .await?

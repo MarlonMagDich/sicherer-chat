@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::inhalt::{Chat, Chatregel, Einmal, Inhalt, Nachricht, Zustellung, regel_uebernehmen};
 use super::teilnahme::{self, Partner, Teilnahme};
-use super::{Lauf, chat_sichern, steuerung};
+use super::{Lauf, chat_laden, chat_sichern, steuerung};
 use crate::api::{aus_b64, b64};
 use crate::fehler::Ergebnis;
 use crate::gruppen::liste::{self, gruppenname_sauber, mitglieder_gruppieren};
@@ -45,18 +45,11 @@ pub fn fluechtig_verarbeiten(l: &mut Lauf<'_>, c: &mut Chat, daten: &[u8]) -> Er
 }
 
 async fn abholen_basis(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
-    if c.beendet {
-        return Ok(());
-    }
-    token_auffrischen(l, &c.gruppe)?;
     loop {
-        let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
-        let mut anfrage = t.ziel();
-        anfrage["leser"] = json!(c.leser);
-        // Muted: the server stops waking this device for the chat (BA-30, AU-30).
-        if crate::stumm::ist_stumm(l.e, &c.gruppe) {
-            anfrage["stumm"] = json!(true);
+        if c.beendet {
+            return Ok(());
         }
+        let anfrage = abholen_anfrage(l, c)?;
         let a = match l.relais.anfrage(l.api, l.e, "abholen", anfrage).await {
             Ok(a) => a,
             Err(f) if f.code() == Some("nicht_gefunden") => {
@@ -66,61 +59,149 @@ async fn abholen_basis(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
             }
             Err(f) => return Err(f),
         };
-        let eintraege = a
-            .get("eintraege")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let mut geaendert = false;
-        let mut letzte = None;
-        for x in &eintraege {
-            let Some(seq) = x.get("seq").and_then(Value::as_u64) else {
-                continue;
-            };
-            letzte = Some(seq);
-            if c.eigene_seqs.contains(&seq) {
-                continue;
-            }
-            let daten = x.get("daten").and_then(Value::as_str).unwrap_or("");
-            let commit = x.get("commit").and_then(Value::as_bool) == Some(true);
-            if commit && c.offener_commit.as_ref().is_some_and(|o| o.daten == daten) {
-                // Our own commit whose answer was lost: it won.
-                commit_bestaetigt(l, c).await?;
-                geaendert = true;
-                continue;
-            }
-            let Ok(d) = aus_b64(daten) else { continue };
-            let epoche = x.get("epoche").and_then(Value::as_u64);
-            if verarbeiten(l, c, &d, commit, epoche, false)? {
-                geaendert = true;
-            }
-        }
-        if let Some(bis) = a.get("zugestellt_bis").and_then(Value::as_u64) {
-            for n in &mut c.nachrichten {
-                if n.zustand == Some(Zustellung::Gesendet) && n.seq.is_some_and(|s| s <= bis) {
-                    n.zustand = Some(Zustellung::Zugestellt);
-                    geaendert = true;
-                }
-            }
-        }
-        match letzte {
-            Some(bis) => {
-                // Kern state and chat first, then the ack: an acked item is never lost.
-                konto::speichern(l.e)?;
+        let (quittung, mehr) = eintraege_verarbeiten(l, c, &a).await?;
+        if let Some(q) = quittung {
+            let a = l.relais.anfrage(l.api, l.e, "quittieren", q).await?;
+            if zugestellt_uebernehmen(c, &a) {
                 chat_sichern(l, c)?;
-                // Ack with the fetch token: its epoch window covers exactly the items just read.
-                let mut q = t.ziel();
-                q["leser"] = json!(c.leser);
-                q["bis"] = json!(bis);
-                l.relais.anfrage(l.api, l.e, "quittieren", q).await?;
             }
-            None if geaendert => chat_sichern(l, c)?,
-            None => {}
         }
-        if letzte.is_none() || a.get("mehr").and_then(Value::as_bool) != Some(true) {
+        if !mehr {
             return Ok(());
         }
     }
+}
+
+/// The `abholen` request for chat `c` (token refreshed first).
+fn abholen_anfrage(l: &mut Lauf<'_>, c: &Chat) -> Ergebnis<Value> {
+    token_auffrischen(l, &c.gruppe)?;
+    let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
+    let mut anfrage = t.ziel();
+    anfrage["leser"] = json!(c.leser);
+    // Muted: the server stops waking this device for the chat (BA-30, AU-30).
+    if crate::stumm::ist_stumm(l.e, &c.gruppe) {
+        anfrage["stumm"] = json!(true);
+    }
+    Ok(anfrage)
+}
+
+/// Applies one `abholen` reply and stores kern state and chat. Returns the `quittieren`
+/// request to send afterwards (only once everything read is stored: an acked item is never
+/// lost) and whether the server has more.
+async fn eintraege_verarbeiten(
+    l: &mut Lauf<'_>,
+    c: &mut Chat,
+    a: &Value,
+) -> Ergebnis<(Option<Value>, bool)> {
+    // The ack uses the token of the fetch: its epoch window covers exactly the items read.
+    let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
+    let eintraege = a
+        .get("eintraege")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut geaendert = false;
+    let mut letzte = None;
+    for x in &eintraege {
+        let Some(seq) = x.get("seq").and_then(Value::as_u64) else {
+            continue;
+        };
+        letzte = Some(seq);
+        if c.eigene_seqs.contains(&seq) {
+            continue;
+        }
+        let daten = x.get("daten").and_then(Value::as_str).unwrap_or("");
+        let commit = x.get("commit").and_then(Value::as_bool) == Some(true);
+        if commit && c.offener_commit.as_ref().is_some_and(|o| o.daten == daten) {
+            // Our own commit whose answer was lost: it won.
+            commit_bestaetigt(l, c).await?;
+            geaendert = true;
+            continue;
+        }
+        let Ok(d) = aus_b64(daten) else { continue };
+        let epoche = x.get("epoche").and_then(Value::as_u64);
+        if verarbeiten(l, c, &d, commit, epoche, false)? {
+            geaendert = true;
+        }
+    }
+    if zugestellt_uebernehmen(c, a) {
+        geaendert = true;
+    }
+    let Some(bis) = letzte else {
+        if geaendert {
+            chat_sichern(l, c)?;
+        }
+        return Ok((None, false));
+    };
+    // Kern state and chat first, then the ack.
+    konto::speichern(l.e)?;
+    chat_sichern(l, c)?;
+    let mut q = t.ziel();
+    q["leser"] = json!(c.leser);
+    q["bis"] = json!(bis);
+    let mehr = a.get("mehr").and_then(Value::as_bool) == Some(true);
+    Ok((Some(q), mehr))
+}
+
+/// Marks own messages up to the reply's `zugestellt_bis` (of `abholen` or `quittieren`) as
+/// delivered. True if one changed.
+pub fn zugestellt_uebernehmen(c: &mut Chat, a: &Value) -> bool {
+    let Some(bis) = a.get("zugestellt_bis").and_then(Value::as_u64) else {
+        return false;
+    };
+    let mut geaendert = false;
+    for n in &mut c.nachrichten {
+        if n.zustand == Some(Zustellung::Gesendet) && n.seq.is_some_and(|s| s <= bis) {
+            n.zustand = Some(Zustellung::Zugestellt);
+            geaendert = true;
+        }
+    }
+    geaendert
+}
+
+/// Applies the reply of a `quittieren` sent without the lock (BA-33 R4).
+pub fn quittung_einbuchen(l: &mut Lauf<'_>, gruppe: &str, a: &Value) -> Ergebnis<()> {
+    let mut c = chat_laden(l, gruppe)?;
+    if zugestellt_uebernehmen(&mut c, a) {
+        chat_sichern(l, &c)?;
+    }
+    Ok(())
+}
+
+/// Fetch without holding the account lock while waiting (BA-33 R4), step 1 under the lock:
+/// the `abholen` request for chat `gruppe` (`None`: chat ended). Sending and waiting happen
+/// outside the lock.
+pub fn abholen_vorbereiten(l: &mut Lauf<'_>, gruppe: &str) -> Ergebnis<Option<Value>> {
+    let c = chat_laden(l, gruppe)?;
+    if c.beendet {
+        return Ok(None);
+    }
+    abholen_anfrage(l, &c).map(Some)
+}
+
+/// Step 2 under the lock: applies the reply. Returns the `quittieren` request (sent by the
+/// caller without the lock, after everything read is stored) and whether to fetch again.
+pub async fn abholen_einbuchen(
+    l: &mut Lauf<'_>,
+    gruppe: &str,
+    antwort: Ergebnis<Value>,
+) -> Ergebnis<(Option<Value>, bool)> {
+    let mut c = chat_laden(l, gruppe)?;
+    let a = match antwort {
+        Ok(a) => a,
+        Err(f) if f.code() == Some("nicht_gefunden") => {
+            c.beendet = true;
+            chat_sichern(l, &c)?;
+            return Ok((None, false));
+        }
+        Err(f) => return Err(f),
+    };
+    let (q, mehr) = eintraege_verarbeiten(l, &mut c, &a).await?;
+    if !mehr {
+        crate::gruppen::nach_abholen(l, &mut c).await?;
+    }
+    chat_sichern(l, &c)?;
+    Ok((q, mehr))
 }
 
 /// One group item; true if the chat changed. Undecryptable or foreign items are dropped –

@@ -472,7 +472,7 @@ async fn senden_mit(
     text: String,
     einmal: bool,
 ) -> Ergebnis<Vec<crate::nachrichten::NachrichtAnsicht>> {
-    crate::nachrichten::mit_lauf!(k, l, {
+    let neu = crate::nachrichten::mit_lauf!(k, l, {
         // Inner block so that a failed upload still finishes the run (queued ones are sent).
         let r: Ergebnis<Vec<crate::nachrichten::inhalt::Nachricht>> = async {
             crate::nachrichten::teilnahme::teilnahme(l.e, &gruppe)?;
@@ -494,7 +494,12 @@ async fn senden_mit(
         }
         .await;
         let _ = crate::nachrichten::senden::ausgang(&mut l, &gruppe).await;
-        let neu = r?;
+        r
+    })?;
+    // BA-33 R4: a deposit of the background outbox in flight owns the queue and made the
+    // drain above skip; wait for it (without the lock) and drain the rest, like `senden`.
+    k.nachsenden(&gruppe).await;
+    crate::nachrichten::mit_lauf!(k, l, {
         let c = chat_laden(&l, &gruppe)?;
         let jetzt = l.jetzt();
         Ok(neu

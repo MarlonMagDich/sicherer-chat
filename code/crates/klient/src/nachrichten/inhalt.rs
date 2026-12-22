@@ -199,6 +199,11 @@ pub struct Chat {
     /// sender-ratchet generation an offline member never sees (bounded below `MAX_VORAUS`).
     #[serde(default)]
     pub tippt_seit_einwurf: u32,
+    /// The deposit last encrypted for the head of the outbox (BA-33 R4): a retry in the same
+    /// epoch resends these bytes instead of encrypting again, so an outage does not use up
+    /// sender-ratchet generations an offline member would have to skip.
+    #[serde(default)]
+    pub vorbereitet: Option<Vorbereitet>,
     /// Last [`Nachricht::folge`] handed out.
     #[serde(default)]
     pub folge: u64,
@@ -722,4 +727,14 @@ mod tests {
             100
         ));
     }
+}
+
+/// An encrypted deposit kept for retries (see [`Chat::vorbereitet`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vorbereitet {
+    /// The plaintext item it encrypts.
+    pub inhalt: Value,
+    pub epoche: u64,
+    pub einwurf: Value,
+    pub tippt_vorher: u32,
 }
