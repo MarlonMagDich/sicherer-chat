@@ -95,7 +95,7 @@ final class RegistrierungTests: XCTestCase {
         XCTAssertTrue(a.torBereit, "local test server without Tor")
         a.meldenTor(TorStatus(phase: .startet, prozent: 30, text: "…", art: nil, details: ""))
         XCTAssertTrue(a.torLaedt)
-        XCTAssertFalse(a.torBereit, "FE-02: no unlock before Tor is connected")
+        XCTAssertFalse(a.torBereit, "the app opens only once Tor is connected")
         a.meldenTor(TorStatus(phase: .fehler, prozent: 30, text: "…", art: .zeitlimit, details: ""))
         XCTAssertFalse(a.torBereit)
         a.meldenTor(TorStatus(phase: .bereit, prozent: 100, text: "Verbunden über Tor.", art: nil, details: ""))
@@ -129,23 +129,25 @@ final class RegistrierungTests: XCTestCase {
         XCTAssertEqual(t.hilfe.count, 5)
     }
 
-    /// T10: every load ends with the indicator off, also when the server is unreachable.
+    /// Every load ends the skeleton, also when the server is unreachable.
     @MainActor func testLadenEndetImmer() async {
         let a = app()
         a.starten()
         let k = a.klient!
         let chats = Chatliste(klient: k)
+        XCTAssertFalse(chats.geladen)
         await chats.laden()
-        XCTAssertFalse(chats.istLaden)
+        XCTAssertTrue(chats.geladen)
         let kontakte = KontakteModell(klient: k)
         await kontakte.laden()
-        XCTAssertFalse(kontakte.istLaden)
+        XCTAssertTrue(kontakte.geladen)
         let chat = ChatModell(klient: k, gruppe: "unbekannt")
+        XCTAssertFalse(chat.geladen)
         await chat.abholen()
-        XCTAssertFalse(chat.istLaden)
+        XCTAssertTrue(chat.geladen)
         let einstellungen = SicherheitsEinstellungen(klient: k)
         await einstellungen.laden()
-        XCTAssertFalse(einstellungen.istLaden)
+        XCTAssertTrue(einstellungen.geladen)
     }
 
     @MainActor func testFormularRegeln() async throws {

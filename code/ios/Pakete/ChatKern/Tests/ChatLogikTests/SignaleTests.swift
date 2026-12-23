@@ -1,0 +1,335 @@
+import Foundation
+import Klient
+import XCTest
+@testable import ChatLogik
+
+/// Core stand-in: answers only what these tests need; `freigeben` lets a held-back send finish.
+private final class FalscherKlient: Klient, @unchecked Sendable {
+    var wege: [Entsperrweg] = []
+    var gespeichert: [NachrichtAnsicht] = []
+    var sendeFehler = false
+    var global = false
+    var quittungenKaputt = false
+    var lesungen = 0
+    /// Holds reads back; they answer with the value from their start.
+    var lesesperre = false
+    var neuGeladen: [String] = []
+    private var tor: AsyncStream<Void>.Continuation!
+    private var warteschlange: AsyncStream<Void>.Iterator
+
+    init() {
+        var c: AsyncStream<Void>.Continuation!
+        let s = AsyncStream<Void> { c = $0 }
+        warteschlange = s.makeAsyncIterator()
+        super.init(noHandle: NoHandle())
+        tor = c
+    }
+
+    required init(unsafeFromHandle handle: UInt64) { fatalError("not used") }
+
+    func freigeben() { tor.yield() }
+
+    override func entsperrwege() throws -> [Entsperrweg] { wege }
+    override func fehlversuche() -> FehlversucheAnsicht {
+        FehlversucheAnsicht(anzahl: 0, wartenMs: 0, loeschenNach: nil, hinweis: "")
+    }
+    override func benutzername() async throws -> String { "anna" }
+    override func einstellungen() async throws -> Einstellungen { throw CancellationError() }
+    override func notfallEingerichtet() throws -> Bool { false }
+    override func blockierte() async throws -> [BlockiertAnsicht] { [] }
+    override func quittungen() async throws -> Bool {
+        let wert = global
+        lesungen += 1
+        while lesesperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        if quittungenKaputt { throw CancellationError() }
+        return wert
+    }
+    override func quittungenSetzen(an: Bool) async throws { global = an }
+    var wahl: Bool?
+    var partnerAus = false
+    var chatLesungen = 0
+    /// Holds reads (the first n) or the write of one chat back; reads answer with the value from their start.
+    var chatLesesperre = 0
+    var schreibsperre = false
+    var schreibFehler = false
+    override func chatQuittungen(gruppe: String) async throws -> Quittungseinstellung {
+        let wert = Quittungseinstellung(an: wahl ?? global, eigeneWahl: wahl, partnerAus: partnerAus)
+        chatLesungen += 1
+        let nummer = chatLesungen
+        while nummer <= chatLesesperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        return wert
+    }
+    override func chatQuittungenSetzen(gruppe: String, an: Bool?) async throws {
+        while schreibsperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        if schreibFehler { throw CancellationError() }
+        wahl = an
+    }
+    override func chatNeuLaden(gruppe: String) async throws { neuGeladen.append(gruppe) }
+    override func chats() async throws -> [Chatzeile] { [] }
+    override func nachrichten(gruppe: String) async throws -> [NachrichtAnsicht] { gespeichert }
+    override func chatRegel(gruppe: String) async throws -> Regel { throw CancellationError() }
+    override func sendenImHintergrund(gruppe: String, text: String, einmal: Bool) async throws -> NachrichtAnsicht {
+        _ = await warteschlange.next()
+        if sendeFehler { throw CancellationError() }
+        let n = SignaleTests.nachricht(id: "kern-\(gespeichert.count)", text: text, status: .sendet)
+        gespeichert.append(n)
+        return n
+    }
+}
+
+/// Typing, ticks, pulsing, skeletons, start prompt (BA-34/T09).
+final class SignaleTests: XCTestCase {
+    static func nachricht(id: String = "n", text: String = "Hallo", status: Sendestatus?) -> NachrichtAnsicht {
+        NachrichtAnsicht(id: id, eigen: status != nil, text: text, zeitMs: 1, zustand: nil, sendestatus: status,
+                         absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false,
+                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false)
+    }
+
+    func testTippdrossel() {
+        var d = Tippdrossel()
+        let t = ContinuousClock.now
+        XCTAssertFalse(d.faellig(tippt: false, jetzt: t), "nothing typed yet")
+        XCTAssertTrue(d.faellig(tippt: true, jetzt: t))
+        XCTAssertFalse(d.faellig(tippt: true, jetzt: t + .milliseconds(500)))
+        XCTAssertTrue(d.faellig(tippt: true, jetzt: t + .milliseconds(1100)))
+        XCTAssertTrue(d.faellig(tippt: false, jetzt: t + .milliseconds(1200)), "stop goes out at once")
+        XCTAssertFalse(d.faellig(tippt: false, jetzt: t + .seconds(9)))
+    }
+
+    func testTipptText() {
+        XCTAssertNil(Texte.tippt([], gruppe: true))
+        XCTAssertEqual(Texte.tippt(["jonas"], gruppe: false), "tippt…")
+        XCTAssertEqual(Texte.tippt(["jonas"], gruppe: true), "jonas tippt…")
+        XCTAssertEqual(Texte.tippt(["jonas", "mia"], gruppe: true), "jonas und mia tippen…")
+        XCTAssertEqual(Texte.tippt(["a", "b", "c"], gruppe: true), "3 Personen tippen…")
+    }
+
+    func testHaken() {
+        let erwartet: [(Sendestatus, String, Bool)] = [
+            (.sendet, "Wird gesendet", true), (.gesendet, "Gesendet", false),
+            (.gelesen, "Gelesen", false), (.fehler, "Nicht gesendet", false),
+        ]
+        for (status, text, pulsiert) in erwartet {
+            let a = Sendeanzeige(Self.nachricht(status: status))
+            XCTAssertEqual(a?.text, text)
+            XCTAssertEqual(a?.pulsiert, pulsiert, text)
+        }
+        XCTAssertNil(Sendeanzeige(Self.nachricht(status: nil)), "received messages have no ticks")
+    }
+
+    func testPulsierenOhneBewegung() {
+        XCTAssertEqual(Pulsieren.ziel(an: true, ruhig: false), Pulsieren.dunkel)
+        XCTAssertEqual(Pulsieren.ziel(an: true, ruhig: true), Pulsieren.ruhend, "reduce motion: one fixed opacity")
+        XCTAssertEqual(Pulsieren.ziel(an: false, ruhig: false), Pulsieren.hell)
+        XCTAssertEqual(Pulsieren.ziel(an: false, ruhig: true), Pulsieren.hell)
+        XCTAssertEqual(Pulsieren.deckkraft(nach: 0), Pulsieren.hell, accuracy: 0.001)
+        XCTAssertEqual(Pulsieren.deckkraft(nach: Pulsieren.dauer), Pulsieren.dunkel, accuracy: 0.001)
+        XCTAssertEqual(Pulsieren.deckkraft(nach: 2 * Pulsieren.dauer), Pulsieren.hell, accuracy: 0.001)
+    }
+
+    func testQuittungstexte() {
+        XCTAssertEqual(Quittungstexte.wahl(standard: true).map(\.1), ["Standard (an)", "An", "Aus"])
+        XCTAssertEqual(Quittungstexte.wahl(standard: false).map(\.1), ["Standard (aus)", "An", "Aus"])
+        XCTAssertEqual(Quittungstexte.wahl(standard: true).map(\.0), [nil, true, false])
+    }
+
+    /// The message shows (pulsing) and the field is free while the core still holds the first one.
+    @MainActor func testOptimistischSenden() async {
+        let k = FalscherKlient()
+        let chat = ChatModell(klient: k, gruppe: "g")
+        chat.entwurf = "Eins"
+        let eins = Task { await chat.senden() }
+        await bis { chat.anzeige.count == 1 }
+        XCTAssertEqual(chat.entwurf, "")
+        XCTAssertTrue(ChatModell.istVorlaeufig(chat.anzeige[0]))
+        XCTAssertEqual(Sendeanzeige(chat.anzeige[0])?.pulsiert, true)
+        chat.entwurf = "Zwei"
+        XCTAssertTrue(chat.sendenMoeglich, "the next message can be sent right away")
+        await chat.senden()
+        XCTAssertEqual(chat.anzeige.map(\.text), ["Eins", "Zwei"])
+        k.freigeben()
+        k.freigeben()
+        await eins.value
+        XCTAssertEqual(chat.anzeige.map(\.id), ["kern-0", "kern-1"], "in order, no doubles")
+        XCTAssertEqual(chat.anzeige.map(\.text), ["Eins", "Zwei"])
+    }
+
+    /// Refused by the core: the text returns to the field, before anything typed since.
+    @MainActor func testAbgelehntKommtZurueck() async {
+        let k = FalscherKlient()
+        k.sendeFehler = true
+        let chat = ChatModell(klient: k, gruppe: "g")
+        chat.entwurf = "Eins"
+        let t = Task { await chat.senden() }
+        await bis { chat.anzeige.count == 1 }
+        chat.entwurf = "danach"
+        k.freigeben()
+        await t.value
+        XCTAssertEqual(chat.entwurf, "Eins\ndanach")
+        XCTAssertTrue(chat.anzeige.isEmpty)
+        XCTAssertNotNil(chat.fehler)
+    }
+
+    /// AE-23: Face ID by itself once per lock screen, only when set up, not after „Jetzt sperren“.
+    @MainActor func testStartabfrage() async {
+        let k = FalscherKlient()
+        XCTAssertFalse(Entsperren(klient: k).startabfrage(selbstGesperrt: false), "not set up")
+        k.wege = [Entsperrweg(id: "1", art: .plattform, name: "")]
+        let e = Entsperren(klient: k)
+        XCTAssertFalse(e.startabfrage(selbstGesperrt: true))
+        XCTAssertTrue(e.startabfrage(selbstGesperrt: false))
+        XCTAssertFalse(e.startabfrage(selbstGesperrt: false), "a cancelled prompt does not come back by itself")
+        e.verlassen()
+        XCTAssertTrue(e.startabfrage(selbstGesperrt: false), "again after leaving the app")
+    }
+
+    /// An event of another chat right after must not hide the change of the open one.
+    @MainActor func testChatStaende() async {
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil,
+                                               verzeichnis: FileManager.default.temporaryDirectory))
+        a.meldenChat("offen")
+        a.meldenChat("anderer")
+        XCTAssertEqual(a.chatStaende["offen"], 1)
+        a.meldenChat("offen")
+        XCTAssertEqual(a.chatStaende["offen"], 2)
+        XCTAssertEqual(a.chatStaende["anderer"], 1)
+    }
+
+    /// A failed first read shows an error instead of „on“; a value already read survives a failed reload.
+    @MainActor func testQuittungenGlobal() async {
+        let k = FalscherKlient()
+        k.quittungenKaputt = true
+        let m = SicherheitsEinstellungen(klient: k)
+        await m.laden()
+        XCTAssertTrue(m.geladen)
+        XCTAssertNil(m.quittungen)
+        XCTAssertNotNil(m.quittungenFehler)
+        await m.quittungenSetzen(true)
+        XCTAssertFalse(k.global, "unknown value cannot be switched")
+        k.quittungenKaputt = false
+        await m.quittungenLaden()
+        XCTAssertEqual(m.quittungen, false)
+        XCTAssertNil(m.quittungenFehler)
+        k.quittungenKaputt = true
+        await m.laden()
+        XCTAssertEqual(m.quittungen, false)
+        XCTAssertNil(m.quittungenFehler)
+    }
+
+    /// A second tap on „Erneut versuchen“ starts no second read; a slow read never undoes a newer choice.
+    @MainActor func testQuittungenUeberlappend() async {
+        let k = FalscherKlient()
+        k.lesesperre = true
+        let m = SicherheitsEinstellungen(klient: k)
+        let erste = Task { await m.quittungenLaden() }
+        await bis { k.lesungen == 1 }
+        XCTAssertTrue(m.quittungenLaedt)
+        // The first read is still held back: the second call has to return on its own.
+        var zweiteFertig = false
+        let zweite = Task { await m.quittungenLaden(); zweiteFertig = true }
+        await bis { zweiteFertig }
+        XCTAssertEqual(k.lesungen, 1)
+        k.lesesperre = false
+        await erste.value
+        await zweite.value
+        XCTAssertFalse(m.quittungenLaedt)
+        XCTAssertEqual(m.quittungen, false)
+
+        k.lesesperre = true
+        let alte = Task { await m.quittungenLaden() }
+        await bis { k.lesungen == 2 }
+        let schreiben = Task { await m.quittungenSetzen(true) }
+        await bis { k.global && !m.laeuft }
+        XCTAssertEqual(m.quittungen, true)
+        k.lesesperre = false
+        await alte.value
+        await schreiben.value
+        XCTAssertEqual(m.quittungen, true, "outdated read is dropped")
+    }
+
+    /// A refresh of one chat's setting that began before a save finished never undoes the new choice.
+    @MainActor func testQuittungenJeChatUeberlappend() async {
+        let k = FalscherKlient()
+        let m = Chatquittungen(klient: k, gruppe: "g")
+        await m.laden()
+        XCTAssertNil(m.einstellung?.eigeneWahl)
+
+        // The refresh ends after the save.
+        k.chatLesesperre = 2
+        let alte = Task { await m.laden() }
+        await bis { k.chatLesungen == 2 }
+        k.partnerAus = true
+        await m.setzen(true)
+        XCTAssertEqual(m.einstellung, Quittungseinstellung(an: true, eigeneWahl: true, partnerAus: true),
+                       "saved choice, refresh repeated")
+        k.chatLesesperre = 0
+        await alte.value
+        XCTAssertEqual(m.einstellung?.eigeneWahl, true, "outdated read is dropped")
+
+        // The refresh ends while the save is still running.
+        k.schreibsperre = true
+        let schreiben = Task { await m.setzen(false) }
+        await bis { m.laeuft }
+        await m.laden()
+        XCTAssertEqual(m.einstellung?.eigeneWahl, false, "read during the save is dropped")
+        k.partnerAus = false
+        k.schreibsperre = false
+        await schreiben.value
+        XCTAssertEqual(m.einstellung, Quittungseinstellung(an: false, eigeneWahl: false, partnerAus: false))
+    }
+
+    /// The error of a failed save stays through its repeated refresh, but never returns after a later save.
+    @MainActor func testQuittungenJeChatAlterFehler() async {
+        let k = FalscherKlient()
+        let m = Chatquittungen(klient: k, gruppe: "g")
+        await m.laden()
+        // Read 2 (refresh) and 3 (repeated by the failed save) are held back.
+        k.chatLesesperre = 3
+        let alte = Task { await m.laden() }
+        await bis { k.chatLesungen == 2 }
+        k.schreibFehler = true
+        let erste = Task { await m.setzen(true) }
+        await bis { k.chatLesungen == 3 }
+        XCTAssertNotNil(m.fehler)
+        k.schreibFehler = false
+        await m.setzen(true)
+        XCTAssertNil(m.fehler)
+        k.chatLesesperre = 0
+        await erste.value
+        await alte.value
+        XCTAssertNil(m.fehler, "error of the earlier save")
+        XCTAssertEqual(m.einstellung?.eigeneWahl, true)
+
+        // Without a later save the error survives the repeated refresh.
+        let naechste = k.chatLesungen + 1
+        k.chatLesesperre = naechste
+        let lesen = Task { await m.laden() }
+        await bis { k.chatLesungen == naechste }
+        k.schreibFehler = true
+        await m.setzen(false)
+        k.chatLesesperre = 0
+        await lesen.value
+        XCTAssertNotNil(m.fehler)
+        XCTAssertEqual(m.einstellung?.eigeneWahl, true)
+    }
+
+    /// AE-23: the tap on „Neue Nachricht“ reloads the open chat, and only while unlocked.
+    @MainActor func testMitteilungGetippt() async {
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil,
+                                               verzeichnis: FileManager.default.temporaryDirectory))
+        let k = FalscherKlient()
+        a.klient = k
+        a.sicht.chatOffen(gruppe: "offen", titel: "anna", istGruppe: false)
+        await a.mitteilungGetippt()
+        XCTAssertEqual(k.neuGeladen, [], "locked: nothing")
+        a.phase = .offen
+        await a.mitteilungGetippt()
+        XCTAssertEqual(k.neuGeladen, ["offen"])
+        XCTAssertEqual(a.getipptGeladen, "offen")
+    }
+
+    @MainActor private func bis(_ bedingung: () -> Bool) async {
+        for _ in 0..<1000 where !bedingung() { await Task.yield(); try? await Task.sleep(nanoseconds: 2_000_000) }
+        XCTAssertTrue(bedingung())
+    }
+}

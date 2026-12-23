@@ -31,6 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -51,6 +55,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -72,8 +77,10 @@ import de.marlonmagdich.chat.gestaltung.Markenton
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Tokens
 import de.marlonmagdich.chat.gestaltung.formFeld
+import de.marlonmagdich.chat.gestaltung.pulsieren
 import de.marlonmagdich.chat.logik.ChatModell
 import de.marlonmagdich.chat.logik.Fehlertext
+import de.marlonmagdich.chat.logik.Sendeanzeige
 import de.marlonmagdich.chat.logik.Texte
 import de.marlonmagdich.chat.logik.Zeit
 import de.marlonmagdich.chat.logik.versuch
@@ -167,6 +174,7 @@ fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell) {
     val bereich = rememberCoroutineScope()
     val vordergrund = if (n.eigen) Farbe.knopfText else Farbe.text
     val form = RoundedCornerShape(Tokens.RADIUS_KARTE.dp)
+    val anzeige = Sendeanzeige.von(n)
     Column(
         Modifier.fillMaxWidth().padding(start = if (n.eigen) 40.dp else 0.dp, end = if (n.eigen) 0.dp else 40.dp),
         horizontalAlignment = if (n.eigen) Alignment.End else Alignment.Start,
@@ -184,13 +192,14 @@ fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell) {
         val kontext = LocalContext.current
         // AE-20: own messages get a long-press menu (copy, delete for everyone); text selection
         // would swallow the long press, so copying moves into the menu there.
-        val lang = if (n.eigen) {
+        val lang = if (n.eigen && !ChatModell.istVorlaeufig(n)) {
             Modifier.combinedClickable(onClick = {}, onLongClick = { menue = true }, onLongClickLabel = "Nachricht bearbeiten")
                 .testTag("blase-eigen")
         } else {
             Modifier
         }
-        Box {
+        // AE-23: pulses until the server has the message.
+        Box(Modifier.pulsieren(anzeige?.pulsiert == true)) {
             Column(
                 Modifier.clip(form).then(lang).background(if (n.eigen) Farbe.knopf else Farbe.flaeche, form)
                     .border(1.dp, if (n.eigen) Color.Transparent else Farbe.rand, form)
@@ -240,13 +249,37 @@ fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell) {
                 onSchliessen = { loeschenFrage = false },
             ) { bereich.launch { modell.fuerAlleLoeschen(n) } }
         }
-        Text(meta(n), style = Schrift.info.copy(fontSize = 12.sp), color = Farbe.leise)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(meta(n), style = Schrift.info.copy(fontSize = 12.sp), color = Farbe.leise)
+            anzeige?.let { Haken(it) }
+        }
+        if (anzeige == Sendeanzeige.FEHLER) {
+            TextKnopf("Erneut senden", Modifier.testTag("erneut-senden")) { bereich.launch { modell.erneutSenden(n) } }
+        }
+    }
+}
+
+/** Send state of an own message (AE-23): clock, one tick (sent), two ticks (read) or an error. */
+@Composable
+fun Haken(anzeige: Sendeanzeige) {
+    val f = Farbe
+    val (symbol, farbe) = when (anzeige) {
+        Sendeanzeige.SENDET -> Icons.Outlined.Schedule to f.leise
+        Sendeanzeige.GESENDET -> Icons.Outlined.Done to f.leise
+        Sendeanzeige.GELESEN -> Icons.Outlined.DoneAll to f.gut
+        Sendeanzeige.FEHLER -> Icons.Outlined.ErrorOutline to f.gefahr
+    }
+    Row(
+        Modifier.testTag("sendestatus").clearAndSetSemantics { contentDescription = anzeige.text },
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(symbol, contentDescription = null, tint = farbe, modifier = Modifier.size(15.dp))
+        if (anzeige == Sendeanzeige.FEHLER) Text(anzeige.text, style = Schrift.info.copy(fontSize = 12.sp), color = farbe)
     }
 }
 
 private fun meta(n: NachrichtAnsicht): String {
     val teile = mutableListOf(Zeit.uhr(n.zeitMs))
-    if (n.eigen) n.zustand?.let { teile += Texte.zustellung(it) }
     if (n.loeschtInMs > 0u) teile += restText(n.loeschtInMs)
     return teile.joinToString(" · ")
 }
@@ -283,7 +316,8 @@ fun Anhang(n: NachrichtAnsicht, d: DateiAnsicht, modell: ChatModell) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (istBild) {
             Box(
-                Modifier.widthIn(max = 240.dp).heightIn(max = 320.dp).clip(formFeld).semantics { contentDescription = d.name },
+                Modifier.widthIn(max = 240.dp).heightIn(max = 320.dp).clip(formFeld).pulsieren(bildLaedt)
+                    .semantics { contentDescription = if (bildLaedt) "${d.name}, Bild wird geladen" else d.name },
                 contentAlignment = Alignment.Center,
             ) {
                 val b = bild
@@ -291,12 +325,6 @@ fun Anhang(n: NachrichtAnsicht, d: DateiAnsicht, modell: ChatModell) {
                     b != null -> Image(b, contentDescription = null, contentScale = ContentScale.Fit)
                     vorschau != null -> Image(vorschau, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.widthIn(min = 160.dp).blur(8.dp))
                     else -> Box(Modifier.size(width = 200.dp, height = 120.dp).background(Farbe.rand))
-                }
-                if (bildLaedt) {
-                    CircularProgressIndicator(
-                        Modifier.size(24.dp).semantics { contentDescription = "Bild wird geladen" },
-                        strokeWidth = 2.dp, color = Farbe.text,
-                    )
                 }
             }
         }

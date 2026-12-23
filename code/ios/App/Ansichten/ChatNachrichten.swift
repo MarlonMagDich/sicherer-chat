@@ -11,12 +11,17 @@ struct NachrichtenListe: View {
         ScrollViewReader { leser in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-                    if modell.nachrichten.isEmpty {
-                        Text("Noch keine Nachrichten. Schreib die erste.").foregroundStyle(Color.leise)
-                            .frame(maxWidth: .infinity).padding(.top, Tokens.Abstand.xl)
+                    let liste = modell.anzeige
+                    if liste.isEmpty {
+                        if modell.geladen {
+                            Text("Noch keine Nachrichten. Schreib die erste.").foregroundStyle(Color.leise)
+                                .frame(maxWidth: .infinity).padding(.top, Tokens.Abstand.xl)
+                        } else {
+                            Geruest(art: .blasen)
+                        }
                     }
-                    ForEach(Array(modell.nachrichten.enumerated()), id: \.element.id) { i, n in
-                        if i == 0 || Zeit.trenner(ms: modell.nachrichten[i - 1].zeitMs) != Zeit.trenner(ms: n.zeitMs) {
+                    ForEach(Array(liste.enumerated()), id: \.element.id) { i, n in
+                        if i == 0 || Zeit.trenner(ms: liste[i - 1].zeitMs) != Zeit.trenner(ms: n.zeitMs) {
                             Text(Zeit.trenner(ms: n.zeitMs)).font(.footnote.weight(.semibold))
                                 .foregroundStyle(Color.leise).frame(maxWidth: .infinity)
                                 .padding(.vertical, Tokens.Abstand.xs)
@@ -32,7 +37,7 @@ struct NachrichtenListe: View {
                 .accessibilityIdentifier("nachrichten")
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: modell.nachrichten.last?.id) { _, id in
+            .onChange(of: modell.anzeige.last?.id) { _, id in
                 if let id { withAnimation { leser.scrollTo(id, anchor: .bottom) } }
             }
         }
@@ -133,12 +138,23 @@ struct Blase: View {
             .overlay(RoundedRectangle(cornerRadius: Tokens.radiusKarte).stroke(n.eigen ? Color.clear : Color.rand))
             // AE-20: only own messages, only „für alle“ (no local-only delete).
             .contextMenu {
-                if n.eigen {
+                if n.eigen && !ChatModell.istVorlaeufig(n) {
                     Button("Für alle löschen", systemImage: "trash", role: .destructive) { loeschenFrage = true }
                         .accessibilityIdentifier("fuer-alle-loeschen")
                 }
             }
-            Text(meta).font(.caption).foregroundStyle(Color.leise)
+            // AE-23: pulses until the server has the message.
+            .pulsieren(anzeige?.pulsiert ?? false)
+            HStack(spacing: 4) {
+                Text(meta).font(.caption).foregroundStyle(Color.leise)
+                if let anzeige { Haken(anzeige: anzeige) }
+            }
+            if anzeige == .fehler {
+                Button("Erneut senden", systemImage: "arrow.clockwise") { Task { await modell.erneutSenden(n) } }
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Color.gefahr)
+                    .frame(minHeight: Tokens.tippflaeche)
+                    .accessibilityIdentifier("erneut-senden")
+            }
         }
         .frame(maxWidth: .infinity, alignment: n.eigen ? .trailing : .leading)
         .padding(n.eigen ? .leading : .trailing, 40)
@@ -158,9 +174,36 @@ struct Blase: View {
 
     private var meta: String {
         var teile = [Zeit.uhr(ms: n.zeitMs)]
-        if n.eigen, let z = n.zustand { teile.append(Texte.zustellung(z)) }
         if n.loeschtInMs > 0 { teile.append(restText(ms: n.loeschtInMs)) }
         return teile.joined(separator: " · ")
+    }
+
+    private var anzeige: Sendeanzeige? { Sendeanzeige(n) }
+}
+
+/// Send state of an own message (AE-23): clock, one tick (sent), two ticks (read) or an error.
+struct Haken: View {
+    let anzeige: Sendeanzeige
+
+    var body: some View {
+        Group {
+            switch anzeige {
+            case .sendet: Image(systemName: "clock").foregroundStyle(Color.leise)
+            case .gesendet: Image(systemName: "checkmark").foregroundStyle(Color.leise)
+            case .gelesen:
+                HStack(spacing: -5) {
+                    Image(systemName: "checkmark")
+                    Image(systemName: "checkmark")
+                }
+                .foregroundStyle(Color.gut)
+            case .fehler:
+                Label(anzeige.text, systemImage: "exclamationmark.circle").foregroundStyle(Color.gefahr)
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(anzeige.text)
+        .accessibilityIdentifier("sendestatus")
     }
 }
 
@@ -187,10 +230,10 @@ struct Anhang: View {
                         Rectangle().fill(Color.rand).frame(height: 120)
                     }
                 }
-                .overlay { if bildLaedt { ProgressView().accessibilityLabel("Bild wird geladen") } }
+                .pulsieren(bildLaedt)
                 .frame(maxWidth: 240, maxHeight: 320)
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.radius))
-                .accessibilityLabel(d.name)
+                .accessibilityLabel(bildLaedt ? "\(d.name), Bild wird geladen" : d.name)
             }
             HStack(spacing: 6) {
                 Image(systemName: Texte.istBild(d.typ) ? "photo" : "doc")

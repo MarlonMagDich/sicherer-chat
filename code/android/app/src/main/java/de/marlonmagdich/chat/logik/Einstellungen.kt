@@ -42,21 +42,70 @@ class SicherheitsEinstellungen(val klient: Klient) {
         private set
     var meldung: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
+    /** Values are there; before that the screens show skeleton tiles (AE-23). */
+    var geladen by mutableStateOf(false)
         private set
+    var einladungenGeladen by mutableStateOf(false)
+        private set
+    /** Global switch „Lesebestätigungen“ (AE-23); `null` until its value was read. */
+    var quittungen: Boolean? by mutableStateOf(null)
+        private set
+    /** Why the switch is unavailable. */
+    var quittungenFehler: String? by mutableStateOf(null)
+        private set
+    /** A read is in flight; retry waits for it. */
+    var quittungenLaedt by mutableStateOf(false)
+        private set
+    private var quittungenSchreibt = false
+    /** Counts finished writes: a read that began before one is outdated. */
+    private var quittungenStand = 0
+
+    /** Shows the new state at once; a failure reverts it. */
+    suspend fun quittungenSetzen(an: Boolean) {
+        val vorher = quittungen ?: return
+        if (laeuft || an == vorher) return
+        quittungen = an
+        quittungenSchreibt = true
+        val gespeichert = ausfuehren {
+            try {
+                klient.quittungenSetzen(an)
+            } finally {
+                quittungenSchreibt = false
+                quittungenStand++
+            }
+        }
+        if (!gespeichert) quittungen = vorher
+    }
+
+    /** A failed read never guesses a value; one already read stays. One read at a time, and none overwrites a newer write. */
+    suspend fun quittungenLaden() {
+        if (quittungenLaedt) return
+        quittungenLaedt = true
+        val stand = quittungenStand
+        try {
+            val f = fehlerVon("Die Einstellung konnte nicht geladen werden.") {
+                val wert = klient.quittungen()
+                if (!quittungenSchreibt && stand == quittungenStand) quittungen = wert
+            }
+            quittungenFehler = if (quittungen == null) f else null
+        } finally {
+            quittungenLaedt = false
+        }
+    }
 
     suspend fun laden() {
-        istLaden = true
         name = versuch { klient.benutzername() } ?: ""
         einstellungen = versuch { klient.einstellungen() }
         notfall = versuch { klient.notfallEingerichtet() } ?: false
         versuche = klient.fehlversuche()
+        quittungenLaden()
         blockierte = versuch { klient.blockierte() } ?: emptyList()
-        istLaden = false
+        geladen = true
     }
 
     suspend fun einladungenLaden() {
         fehlerVon("Die offenen Einladungen konnten nicht geladen werden.") { einladungen = klient.einladungen() }?.let { fehler = it }
+        einladungenGeladen = true
     }
 
     fun einladungLink(code: String) = "${Adressen.WEBSEITE}/#einladung=$code"
@@ -177,13 +226,9 @@ class GeraeteModell(private val klient: Klient) {
         private set
     var meldung: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
-        private set
 
     suspend fun laden() {
-        istLaden = true
         fehlerVon { geraete = klient.geraete() }?.let { fehler = it }
-        istLaden = false
         geladen = true
     }
 
@@ -261,20 +306,16 @@ class MeldenModell(private val klient: Klient, val gruppe: String) {
         private set
     var fehler: String? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
-        private set
 
     val zaehler: String get() = "${gewaehlt.size} von höchstens 20 ausgewählt"
 
     suspend fun laden() {
-        istLaden = true
         val k = versuch { klient.kontakte().firstOrNull { it.gruppe == gruppe } }
         istKontakt = k != null
         titel = k?.name ?: versuch { klient.gruppe(gruppe) }?.name ?: ""
         val alle = versuch { klient.nachrichten(gruppe) } ?: emptyList()
         empfangen = alle.filter { !it.eigen && !it.einmal }.reversed().take(50)
         geladen = true
-        istLaden = false
     }
 
     fun umschalten(id: String) {

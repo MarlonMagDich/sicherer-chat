@@ -53,4 +53,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// App in the foreground: the chat list updates itself, no banner needed.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
         async -> UNNotificationPresentationOptions { [] }
+
+    /// Tap on „Neue Nachricht“: an already open chat reloads (AE-23). Completion-handler form on
+    /// purpose: the async form finishes off the main thread, which UIKit rejects.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        Task { @MainActor in await self.app?.mitteilungGetippt() }
+        completionHandler()
+    }
 }

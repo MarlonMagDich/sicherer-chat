@@ -59,7 +59,14 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         private set
     var chatStand by mutableIntStateOf(0)
         private set
-    var zuletztGeaenderterChat: String? by mutableStateOf(null)
+    /**
+     * Changes per chat: an open chat reloads on its own count, so an event of another chat right
+     * after cannot hide it.
+     */
+    var chatStaende: Map<String, Int> by mutableStateOf(emptyMap())
+        private set
+    /** Names of the members typing right now, per chat (AE-23). */
+    var tippende: Map<String, List<String>> by mutableStateOf(emptyMap())
         private set
     var tor: TorStatus? by mutableStateOf(null)
         private set
@@ -84,7 +91,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     /** Tor is still bootstrapping (progress bar above the screens, D-34). */
     val torLaedt: Boolean get() = tor?.let { it.phase == TorPhase.STARTET || it.phase == TorPhase.BLOCKIERT } ?: false
 
-    /** Tor connected (or a local test server without Tor): the lock screen allows unlocking only then. */
+    /** Tor connected (or a local test server without Tor): the app opens only then (AE-23). */
     val torBereit: Boolean get() = tor?.let { it.phase == TorPhase.BEREIT || it.phase == TorPhase.AUS } ?: false
 
     /** „Verbindungsprobleme“: Tor failed or timed out (90 s, core) and the user has not closed it. */
@@ -113,9 +120,38 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         phase = p
     }
 
+    /**
+     * Unlocked before Tor is up (AE-23): the lock screen shows „Entsperrt – Tor wird aufgebaut…“
+     * until [meldenTor] opens the app.
+     */
+    var wartetAufTor by mutableStateOf(false)
+        private set
+    /** Counts locks: each one gets a fresh lock screen with its own biometric prompt. */
+    var sperrStand by mutableIntStateOf(0)
+        private set
+    /** Locked by the user („Jetzt sperren“): no prompt right after, that would undo it. */
+    var selbstGesperrt = false
+        private set
+
+    /** The lock screen opened the store: into the app, or wait for Tor first. */
+    suspend fun geoeffnet() {
+        if (torBereit) entsperrt() else wartetAufTor = true
+    }
+
+    private fun sperreZeigen() {
+        // Already on the lock screen (event and return to the foreground can both report it).
+        if (phase == Phase.Gesperrt && !wartetAufTor) return
+        wartetAufTor = false
+        tippende = emptyMap()
+        sperrStand++
+        phase = Phase.Gesperrt
+    }
+
     /** After a successful unlock or registration. */
     suspend fun entsperrt() {
         val k = klient ?: return
+        wartetAufTor = false
+        selbstGesperrt = false
         val e = versuch { k.einstellungen() }
         phase = if (e?.einfuehrungOffen == true) Phase.Einfuehrung else Phase.Offen
         val schutz = bildschirmschutz
@@ -193,6 +229,30 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         return versuch { k.geweckt() } ?: true
     }
 
+    /** Chat last reloaded by a notification tap; the UI test tells the tap from normal updates by it. */
+    var getipptGeladen: String? by mutableStateOf(null)
+        private set
+
+    /**
+     * The user tapped „Neue Nachricht“ (AE-23): reload the open chat (the core reports it with
+     * `chatGeaendert`), otherwise fetch everything. While locked nothing: unlocking fetches.
+     */
+    fun mitteilungGetippt() {
+        val k = klient ?: return
+        if (phase != Phase.Offen) return
+        val offen = sicht.offenerChat
+        bereich.launch {
+            versuch {
+                if (offen != null) {
+                    k.chatNeuLaden(offen)
+                    getipptGeladen = offen
+                } else {
+                    k.synchronisieren()
+                }
+            }
+        }
+    }
+
     suspend fun einfuehrungFertig() {
         klient?.let { k ->
             versuch { k.einstellungenSetzen(k.einstellungen().copy(einfuehrungOffen = false)) }
@@ -201,26 +261,35 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     }
 
     suspend fun sperren() {
+        selbstGesperrt = true
         klient?.sperren()
-        phase = Phase.Gesperrt
+        sperreZeigen()
     }
 
     /** App went to the background (auto-lock timer runs in the core). */
     suspend fun hintergrund() {
+        selbstGesperrt = false
         versuch { klient?.hintergrund() }
     }
 
-    /** App visible again: lock screen if the auto-lock time passed. */
+    /**
+     * App visible again: lock screen if the auto-lock time passed. On the lock screen the core
+     * only wakes Tor up; its answer is ignored there (an unlock may finish meanwhile).
+     */
     suspend fun vordergrund() {
         val k = klient ?: return
-        if (phase != Phase.Offen && phase != Phase.Einfuehrung) return
-        if (versuch { k.vordergrund() } == true) phase = Phase.Gesperrt
+        val offen = phase == Phase.Offen || phase == Phase.Einfuehrung || wartetAufTor
+        if (!offen && phase != Phase.Gesperrt) return
+        if (versuch { k.vordergrund() } == true && offen) sperreZeigen()
     }
 
     /** Account gone on this device (deleted, emergency/remote wipe): back to the welcome screen. */
     fun zurueckgesetzt(hinweis: String?) {
         klient?.close()
         klient = null
+        wartetAufTor = false
+        selbstGesperrt = false
+        tippende = emptyMap()
         this.hinweis = hinweis
         phase = Phase.Start
         starten()
@@ -244,7 +313,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         if (!k.eingerichtet()) {
             zurueckgesetzt("Die Daten dieses Geräts wurden gelöscht.")
         } else if (phase != Phase.Willkommen && phase != Phase.Registrieren && phase != Phase.Koppeln) {
-            phase = Phase.Gesperrt
+            sperreZeigen()
         }
     }
 
@@ -253,13 +322,22 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     }
 
     internal fun meldenChat(gruppe: String) {
-        zuletztGeaenderterChat = gruppe
+        chatStaende = chatStaende + (gruppe to (chatStaende[gruppe] ?: 0) + 1)
         chatStand++
+    }
+
+    internal fun meldenTippen(gruppe: String) {
+        val namen = klient?.tipptGerade(gruppe).orEmpty()
+        tippende = if (namen.isEmpty()) tippende - gruppe else tippende + (gruppe to namen)
     }
 
     internal fun meldenTor(s: TorStatus) {
         if (s.phase == TorPhase.FEHLER && tor?.phase != TorPhase.FEHLER) torProblemGeschlossen = false
         tor = s
+        if (wartetAufTor && torBereit) {
+            wartetAufTor = false
+            bereich.launch { entsperrt() }
+        }
     }
 
     fun torProblemSchliessen() {
@@ -295,8 +373,7 @@ private class Bruecke(modell: AppModell) : Beobachter {
     override fun kontakteGeaendert() = m { meldenKontakte() }
     override fun chatGeaendert(gruppe: String) = m { meldenChat(gruppe) }
     override fun torGeaendert(status: TorStatus) = m { meldenTor(status) }
-    // Typing indicator (BA-33): refresh the chat for now; BA-34 shows `tipptGerade`.
-    override fun tippenGeaendert(gruppe: String) = m { meldenChat(gruppe) }
+    override fun tippenGeaendert(gruppe: String) = m { meldenTippen(gruppe) }
 }
 
 /**

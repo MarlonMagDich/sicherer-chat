@@ -53,6 +53,7 @@ struct GruppeInfoAnsicht: View {
                 }
                 if !g.verlassen {
                     StummKarte(modell: Stummschaltung(klient: modell.klient, gruppe: g.gruppe), text: Benachrichtigungstexte.stummGruppeText)
+                    QuittungKarte(modell: Chatquittungen(klient: modell.klient, gruppe: g.gruppe), text: Quittungstexte.gruppe)
                 }
                 Text(modell.mitgliederTitel).abschnitt()
                 ForEach(g.mitglieder, id: \.identitaet) { m in
@@ -69,13 +70,14 @@ struct GruppeInfoAnsicht: View {
                 if !g.verlassen {
                     Button("Gruppe verlassen") { verlassenFragen = true }.buttonStyle(.gefahr)
                 }
+            } else if modell.fehler == nil {
+                Geruest(art: .karten)
             }
             if modell.laeuft { Text("Bitte warten …").foregroundStyle(Color.leise) }
             Fehlerzeile(text: modell.fehler)
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
-        .ladeAnzeige(modell.istLaden)
         .confirmationDialog("Willst du die Gruppe wirklich verlassen? Du bekommst danach keine Nachrichten mehr.",
                             isPresented: $verlassenFragen, titleVisibility: .visible) {
             if !modell.einzigerAdmin {
@@ -158,7 +160,9 @@ struct GruppeNeuAnsicht: View {
                 TextField("Kontakte durchsuchen", text: $modell.suche).textInputAutocapitalization(.never)
                     .padding(10).overlay(RoundedRectangle(cornerRadius: Tokens.radius).stroke(Color.feldRand))
             }
-            if modell.sichtbar.isEmpty {
+            if !modell.geladen {
+                Geruest(art: .zeilen)
+            } else if modell.sichtbar.isEmpty {
                 Text(!modell.kontakte.isEmpty ? "Kein Kontakt passt zur Suche."
                      : (modell.bestehend != nil ? "Alle deine Kontakte sind schon in der Gruppe."
                         : "Noch keine Kontakte. Füge zuerst unter „Kontakte“ jemanden hinzu."))
@@ -189,7 +193,6 @@ struct GruppeNeuAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
-        .ladeAnzeige(modell.istLaden)
         .onChange(of: pfadZiel) { _, g in if g != nil { zurueck() } }
     }
 }
@@ -202,7 +205,12 @@ struct MitgliederHinzufuegen: View {
 
     var body: some View {
         Group {
-            if let g { GruppeNeuAnsicht(modell: GruppeWahl(klient: klient, bestehend: g)) } else { LadeAnzeige() }
+            if let g { GruppeNeuAnsicht(modell: GruppeWahl(klient: klient, bestehend: g)) } else {
+                Blatt {
+                    Text("Mitglieder hinzufügen").titel()
+                    Geruest(art: .zeilen)
+                }
+            }
         }
         .task { g = try? await klient.gruppe(gruppe: gruppe) }
     }

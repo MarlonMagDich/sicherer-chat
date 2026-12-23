@@ -13,7 +13,9 @@ struct NotfallAnsicht: View {
             Text("Wirst du gezwungen, den Chat zu entsperren, gib statt deiner Passphrase die Notfall-Passphrase ein. Die App öffnet sich dann scheinbar normal, zeigt aber keine Chats und keine Kontakte – und löscht im Hintergrund alles auf diesem Gerät und meldet es vom Konto ab.")
             Text("Ehrlich gesagt: Wer genau hinsieht, merkt, dass etwas fehlt. Die Notfall-Passphrase schützt deine Chats, nicht unbedingt dich.")
                 .font(.info).foregroundStyle(Color.leise)
-            if modell.notfall {
+            if !modell.geladen {
+                Geruest(art: .zeilen, anzahl: 1)
+            } else if modell.notfall {
                 Marke(text: "Eingerichtet", ton: .gut)
                 Button("Notfall-Passphrase entfernen") { Task { await modell.notfallEntfernen() } }
                     .buttonStyle(.zweit).disabled(modell.laeuft)
@@ -32,7 +34,6 @@ struct NotfallAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
-        .ladeAnzeige(modell.istLaden)
     }
 }
 
@@ -105,9 +106,36 @@ struct SicherheitsKarten: View {
               : "Eine zweite Passphrase, die alles auf diesem Gerät löscht, wenn du zum Entsperren gezwungen wirst.") {
             NavigationLink("Notfall-Passphrase einstellen", value: Ziel.notfall).buttonStyle(.zweit)
         }
-        fehlversuche
-        selbstloeschung
+        if modell.geladen {
+            quittungen
+            fehlversuche
+            selbstloeschung
+        } else {
+            Geruest(art: .karten)
+        }
         passphrase
+    }
+
+    /// Read receipts and typing for all chats (AE-23), with the group hint (AU-41).
+    @ViewBuilder private var quittungen: some View {
+        VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            if let quittungen = modell.quittungen {
+                Toggle(isOn: Binding(get: { quittungen }, set: { an in Task { await modell.quittungenSetzen(an) } })) {
+                    Label(Quittungstexte.titel, systemImage: "checkmark.message")
+                }
+                .font(.kartentitel).disabled(modell.laeuft).accessibilityIdentifier("lesebestaetigungen")
+            } else {
+                Label(Quittungstexte.titel, systemImage: "checkmark.message").font(.kartentitel)
+                Fehlerzeile(text: modell.quittungenFehler)
+                Button("Erneut versuchen") { Task { await modell.quittungenLaden() } }
+                    .buttonStyle(.zweit).disabled(modell.quittungenLaedt)
+                    .accessibilityIdentifier("lesebestaetigungen-laden")
+            }
+            Text(Quittungstexte.global).font(.info).foregroundStyle(Color.leise)
+            Text(Quittungstexte.einzeln).font(.info).foregroundStyle(Color.leise)
+            Text(Quittungstexte.gruppe).font(.info).foregroundStyle(Color.leise)
+        }
+        .karte()
     }
 
     @ViewBuilder private var bildschutzKarte: some View {

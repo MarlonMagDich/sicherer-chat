@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import uniffi.klient.Chatart
 import uniffi.klient.Chatzeile
 import uniffi.klient.EinmalInhalt
@@ -15,7 +17,10 @@ import uniffi.klient.Kontaktzustand
 import uniffi.klient.NachrichtAnsicht
 import uniffi.klient.NeueDatei
 import uniffi.klient.Regel
+import uniffi.klient.Sendestatus
+import uniffi.klient.Zustellung
 import uniffi.klient.regelText
+import java.util.UUID
 
 /** Chat list. */
 class Chatliste(private val klient: Klient) {
@@ -28,12 +33,8 @@ class Chatliste(private val klient: Klient) {
         private set
     var fehler: String? by mutableStateOf(null)
         private set
-    /** First load or reload running: screens show the loading capsule (D-34, AE-18). */
-    var istLaden by mutableStateOf(false)
-        private set
 
     suspend fun laden() {
-        istLaden = true
         try {
             chats = klient.chats().sortedByDescending { it.aktivitaetMs }
             stumm = versuch { klient.stummeChats().toSet() } ?: stumm
@@ -43,7 +44,6 @@ class Chatliste(private val klient: Klient) {
         } catch (e: Exception) {
             fehler = Fehlertext.von(e)
         } finally {
-            istLaden = false
             geladen = true
         }
     }
@@ -74,13 +74,15 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
     var entwurf by mutableStateOf("")
     /** Next message as one-time message (T07). */
     var einmal by mutableStateOf(false)
+    /** Attachments or a voice message are being sent (texts go out in the background, [senden]). */
     var sendet by mutableStateOf(false)
         private set
     var fehler: String? by mutableStateOf(null)
     /** Opened one-time content (shown full screen until closed). */
     var offen: Pair<String, EinmalInhalt>? by mutableStateOf(null)
         private set
-    var istLaden by mutableStateOf(false)
+    /** The stored messages are there; before that the screen shows skeleton bubbles (AE-23). */
+    var geladen by mutableStateOf(false)
         private set
 
     val istGruppe: Boolean get() = zeile?.art == Chatart.GRUPPE
@@ -108,7 +110,7 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         }
 
     val sendenMoeglich: Boolean
-        get() = !sendet && !pausiert && !beendet && entwurf.isNotBlank() && entwurf.length <= Texte.MAX_TEXT
+        get() = !pausiert && !beendet && entwurf.isNotBlank() && entwurf.length <= Texte.MAX_TEXT
 
     val regelKnopf: String
         get() {
@@ -117,10 +119,10 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         }
 
     suspend fun laden() {
-        istLaden = true
         try {
             zeile = klient.chats().firstOrNull { it.gruppe == gruppe }
             nachrichten = klient.nachrichten(gruppe)
+            geladen = true
             regel = klient.chatRegel(gruppe)
             standardRegel = versuch { klient.einstellungen().selbstloeschen }
             if (zeile?.art == Chatart.GRUPPE) {
@@ -136,35 +138,75 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         } catch (e: Exception) {
             fehler = Fehlertext.von(e)
         } finally {
-            istLaden = false
+            geladen = true
         }
     }
 
-    /** Fetch new messages from the server, then reload. */
+    /** Shows the stored messages, fetches new ones from the server, then reloads. */
     suspend fun abholen() {
-        istLaden = true
+        if (!geladen) laden()
         versuch { klient.abholen(gruppe) }
         laden()
+    }
+
+    private val drossel = Tippdrossel()
+
+    /**
+     * The draft changed ([tippt]: not empty) or the chat closes (false): typing signal (AE-23).
+     * Best effort: the core throttles it and drops it offline or with read receipts off.
+     */
+    suspend fun tippenMelden(tippt: Boolean) {
+        if (drossel.faellig(tippt)) versuch { klient.tippen(gruppe, tippt) }
     }
 
     suspend fun senden() {
         if (!sendenMoeglich) return
         val text = entwurf.trim()
-        val alsEinmal = einmal
-        sendet = true
+        ausgang = ausgang + (vorlaeufig(text, einmal) to text)
         fehler = null
         entwurf = ""
+        einmal = false
+        // One hand-over at a time keeps the order; a running one takes the new message along.
+        if (uebergabeLaeuft) return
+        uebergabeLaeuft = true
+        // Leaving the chat must not lose a message on its way into the core.
+        withContext(NonCancellable) {
+            while (ausgang.isNotEmpty()) {
+                val (ansicht, t) = ausgang.first()
+                try {
+                    val n = klient.sendenImHintergrund(gruppe, t, ansicht.einmal)
+                    ausgang = ausgang.drop(1)
+                    if (nachrichten.none { it.id == n.id }) nachrichten = nachrichten + n
+                } catch (e: Exception) {
+                    // Refused before it was stored: back into the field, before anything typed since.
+                    ausgang = ausgang.drop(1)
+                    entwurf = if (entwurf.isEmpty()) t else t + "\n" + entwurf
+                    if (ansicht.einmal) einmal = true
+                    fehler = Fehlertext.von(e, "Die Nachricht konnte nicht gesendet werden.")
+                }
+            }
+            uebergabeLaeuft = false
+        }
+        laden()
+    }
+
+    /** Texts on their way into the core (it may be busy with the network for a moment). */
+    private var ausgang: List<Pair<NachrichtAnsicht, String>> by mutableStateOf(emptyList())
+    private var uebergabeLaeuft = false
+
+    /** Messages to show: the stored ones and, at once after „Senden“, those on their way (AE-23). */
+    val anzeige: List<NachrichtAnsicht> get() = nachrichten + ausgang.map { it.first }
+
+    /** „Erneut senden“ at a message that could not be sent ([Sendeanzeige.FEHLER]). */
+    suspend fun erneutSenden(n: NachrichtAnsicht) {
+        fehler = null
         try {
-            klient.senden(gruppe, text, alsEinmal)
-            einmal = false
+            klient.erneutSenden(gruppe, n.id)
             laden()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            entwurf = text
             fehler = Fehlertext.von(e, "Die Nachricht konnte nicht gesendet werden.")
-        } finally {
-            sendet = false
         }
     }
 
@@ -317,6 +359,17 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
     }
 
     companion object {
+        /** Not in the core yet: no menu, no deleting. */
+        fun istVorlaeufig(n: NachrichtAnsicht) = n.id.startsWith("lokal-")
+
+        /** Bubble shown until the core has stored the message (one-time messages without their text). */
+        fun vorlaeufig(text: String, einmal: Boolean) = NachrichtAnsicht(
+            id = "lokal-${UUID.randomUUID()}", eigen = true, text = if (einmal) "" else text,
+            zeitMs = System.currentTimeMillis().toULong(), zustand = Zustellung.WIRD_GESENDET, sendestatus = Sendestatus.SENDET,
+            absender = null, absenderMarke = "", absenderWarnung = null, datei = null, einmal = einmal,
+            geoeffnet = false, geoeffnetVon = emptyList(), unbekannt = false, loeschtInMs = 0uL, system = false,
+        )
+
         /** Placeholder text of a one-time message bubble. */
         fun einmalText(n: NachrichtAnsicht): String {
             if (n.eigen) {

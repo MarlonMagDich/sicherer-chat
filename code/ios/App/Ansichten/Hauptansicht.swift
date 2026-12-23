@@ -92,7 +92,9 @@ struct ChatlisteAnsicht: View {
 
     var body: some View {
         List {
-            if modell.geladen && modell.chats.isEmpty {
+            if !modell.geladen {
+                Geruest(art: .zeilen).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            } else if modell.chats.isEmpty {
                 VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                     Text("Noch keine Chats").font(.kartentitel)
                     Text("Füge unter „Kontakte“ jemanden hinzu, dann kannst du hier schreiben.").foregroundStyle(Color.leise)
@@ -120,7 +122,6 @@ struct ChatlisteAnsicht: View {
         }
         .refreshable { await modell.aktualisieren() }
         .task { await modell.laden() }
-        .ladeAnzeige(modell.istLaden && !modell.geladen)
         .onChange(of: app.chatStand) { _, _ in Task { await modell.laden() } }
         .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
     }

@@ -48,6 +48,19 @@ public final class Entsperren {
 
     public enum Weg { case geraet, passkey, passphrase }
 
+    private var gefragt = false
+
+    /// Whether to show the biometric prompt by itself now (AE-23): once per lock screen, only when
+    /// set up, and not right after the user locked the app.
+    public func startabfrage(selbstGesperrt: Bool) -> Bool {
+        guard !gefragt, !selbstGesperrt, mitGeraet, !laeuft, !geoeffnet, !wartet() else { return false }
+        gefragt = true
+        return true
+    }
+
+    /// Really left the app (not the short inactivity the prompt itself causes): ask again on return.
+    public func verlassen() { if !laeuft { gefragt = false } }
+
     /// One unlock attempt; true when the store is open.
     public func versuchen(_ weg: Weg) async -> Bool {
         guard !laeuft, !geoeffnet, !wartet() else { return false }

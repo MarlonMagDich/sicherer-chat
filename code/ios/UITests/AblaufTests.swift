@@ -31,14 +31,125 @@ final class AblaufTests: XCTestCase {
     }
 
     func testRegistrierungNachrichtUndEinmal() throws {
+        app.launchEnvironment["CHAT_MITTEILUNG"] = "1"
         app.launch()
+        // Permission for the local test notification (asked once per simulator); second button = allow.
+        let erlaubnis = springboard.alerts.firstMatch
+        if erlaubnis.waitForExistence(timeout: 10) { erlaubnis.buttons.element(boundBy: 1).tap() }
         registrieren()
         kontaktPerCode()
         nachricht()
         warnungLoeschenUndRegel()
         einmal()
+        mitteilungAntippen()
         torOhneSchalter()
         benachrichtigungen()
+    }
+
+    /// AE-23: skeleton and sending bubble pulse, and stop and resume while visible when the system
+    /// setting „Bewegung reduzieren“ changes.
+    func testBewegungReduzieren() throws {
+        addTeardownBlock { try? Self.bewegungReduzieren(false) }
+        try Self.bewegungReduzieren(false)
+        app.launchEnvironment["CHAT_PULS"] = "1"
+        app.launch()
+        try pulsPruefen(reduziert: false, "normal")
+        try Self.bewegungReduzieren(true)
+        try pulsPruefen(reduziert: true, "switched on while pulsing")
+        try Self.bewegungReduzieren(false)
+        try pulsPruefen(reduziert: false, "switched off again")
+        app.terminate()
+        try Self.bewegungReduzieren(true)
+        app.launch()
+        try pulsPruefen(reduziert: true, "on from the start")
+    }
+
+    /// Sets the real accessibility setting of the simulator (no public API; the test runner lives in the
+    /// same simulator as the app).
+    private static func bewegungReduzieren(_ an: Bool) throws {
+        typealias Setzen = @convention(c) (Bool) -> Void
+        let bibliothek = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let zeiger = try XCTUnwrap(dlsym(bibliothek, "_AXSSetReduceMotionEnabled"))
+        unsafeBitCast(zeiger, to: Setzen.self)(an)
+    }
+
+    private func pulsPruefen(reduziert: Bool, _ fall: String) throws {
+        let marke = app.staticTexts[reduziert ? "bewegung-reduziert" : "bewegung-normal"]
+        XCTAssertTrue(marke.waitForExistence(timeout: 20), "app sees the setting: \(fall)")
+        Thread.sleep(forTimeInterval: 1)
+        let elemente = ["geruest", "sendende-blase"].map { app.descendants(matching: .any)[$0].firstMatch }
+        for e in elemente { XCTAssertTrue(e.exists, fall) }
+        let rahmen = elemente.map(\.frame)
+        // Longer than one direction of the pulse (0.8 s).
+        var bilder: [XCUIScreenshot] = []
+        let ende = Date().addingTimeInterval(2.5)
+        while Date() < ende || bilder.count < 8 {
+            bilder.append(XCUIScreen.main.screenshot())
+            Thread.sleep(forTimeInterval: 0.13)
+        }
+        for (name, r) in zip(["skeleton", "bubble"], rahmen) {
+            let s = try schwankung(bilder, r)
+            if reduziert {
+                XCTAssertLessThanOrEqual(s, 2, "\(name) is static: \(fall)")
+            } else {
+                XCTAssertGreaterThan(s, 8, "\(name) pulses: \(fall)")
+            }
+        }
+    }
+
+    /// Largest change of one pixel (0…255) inside `rahmen` over all screenshots.
+    private func schwankung(_ bilder: [XCUIScreenshot], _ rahmen: CGRect) throws -> Int {
+        var kleinste: [UInt8] = [], groesste: [UInt8] = []
+        for b in bilder {
+            let massstab = b.image.scale
+            let ausschnitt = CGRect(x: rahmen.minX * massstab, y: rahmen.minY * massstab,
+                                    width: rahmen.width * massstab, height: rahmen.height * massstab).integral
+            let bild = try XCTUnwrap(b.image.cgImage?.cropping(to: ausschnitt))
+            var pixel = [UInt8](repeating: 0, count: bild.width * bild.height)
+            try pixel.withUnsafeMutableBytes { p in
+                let c = try XCTUnwrap(CGContext(data: p.baseAddress, width: bild.width, height: bild.height,
+                                                bitsPerComponent: 8, bytesPerRow: bild.width,
+                                                space: CGColorSpaceCreateDeviceGray(),
+                                                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+                c.draw(bild, in: CGRect(x: 0, y: 0, width: bild.width, height: bild.height))
+            }
+            if kleinste.isEmpty { (kleinste, groesste) = (pixel, pixel) }
+            XCTAssertEqual(pixel.count, kleinste.count)
+            for i in pixel.indices {
+                kleinste[i] = min(kleinste[i], pixel[i])
+                groesste[i] = max(groesste[i], pixel[i])
+            }
+        }
+        return zip(groesste, kleinste).map { Int($0) - Int($1) }.max() ?? 0
+    }
+
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    private var eingabefeld: XCUIElement {
+        app.textViews["eingabe"].exists ? app.textViews["eingabe"] : app.textFields["eingabe"]
+    }
+
+    /// BA-34/T10 (AE-23): tapping „Neue Nachricht“ returns to the open chat with the new messages.
+    private func mitteilungAntippen() {
+        XCTContext.runActivity(named: "Mitteilung antippen") { _ in
+            eingabefeld.tap()
+            eingabefeld.typeText("Zweite aus dem Simulator")
+            app.buttons["senden"].tap()
+            XCTAssertTrue(sichtbar("Zweite aus dem Simulator").waitForExistence(timeout: 3))
+            XCTAssertFalse(app.staticTexts["getippt-geladen"].exists)
+            XCUIDevice.shared.press(.home)
+            let mitteilung = springboard.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", "Neue Nachricht")).firstMatch
+            XCTAssertTrue(mitteilung.waitForExistence(timeout: 20), "Mitteilung fehlt")
+            mitteilung.tap()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+            // Set only by the tap handler; the reply alone could come from a normal update.
+            XCTAssertTrue(app.staticTexts["getippt-geladen"].waitForExistence(timeout: 60),
+                          "Offener Chat nicht neu geladen")
+            XCTAssertTrue(sichtbar("Antwort: Zweite aus dem Simulator").waitForExistence(timeout: 60))
+            XCTAssertTrue(eingabefeld.exists, "Chat nicht mehr offen")
+            bild("mitteilung-angetippt")
+        }
     }
 
     /// BA-30 (AE-21): notification settings reachable from the settings, sound choice sticks.
@@ -99,6 +210,7 @@ final class AblaufTests: XCTestCase {
             app.sheets.buttons["Speichern"].firstMatch.tap()
             XCTAssertTrue(app.descendants(matching: .any)["regel-gespeichert"].waitForExistence(timeout: 30))
             XCTAssertTrue(speichern.waitForNonExistence(timeout: 10), "Bogen bleibt offen")
+            XCTAssertTrue(app.buttons["regel-oeffnen"].label.contains("1 Stunde nach dem Lesen"), "Löschdauer nicht übernommen")
         }
     }
 
@@ -359,14 +471,24 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(zeile.waitForExistence(timeout: 20))
             bild("09-chatliste")
             zeile.tap()
-            let eingabe = app.textViews["eingabe"].exists ? app.textViews["eingabe"] : app.textFields["eingabe"]
+            let eingabe = app.descendants(matching: .any)["eingabe"].firstMatch
             XCTAssertTrue(eingabe.waitForExistence(timeout: 10))
             eingabe.tap()
             eingabe.typeText("Hallo aus dem Simulator")
             app.buttons["senden"].tap()
+            // Optimistic sending (AE-23): bubble at once, the field is free for the next message.
+            XCTAssertTrue(sichtbar("Hallo aus dem Simulator").waitForExistence(timeout: 3), "Nachricht erscheint nicht sofort")
+            eingabe.typeText("Los")
+            XCTAssertEqual(eingabe.value as? String, "Los", "Eingabe nicht frei")
+            XCTAssertTrue(app.buttons["senden"].isEnabled)
+            eingabe.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
             XCTAssertTrue(sichtbar("Antwort: Hallo aus dem Simulator").waitForExistence(timeout: 60))
-            // T10: loading indicators end; with the draft empty the microphone replaces „Senden“ (BA-31).
-            XCTAssertTrue(app.descendants(matching: .any)["lade-anzeige"].waitForNonExistence(timeout: 15),
+            // The partner has read it: two ticks.
+            let gelesen = app.descendants(matching: .any).matching(identifier: "sendestatus")
+                .matching(NSPredicate(format: "label == %@", "Gelesen")).firstMatch
+            XCTAssertTrue(gelesen.waitForExistence(timeout: 60), "Lesebestätigung fehlt")
+            // Skeletons end; with the draft empty the microphone replaces „Senden“ (BA-31).
+            XCTAssertTrue(app.descendants(matching: .any)["geruest"].waitForNonExistence(timeout: 15),
                           "Ladeanzeige bleibt stehen")
             XCTAssertEqual(app.buttons["aufnehmen"].label, "Sprachnachricht aufnehmen")
             bild("10-chat")

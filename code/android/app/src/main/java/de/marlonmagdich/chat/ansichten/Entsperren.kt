@@ -28,6 +28,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import de.marlonmagdich.chat.dienste.Biometrie
 import de.marlonmagdich.chat.dienste.Passkeydienst
 import de.marlonmagdich.chat.gestaltung.Abschnitt
@@ -56,7 +59,23 @@ import uniffi.klient.Klient
 import uniffi.klient.TorPhase
 import uniffi.klient.torTexte
 
-/** Lock screen: biometrics only via button (AE-17), passkey, passphrase; unlocking only once Tor is connected (FE-02). */
+/** Unlocked, Tor still starting (AE-23); the app opens by itself once it is connected. */
+@Composable
+private fun TorWarten(app: AppModell) {
+    val bereich = rememberCoroutineScope()
+    val s = app.tor
+    Fliesstext("Entsperrt – Tor wird aufgebaut…", Modifier.testTag("entsperrt-warte-auf-tor"))
+    if (s?.phase == TorPhase.FEHLER) {
+        Fliesstext(s.text, klein = true, farbe = Farbe.gefahr)
+        Knopf(torTexte().erneutVersuchen, art = Knopfart.ZWEIT, laeuft = app.torVersuchLaeuft) {
+            bereich.launch { app.torErneutVersuchen() }
+        }
+    } else if (s != null) {
+        TorFortschritt(s)
+    }
+}
+
+/** Lock screen: biometrics by itself (AE-23), passkey, passphrase; unlocking does not wait for Tor. */
 @Composable
 fun EntsperrenAnsicht(app: AppModell, klient: Klient) {
     val modell = remember(klient) { Entsperren(klient) }
@@ -71,15 +90,25 @@ fun EntsperrenAnsicht(app: AppModell, klient: Klient) {
         }
         jetzt = System.currentTimeMillis()
     }
-    // AE-17: never scan on launch; biometrics only via the button. Without it the passphrase field gets the focus.
+    // Without biometrics the passphrase field gets the focus.
     LaunchedEffect(Unit) { if (!modell.mitGeraet) runCatching { fokus.requestFocus() } }
 
     fun versuchen(weg: Entsperren.Weg) {
-        if (!app.torBereit) return
-        bereich.launch { if (modell.versuchen(weg)) app.entsperrt() }
+        bereich.launch { if (modell.versuchen(weg)) app.geoeffnet() }
     }
 
+    // AE-23 (replaces AE-17): biometrics right away when set up, once per lock.
+    LifecycleResumeEffect(modell) {
+        if (modell.startabfrage(app.selbstGesperrt)) versuchen(Entsperren.Weg.GERAET)
+        onPauseOrDispose { }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { modell.verlassen() }
+
     Blatt {
+        if (app.wartetAufTor) {
+            TorWarten(app)
+            return@Blatt
+        }
         if (modell.geoeffnet) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 200.dp).testTag("wird-geoeffnet"),
@@ -93,32 +122,16 @@ fun EntsperrenAnsicht(app: AppModell, klient: Klient) {
         }
         Titel("Gesperrt", Modifier.testTag("gesperrt"))
         Fliesstext("Deine Chats sind auf diesem Gerät verschlüsselt. Entsperre sie, um sie zu öffnen.", leise = true)
-        if (!app.torBereit) {
-            Karte(Modifier.testTag("warte-auf-tor")) {
-                Fliesstext("Entsperren ist möglich, sobald die Verbindung über Tor steht.", klein = true)
-                val s = app.tor
-                when {
-                    s != null && (s.phase == TorPhase.STARTET || s.phase == TorPhase.BLOCKIERT) -> TorFortschritt(s)
-                    s?.phase == TorPhase.FEHLER -> {
-                        Fliesstext(s.text, klein = true, farbe = Farbe.gefahr)
-                        Knopf(torTexte().erneutVersuchen, art = Knopfart.ZWEIT, laeuft = app.torVersuchLaeuft) {
-                            bereich.launch { app.torErneutVersuchen() }
-                        }
-                    }
-                    else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Farbe.text)
-                }
-            }
-        }
         if (modell.mitGeraet) {
             Knopf(
                 "Mit Fingerabdruck/Gesicht entsperren", Modifier.testTag("entsperren-geraet"),
-                aktiv = app.torBereit, laeuft = modell.laeuft,
+                laeuft = modell.laeuft,
             ) { versuchen(Entsperren.Weg.GERAET) }
         }
         if (modell.mitPasskey && Passkeydienst.verfuegbar) {
             Knopf(
                 "Mit Passkey entsperren", art = if (modell.mitGeraet) Knopfart.ZWEIT else Knopfart.HAUPT,
-                aktiv = app.torBereit && !modell.laeuft,
+                aktiv = !modell.laeuft,
             ) { versuchen(Entsperren.Weg.PASSKEY) }
         }
         Feld(
@@ -129,7 +142,7 @@ fun EntsperrenAnsicht(app: AppModell, klient: Klient) {
         Entsperren.warteText(modell.wartenBisMs, jetzt)?.let { Fliesstext(it, leise = true, klein = true) }
         Knopf(
             if (modell.laeuft) "Wird entsperrt …" else "Entsperren", Modifier.testTag("entsperren"),
-            aktiv = app.torBereit && modell.passphrase.isNotEmpty() && (modell.wartenBisMs ?: 0) <= jetzt,
+            aktiv = modell.passphrase.isNotEmpty() && (modell.wartenBisMs ?: 0) <= jetzt,
             laeuft = modell.laeuft,
         ) { versuchen(Entsperren.Weg.PASSPHRASE) }
         Fehlerzeile(modell.fehler)

@@ -2,6 +2,24 @@ import ChatLogik
 import Klient
 import SwiftUI
 
+/// Title in the navigation bar with the typing indicator below (AE-23).
+struct ChatTitel: View {
+    let titel: String
+    /// „tippt…“ or nil.
+    let tippt: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(titel).font(.headline).lineLimit(1)
+            if let tippt {
+                Text(tippt).font(.caption).foregroundStyle(Color.leise).lineLimit(1)
+                    .accessibilityIdentifier("tippt")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// Chat header part: warnings above the messages and the self-destruct rule sheet.
 struct ChatWarnungen: View {
     let modell: ChatModell
@@ -95,7 +113,8 @@ struct RegelBogen: View {
         speichert = false
         guard ok else { fehler = "Das hat nicht geklappt."; return }
         gespeichert = true
-        try? await Task.sleep(for: .milliseconds(900))
+        // Slow CI simulators query the screen less than once per second.
+        try? await Task.sleep(for: .milliseconds(Start.uiTest ? 5000 : 900))
         schliessen()
     }
 
@@ -133,7 +152,6 @@ struct RegelBogen: View {
                     if gespeichert {
                         Label("Gespeichert", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(Color.akzent)
-                            .accessibilityIdentifier("regel-gespeichert")
                     }
                     if modell.regel != nil {
                         Button("Standard verwenden") { Task { await speichern(nil) } }
@@ -144,8 +162,20 @@ struct RegelBogen: View {
             }
             .navigationTitle("Selbstlöschung für diesen Chat")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { abbrechen() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { abbrechen() } }
+                // The row in the form can lie below the visible part of the sheet (iPhone SE).
+                ToolbarItem(placement: .confirmationAction) {
+                    if gespeichert {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.akzent)
+                            .accessibilityLabel("Gespeichert")
+                            .accessibilityIdentifier("regel-gespeichert")
+                    }
+                }
+            }
             .onAppear {
+                // An open keyboard would cover most of the half-height sheet.
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 let r = modell.regel ?? modell.standardRegel ?? Regel(nachAnsehen: 86_400_000, ungesehen: 345_600_000)
                 nachAnsehen = r.nachAnsehen
                 ungesehen = r.ungesehen

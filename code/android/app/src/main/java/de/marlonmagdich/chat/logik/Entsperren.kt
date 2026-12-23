@@ -48,6 +48,23 @@ class Entsperren(private val klient: Klient) {
 
     fun wartet(jetzt: Long = System.currentTimeMillis()): Boolean = (wartenBisMs ?: 0) > jetzt
 
+    private var gefragt = false
+
+    /**
+     * Whether to show the biometric prompt by itself now (AE-23): once per lock screen, only when
+     * set up, and not right after the user locked the app.
+     */
+    fun startabfrage(selbstGesperrt: Boolean): Boolean {
+        if (gefragt || selbstGesperrt || !mitGeraet || laeuft || geoeffnet || wartet()) return false
+        gefragt = true
+        return true
+    }
+
+    /** Really left the app: ask again on return. */
+    fun verlassen() {
+        if (!laeuft) gefragt = false
+    }
+
     /** „Bitte warte noch 30 Sekunden.“ */
     fun warteText(jetzt: Long = System.currentTimeMillis()): String? = warteText(wartenBisMs, jetzt)
 

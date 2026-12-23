@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.marlonmagdich.chat.gestaltung.Farbe
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Tokens
@@ -94,7 +95,7 @@ val LokaleNavigation = staticCompositionLocalOf<Navigation> { error("keine Navig
  * Every tab screen starts with it (Android has no SwiftUI navigation bar).
  */
 @Composable
-fun Kopfzeile(titel: String, modifier: Modifier = Modifier, aktionen: @Composable RowScope.() -> Unit = {}) {
+fun Kopfzeile(titel: String, modifier: Modifier = Modifier, untertitel: String? = null, aktionen: @Composable RowScope.() -> Unit = {}) {
     val nav = LokaleNavigation.current
     Column(modifier.fillMaxWidth().background(Farbe.hintergrund)) {
         Row(
@@ -108,10 +109,18 @@ fun Kopfzeile(titel: String, modifier: Modifier = Modifier, aktionen: @Composabl
             } else {
                 Box(Modifier.padding(start = Tokens.Abstand.M.dp - 4.dp))
             }
-            Text(
-                titel, style = Schrift.kartentitel, color = Farbe.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("kopf-titel"),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    titel, style = Schrift.kartentitel, color = Farbe.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("kopf-titel"),
+                )
+                if (untertitel != null) {
+                    Text(
+                        untertitel, style = Schrift.info.copy(fontSize = 13.sp, lineHeight = 16.sp), color = Farbe.leise,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("kopf-untertitel"),
+                    )
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp), content = aktionen)
         }
         HorizontalDivider(color = Farbe.rand)

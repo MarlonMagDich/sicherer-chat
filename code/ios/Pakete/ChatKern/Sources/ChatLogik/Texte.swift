@@ -11,11 +11,14 @@ public enum Texte {
         }
     }
 
-    public static func zustellung(_ z: Zustellung) -> String {
-        switch z {
-        case .wirdGesendet: return "wird gesendet"
-        case .gesendet: return "gesendet"
-        case .zugestellt: return "zugestellt"
+    /// Typing indicator in the chat header: „tippt…“, in groups with the names; nil = nobody.
+    public static func tippt(_ namen: [String], gruppe: Bool) -> String? {
+        if namen.isEmpty { return nil }
+        if !gruppe { return "tippt…" }
+        switch namen.count {
+        case 1: return "\(namen[0]) tippt…"
+        case 2: return "\(namen[0]) und \(namen[1]) tippen…"
+        default: return "\(namen.count) Personen tippen…"
         }
     }
 

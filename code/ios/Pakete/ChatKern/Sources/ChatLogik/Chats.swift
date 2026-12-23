@@ -15,12 +15,7 @@ public final class Chatliste {
 
     public init(klient: Klient) { self.klient = klient }
 
-    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
-    public private(set) var istLaden = false
-
     public func laden() async {
-        istLaden = true
-        defer { istLaden = false }
         do {
             chats = try await klient.chats().sorted { $0.aktivitaetMs > $1.aktivitaetMs }
             if let s = try? await klient.stummeChats() { stumm = Set(s) }
@@ -52,6 +47,7 @@ public final class ChatModell {
     public var entwurf = ""
     /// Next message as one-time message (T07).
     public var einmal = false
+    /// Attachments or a voice message are being sent (texts go out in the background, `senden`).
     public private(set) var sendet = false
     public private(set) var fehler: String?
     /// Opened one-time content (shown full screen until closed).
@@ -87,7 +83,7 @@ public final class ChatModell {
     }
 
     public var sendenMoeglich: Bool {
-        !sendet && !pausiert && !beendet && !entwurf.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !pausiert && !beendet && !entwurf.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && entwurf.count <= Texte.maxText
     }
 
@@ -96,15 +92,15 @@ public final class ChatModell {
         return "Selbstlöschung: \(regelText(r: r))" + (regel == nil ? " (Standard)" : "")
     }
 
-    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
-    public private(set) var istLaden = false
+    /// The stored messages are there; before that the view shows skeleton bubbles (AE-23).
+    public private(set) var geladen = false
 
     public func laden() async {
-        istLaden = true
-        defer { istLaden = false }
+        defer { geladen = true }
         do {
             zeile = try await klient.chats().first { $0.gruppe == gruppe }
             nachrichten = try await klient.nachrichten(gruppe: gruppe)
+            geladen = true
             regel = try await klient.chatRegel(gruppe: gruppe)
             standardRegel = try? await klient.einstellungen().selbstloeschen
             if zeile?.art == .gruppe {
@@ -121,28 +117,74 @@ public final class ChatModell {
         }
     }
 
-    /// Fetch new messages from the server, then reload.
+    /// Shows the stored messages, fetches new ones from the server, then reloads.
     public func abholen() async {
-        istLaden = true
-        defer { istLaden = false }
+        if !geladen { await laden() }
         try? await klient.abholen(gruppe: gruppe)
         await laden()
+    }
+
+    private var drossel = Tippdrossel()
+
+    /// The draft changed (`tippt`: not empty) or the chat closes (false): typing signal (AE-23).
+    /// Best effort: the core throttles it and drops it offline or with read receipts off.
+    public func tippenMelden(_ tippt: Bool) {
+        guard drossel.faellig(tippt: tippt) else { return }
+        Task { [klient, gruppe] in try? await klient.tippen(gruppe: gruppe, tippt: tippt) }
     }
 
     public func senden() async {
         guard sendenMoeglich else { return }
         let text = entwurf.trimmingCharacters(in: .whitespacesAndNewlines)
-        let alsEinmal = einmal
-        sendet = true
+        ausgang.append((Self.vorlaeufig(text: text, einmal: einmal), text))
         fehler = nil
         entwurf = ""
-        defer { sendet = false }
+        einmal = false
+        // One hand-over at a time keeps the order; a running one takes the new message along.
+        guard !uebergabeLaeuft else { return }
+        uebergabeLaeuft = true
+        while let naechste = ausgang.first {
+            do {
+                let n = try await klient.sendenImHintergrund(gruppe: gruppe, text: naechste.text, einmal: naechste.ansicht.einmal)
+                ausgang.removeFirst()
+                if !nachrichten.contains(where: { $0.id == n.id }) { nachrichten.append(n) }
+            } catch {
+                // Refused before it was stored: back into the field, before anything typed since.
+                ausgang.removeFirst()
+                entwurf = entwurf.isEmpty ? naechste.text : naechste.text + "\n" + entwurf
+                if naechste.ansicht.einmal { einmal = true }
+                fehler = Fehlertext.von(error, sonst: "Die Nachricht konnte nicht gesendet werden.")
+            }
+        }
+        uebergabeLaeuft = false
+        await laden()
+    }
+
+    /// Texts on their way into the core (it may be busy with the network for a moment).
+    private var ausgang: [(ansicht: NachrichtAnsicht, text: String)] = []
+    private var uebergabeLaeuft = false
+
+    /// Messages to show: the stored ones and, at once after „Senden“, those on their way (AE-23).
+    public var anzeige: [NachrichtAnsicht] { nachrichten + ausgang.map(\.ansicht) }
+
+    /// Not in the core yet: no menu, no deleting.
+    public nonisolated static func istVorlaeufig(_ n: NachrichtAnsicht) -> Bool { n.id.hasPrefix("lokal-") }
+
+    /// Bubble shown until the core has stored the message (one-time messages without their text).
+    nonisolated static func vorlaeufig(text: String, einmal: Bool) -> NachrichtAnsicht {
+        NachrichtAnsicht(id: "lokal-\(UUID().uuidString)", eigen: true, text: einmal ? "" : text,
+                         zeitMs: UInt64(Date().timeIntervalSince1970 * 1000), zustand: .wirdGesendet, sendestatus: .sendet,
+                         absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: einmal,
+                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false)
+    }
+
+    /// „Erneut senden“ at a message that could not be sent (`Sendeanzeige.fehler`).
+    public func erneutSenden(_ n: NachrichtAnsicht) async {
+        fehler = nil
         do {
-            _ = try await klient.senden(gruppe: gruppe, text: text, einmal: alsEinmal)
-            einmal = false
+            try await klient.erneutSenden(gruppe: gruppe, nachricht: n.id)
             await laden()
         } catch {
-            entwurf = text
             fehler = Fehlertext.von(error, sonst: "Die Nachricht konnte nicht gesendet werden.")
         }
     }

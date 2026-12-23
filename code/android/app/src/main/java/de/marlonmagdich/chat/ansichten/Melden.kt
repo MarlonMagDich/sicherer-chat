@@ -1,6 +1,7 @@
 package de.marlonmagdich.chat.ansichten
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,11 +33,12 @@ import de.marlonmagdich.chat.gestaltung.Fliesstext
 import de.marlonmagdich.chat.gestaltung.Karte
 import de.marlonmagdich.chat.gestaltung.Knopf
 import de.marlonmagdich.chat.gestaltung.Knopfart
-import de.marlonmagdich.chat.gestaltung.MitLadeAnzeige
+import de.marlonmagdich.chat.gestaltung.Geruest
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Titel
 import de.marlonmagdich.chat.gestaltung.Tokens
 import de.marlonmagdich.chat.logik.AppModell
+import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.MeldenModell
 import de.marlonmagdich.chat.logik.Zeit
 import kotlinx.coroutines.launch
@@ -55,7 +57,7 @@ fun MeldenAnsicht(app: AppModell, k: Klient, gruppe: String) {
     val titel = if (modell.istKontakt) "${modell.titel} melden" else "Gruppe melden"
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Melden")
-        MitLadeAnzeige(modell.istLaden, Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Blatt(Modifier.testTag("melden-ansicht")) {
                 Titel(titel)
                 val d = danke
@@ -71,7 +73,7 @@ fun MeldenAnsicht(app: AppModell, k: Klient, gruppe: String) {
                     )
                 }
                 Kartentitel("Nachrichten auswählen")
-                if (!modell.geladen) Fliesstext("Lädt …", leise = true)
+                if (!modell.geladen) Geruest(Geruestart.ZEILEN)
                 if (modell.geladen && modell.empfangen.isEmpty()) {
                     Fliesstext("In diesem Chat gibt es keine empfangenen Nachrichten, die du melden könntest.", leise = true)
                 }

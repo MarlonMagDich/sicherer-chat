@@ -33,7 +33,9 @@ struct KontakteAnsicht: View {
                     TextField("Name", text: $modell.suche).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
             }
-            if modell.geladen && modell.sichtbar.isEmpty {
+            if !modell.geladen {
+                Geruest(art: .zeilen)
+            } else if modell.sichtbar.isEmpty {
                 Text(modell.kontakte.isEmpty ? "Noch keine Kontakte." : "Kein Kontakt passt zur Suche.")
                     .foregroundStyle(Color.leise)
             }
@@ -58,7 +60,6 @@ struct KontakteAnsicht: View {
         .accessibilityIdentifier("kontakte")
         .refreshable { await modell.laden() }
         .task { await modell.laden() }
-        .ladeAnzeige(modell.istLaden)
         .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
     }
 }
@@ -103,6 +104,7 @@ struct KontaktDetail: View {
                 }
                 NavigationLink("Chat öffnen", value: Ziel.chat(gruppe)).buttonStyle(.zweit)
                 StummKarte(modell: Stummschaltung(klient: modell.klient, gruppe: gruppe), text: Benachrichtigungstexte.stummText)
+                QuittungKarte(modell: Chatquittungen(klient: modell.klient, gruppe: gruppe), text: Quittungstexte.einzeln)
                 SicherheitsnummerKarte(modell: SicherheitsnummerModell(klient: modell.klient, gruppe: gruppe, name: k.name),
                                          zustand: k.zustand) { Task { await modell.laden() } }
                 VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
@@ -125,6 +127,8 @@ struct KontaktDetail: View {
                 Fehlerzeile(text: fehler)
             } else if modell.geladen {
                 Text("Dieser Kontakt ist nicht mehr vorhanden.").foregroundStyle(Color.leise)
+            } else {
+                Geruest(art: .karten)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -132,7 +136,6 @@ struct KontaktDetail: View {
             await modell.laden()
             if let k = modell.kontakt(gruppe) { stufe = await modell.stufe(k.name) }
         }
-        .ladeAnzeige(modell.istLaden)
         .confirmationDialog("Kontakt endgültig löschen?", isPresented: $loeschenFragen, titleVisibility: .visible) {
             Button("Endgültig löschen", role: .destructive) {
                 Task {
@@ -200,13 +203,14 @@ struct SicherheitsnummerKarte: View {
                     }
                     .buttonStyle(.zweit)
                 }
+            } else if modell.fehler == nil {
+                Geruest(art: .zeilen, anzahl: 2)
             }
             if let m = modell.meldung { Text(m).font(.info).foregroundStyle(Color.gut) }
             Fehlerzeile(text: modell.fehler)
         }
         .karte()
         .task { await modell.laden() }
-        .ladeAnzeige(modell.istLaden)
     }
 }
 
@@ -333,7 +337,9 @@ struct AnfragenAnsicht: View {
             Text("Diese Personen möchten mit dir schreiben. Wer abgelehnt wird, erfährt davon nichts.")
             if let m = modell.meldung { Text(m).foregroundStyle(Color.gut) }
             Fehlerzeile(text: modell.fehler)
-            if liste.geladen && liste.anfragen.isEmpty {
+            if !liste.geladen {
+                Geruest(art: .karten, anzahl: 2)
+            } else if liste.anfragen.isEmpty {
                 Text("Keine offenen Anfragen.").foregroundStyle(Color.leise).karte()
             }
             ForEach(liste.anfragen, id: \.gruppe) { a in
@@ -351,7 +357,6 @@ struct AnfragenAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await liste.laden() }
-        .ladeAnzeige(liste.istLaden)
         .onChange(of: app.kontakteStand) { _, _ in Task { await liste.laden() } }
     }
 }

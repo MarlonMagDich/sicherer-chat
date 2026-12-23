@@ -26,20 +26,63 @@ public final class SicherheitsEinstellungen {
         (nil, "Aus"), (5, "Nach 5 Fehlversuchen"), (10, "Nach 10 Fehlversuchen"), (20, "Nach 20 Fehlversuchen"),
     ]
 
-    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
-    public private(set) var istLaden = false
+    /// Values are there; before that the views show skeleton tiles (AE-23).
+    public private(set) var geladen = false
+    public private(set) var einladungenGeladen = false
+    /// Global switch „Lesebestätigungen“ (AE-23); `nil` until its value was read.
+    public private(set) var quittungen: Bool?
+    /// Why the switch is unavailable.
+    public private(set) var quittungenFehler: String?
+    /// A read is in flight; retry waits for it.
+    public private(set) var quittungenLaedt = false
+    private var quittungenSchreibt = false
+    /// Counts finished writes: a read that began before one is outdated.
+    private var quittungenStand = 0
 
     public func laden() async {
-        istLaden = true
-        defer { istLaden = false }
         name = (try? await klient.benutzername()) ?? ""
         einstellungen = try? await klient.einstellungen()
         notfall = (try? klient.notfallEingerichtet()) ?? false
         versuche = klient.fehlversuche()
+        await quittungenLaden()
         blockierte = (try? await klient.blockierte()) ?? []
+        geladen = true
+    }
+
+    /// Shows the new state at once; a failure reverts it.
+    public func quittungenSetzen(_ an: Bool) async {
+        guard !laeuft, let vorher = quittungen, an != vorher else { return }
+        quittungen = an
+        quittungenSchreibt = true
+        let gespeichert = await ausfuehren {
+            defer {
+                quittungenSchreibt = false
+                quittungenStand += 1
+            }
+            try await klient.quittungenSetzen(an: an)
+        }
+        if !gespeichert { quittungen = vorher }
+    }
+
+    /// A failed read never guesses a value; one already read stays. One read at a time, and none
+    /// overwrites a newer write.
+    public func quittungenLaden() async {
+        guard !quittungenLaedt else { return }
+        quittungenLaedt = true
+        defer { quittungenLaedt = false }
+        let stand = quittungenStand
+        do {
+            let wert = try await klient.quittungen()
+            if !quittungenSchreibt, stand == quittungenStand { quittungen = wert }
+            quittungenFehler = nil
+        } catch {
+            quittungenFehler = quittungen == nil
+                ? Fehlertext.von(error, sonst: "Die Einstellung konnte nicht geladen werden.") : nil
+        }
     }
 
     public func einladungenLaden() async {
+        defer { einladungenGeladen = true }
         do {
             einladungen = try await klient.einladungen()
         } catch {
@@ -165,12 +208,7 @@ public final class GeraeteModell {
 
     public static func name(_ g: GeraetAnsicht) -> String { g.name.isEmpty ? "Unbenanntes Gerät" : g.name }
 
-    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
-    public private(set) var istLaden = false
-
     public func laden() async {
-        istLaden = true
-        defer { istLaden = false }
         do {
             geraete = try await klient.geraete()
         } catch {
@@ -255,12 +293,7 @@ public final class MeldenModell {
 
     public var zaehler: String { "\(gewaehlt.count) von höchstens 20 ausgewählt" }
 
-    /// First load or reload running: views show `LadeAnzeige` (D-34, AE-18).
-    public private(set) var istLaden = false
-
     public func laden() async {
-        istLaden = true
-        defer { istLaden = false }
         let k = try? await klient.kontakte().first { $0.gruppe == gruppe }
         istKontakt = k != nil
         if let k { titel = k.name } else { titel = (try? await klient.gruppe(gruppe: gruppe))?.name ?? "" }

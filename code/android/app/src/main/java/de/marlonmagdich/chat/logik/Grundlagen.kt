@@ -7,7 +7,6 @@ import uniffi.klient.KlientFehler
 import uniffi.klient.Kontaktzustand
 import uniffi.klient.TorFehlerart
 import uniffi.klient.TorStatus
-import uniffi.klient.Zustellung
 import uniffi.klient.geraetestufeText
 import java.text.NumberFormat
 import java.time.Instant
@@ -112,10 +111,13 @@ object Texte {
         Kontaktzustand.SCHLUESSEL_GEAENDERT -> "Schlüssel geändert"
     }
 
-    fun zustellung(z: Zustellung): String = when (z) {
-        Zustellung.WIRD_GESENDET -> "wird gesendet"
-        Zustellung.GESENDET -> "gesendet"
-        Zustellung.ZUGESTELLT -> "zugestellt"
+    /** Typing indicator in the chat header: „tippt…“, in groups with the names; null = nobody. */
+    fun tippt(namen: List<String>, gruppe: Boolean): String? = when {
+        namen.isEmpty() -> null
+        !gruppe -> "tippt…"
+        namen.size == 1 -> "${namen[0]} tippt…"
+        namen.size == 2 -> "${namen[0]} und ${namen[1]} tippen…"
+        else -> "${namen.size} Personen tippen…"
     }
 
     /** „{n} B“ / „{n} KB“ / „{n,n} MB“. */

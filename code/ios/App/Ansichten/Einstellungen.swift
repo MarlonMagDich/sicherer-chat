@@ -14,7 +14,11 @@ struct EinstellungenAnsicht: View {
         Blatt {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Benutzername").font(.kartentitel)
-                Text(modell.name).font(.title3.weight(.semibold)).accessibilityIdentifier("eigener-name")
+                if modell.geladen {
+                    Text(modell.name).font(.title3.weight(.semibold)).accessibilityIdentifier("eigener-name")
+                } else {
+                    Geruest(art: .zeilen, anzahl: 1)
+                }
                 Text("Unter diesem Namen finden dich deine Kontakte. Er lässt sich nicht ändern.").font(.info).foregroundStyle(Color.leise)
             }
             .karte()
@@ -76,7 +80,6 @@ struct EinstellungenAnsicht: View {
             await modell.laden()
             await modell.einladungenLaden()
         }
-        .ladeAnzeige(modell.istLaden)
     }
 
     @ViewBuilder private var einladungen: some View {
@@ -95,6 +98,7 @@ struct EinstellungenAnsicht: View {
             }
             .buttonStyle(.haupt).disabled(modell.laeuft)
         }
+        if !modell.einladungenGeladen { Geruest(art: .karten, anzahl: 1) }
         if let l = modell.einladungen, !l.einladungen.isEmpty {
             Einstellungskarte("Offene Einladungen", "\(l.einladungen.count) von \(l.max) offen. Eine zurückgezogene Einladung kann niemand mehr nutzen.") {
                 ForEach(l.einladungen, id: \.id) { e in

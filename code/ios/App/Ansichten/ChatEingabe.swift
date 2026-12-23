@@ -60,31 +60,25 @@ struct ChatEingabe: View {
                         .accessibilityLabel("Nachricht")
                         .accessibilityIdentifier("eingabe")
                     // Empty draft: microphone for a voice message (R-36) instead of „Senden“.
-                    if modell.entwurf.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !modell.sendet {
+                    if modell.entwurf.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Button { Task { _ = await aufnahme.starten() } } label: {
                             Image(systemName: "mic.circle.fill").font(.title)
                                 .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
                         }
-                        .foregroundStyle(modell.pausiert ? Color.leise : Color.akzent)
-                        .disabled(modell.pausiert)
+                        .foregroundStyle(modell.pausiert || modell.sendet ? Color.leise : Color.akzent)
+                        .disabled(modell.pausiert || modell.sendet)
                         .accessibilityLabel("Sprachnachricht aufnehmen")
                         .accessibilityIdentifier("aufnehmen")
                     } else {
                     // Icon instead of a text button: on the iPhone SE the field otherwise gets
                     // so narrow that „Nachricht schreiben“ is cut off.
                     Button { Task { await modell.senden() } } label: {
-                        Group {
-                            if modell.sendet {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "arrow.up.circle.fill").font(.title)
-                            }
-                        }
-                        .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
+                        Image(systemName: "arrow.up.circle.fill").font(.title)
+                            .frame(width: Tokens.tippflaeche, height: Tokens.tippflaeche)
                     }
                     .foregroundStyle(modell.sendenMoeglich ? Color.akzent : Color.leise)
                     .disabled(!modell.sendenMoeglich)
-                    .accessibilityLabel(modell.sendet ? "Wird gesendet" : "Senden")
+                    .accessibilityLabel("Senden")
                     .accessibilityIdentifier("senden")
                     }
                 }
@@ -93,6 +87,10 @@ struct ChatEingabe: View {
         }
         .padding(.horizontal, Tokens.Abstand.m).padding(.vertical, Tokens.Abstand.s)
         .background(Color.kopf).background(.regularMaterial)
-        .onDisappear { if aufnahme.laeuft { aufnahme.abbrechen() } }
+        .onChange(of: modell.entwurf) { _, neu in modell.tippenMelden(!neu.isEmpty) }
+        .onDisappear {
+            modell.tippenMelden(false)
+            if aufnahme.laeuft { aufnahme.abbrechen() }
+        }
     }
 }

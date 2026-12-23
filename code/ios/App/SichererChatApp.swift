@@ -12,8 +12,13 @@ struct SichererChatApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Wurzel()
+            inhalt
                 .bildschutz()
+                .overlay(alignment: .topLeading) {
+                    if Start.testMitteilung, app.getipptGeladen != nil {
+                        Text(verbatim: "·").font(.system(size: 4)).accessibilityIdentifier("getippt-geladen")
+                    }
+                }
                 .environment(app)
                 .environment(geraet)
                 .onAppear {
@@ -21,17 +26,28 @@ struct SichererChatApp: App {
                     // BA-31: voice recordings left behind by a killed app.
                     Sprachaufnahme.resteEntfernen()
                     app.starten()
+                    Start.testMitteilungErlauben()
                 }
         }
         .onChange(of: szene) { _, neu in
             Task {
                 switch neu {
-                case .background: await app.hintergrund()
+                case .background:
+                    Start.testMitteilungPlanen()
+                    await app.hintergrund()
                 case .active: await app.vordergrund()
                 default: break
                 }
             }
         }
+    }
+
+    @ViewBuilder private var inhalt: some View {
+        #if DEBUG
+        if Start.testPuls { Pulsprobe() } else { Wurzel() }
+        #else
+        Wurzel()
+        #endif
     }
 }
 
@@ -70,6 +86,31 @@ enum Start {
         #else
         return false
         #endif
+    }
+
+    /// UI test of the notification tap (BA-34/T10, `CHAT_MITTEILUNG=1`, DEBUG only): the simulator
+    /// gets no push, so the app posts the same text locally when it goes to the background.
+    static var testMitteilung: Bool {
+        uiTest && ProcessInfo.processInfo.environment["CHAT_MITTEILUNG"] == "1"
+    }
+
+    /// UI test of „Bewegung reduzieren“ (`CHAT_PULS=1`, DEBUG only): shows `Pulsprobe`, which pulses
+    /// as in normal use.
+    static var testPuls: Bool {
+        uiTest && ProcessInfo.processInfo.environment["CHAT_PULS"] == "1"
+    }
+
+    static func testMitteilungErlauben() {
+        guard testMitteilung else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
+    }
+
+    static func testMitteilungPlanen() {
+        guard testMitteilung else { return }
+        let inhalt = UNMutableNotificationContent()
+        inhalt.body = "Neue Nachricht"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: "test", content: inhalt, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)))
     }
 }
 

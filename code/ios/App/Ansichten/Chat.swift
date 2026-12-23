@@ -24,6 +24,9 @@ struct ChatAnsicht: View {
         .navigationTitle(modell.titel)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                ChatTitel(titel: modell.titel, tippt: Texte.tippt(app.tippende[modell.gruppe] ?? [], gruppe: modell.istGruppe))
+            }
             if modell.istGruppe {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink("Gruppeninfo", value: Ziel.gruppe(modell.gruppe))
@@ -87,9 +90,6 @@ struct ChatAnsicht: View {
         .onAppear { app.sicht.chatOffen(gruppe: modell.gruppe, titel: modell.titel, istGruppe: modell.istGruppe) }
         .onChange(of: modell.titel) { _, t in app.sicht.chatOffen(gruppe: modell.gruppe, titel: t, istGruppe: modell.istGruppe) }
         .onDisappear { app.sicht.chatZu(gruppe: modell.gruppe) }
-        .ladeAnzeige(modell.istLaden && modell.nachrichten.isEmpty, text: "Nachrichten werden geladen …")
-        .onChange(of: app.chatStand) { _, _ in
-            if app.zuletztGeaenderterChat == modell.gruppe { Task { await modell.laden() } }
-        }
+        .onChange(of: app.chatStaende[modell.gruppe]) { _, _ in Task { await modell.laden() } }
     }
 }
