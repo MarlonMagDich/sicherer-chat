@@ -8,19 +8,20 @@ import SwiftUI
 private struct Puls: ViewModifier {
     let an: Bool
     @Environment(\.accessibilityReduceMotion) private var reduziert
-    @State private var beginn = Date()
+    /// Monotonic: a changed device clock does not hold the pulse.
+    @State private var beginn = ContinuousClock.now
 
     private var ruhig: Bool { reduziert || (Start.uiTest && !Start.testPuls) }
     private var laeuft: Bool { an && !ruhig }
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !laeuft)) { zeit in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !laeuft)) { _ in
             content
-                .opacity(laeuft ? Pulsieren.deckkraft(nach: zeit.date.timeIntervalSince(beginn))
+                .opacity(laeuft ? Pulsieren.deckkraft(nach: beginn.duration(to: .now) / .seconds(1))
                                 : Pulsieren.ziel(an: an, ruhig: ruhig))
                 .animation(ruhig ? nil : .easeOut(duration: 0.2), value: an)
         }
-        .onChange(of: laeuft) { _, neu in if neu { beginn = Date() } }
+        .onChange(of: laeuft) { _, neu in if neu { beginn = .now } }
     }
 }
 
