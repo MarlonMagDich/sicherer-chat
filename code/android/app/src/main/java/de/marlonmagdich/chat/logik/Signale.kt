@@ -11,7 +11,8 @@ class Tippdrossel {
     private var tippte = false
     private var zeit = 0L
 
-    fun faellig(tippt: Boolean, jetzt: Long = System.currentTimeMillis()): Boolean {
+    /** [jetzt] in ms, monotonic: a changed device clock does not hold signals back. */
+    fun faellig(tippt: Boolean, jetzt: Long = System.nanoTime() / 1_000_000): Boolean {
         if (tippt == tippte && (!tippt || jetzt - zeit < ABSTAND_MS)) return false
         tippte = tippt
         zeit = jetzt

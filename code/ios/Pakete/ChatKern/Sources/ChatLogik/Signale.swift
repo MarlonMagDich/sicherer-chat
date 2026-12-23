@@ -4,14 +4,15 @@ import Klient
 /// Which input changes reach the core as typing signal (AE-23): every change between empty and
 /// filled at once, further typing at most once per second. The core throttles what goes out.
 public struct Tippdrossel: Sendable {
-    public static let abstand: TimeInterval = 1
-    private var zuletzt: (tippt: Bool, zeit: Date)?
+    public static let abstand: Duration = .seconds(1)
+    /// Monotonic: a changed device clock does not hold signals back.
+    private var zuletzt: (tippt: Bool, zeit: ContinuousClock.Instant)?
 
     public init() {}
 
-    public mutating func faellig(tippt: Bool, jetzt: Date = Date()) -> Bool {
+    public mutating func faellig(tippt: Bool, jetzt: ContinuousClock.Instant = .now) -> Bool {
         if let z = zuletzt {
-            if z.tippt == tippt && (!tippt || jetzt.timeIntervalSince(z.zeit) < Self.abstand) { return false }
+            if z.tippt == tippt && (!tippt || jetzt - z.zeit < Self.abstand) { return false }
         } else if !tippt {
             return false
         }
