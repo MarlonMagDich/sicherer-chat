@@ -5,13 +5,6 @@ name: "mmd. chat"
 kurz: "Ende-zu-Ende- und quantensicher verschlüsselter Chat mit Kontakten unter chat.marlonmagdich.de"
 erstellt: "2026-12-04"
 status: aktiv # aktiv | pausiert | archiviert
-
-modelle:
-  # full identifier; changeable per project
-  planung: { modell: claude-opus-5-6, effort: high }
-  ausfuehrung: { modell: claude-opus-5-6, effort: medium }
-  pruefung: { modell: claude-sonnet-5-6, effort: medium } # deliberately a different model than the execution
-  helfer: { modell: claude-haiku-5-5 } # Subagents
 autonomie: voll # voll (without follow-up questions, D-11) | auto | standard
 fork_subagents: true
 
