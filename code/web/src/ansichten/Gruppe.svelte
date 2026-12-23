@@ -6,8 +6,6 @@
   import { MAX_GRUPPENNAME, MAX_MITGLIEDER, mitgliedArt, type Gruppeneintrag, type Gruppenmitglied } from "../lib/gruppen";
   import GruppeNeu from "./GruppeNeu.svelte";
   import Melden from "./Melden.svelte";
-  import Quittungen from "../teile/Quittungen.svelte";
-  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     konto: Konto;
@@ -165,10 +163,6 @@
         {/each}
       </ul>
 
-      {#if !beendet && !eintrag.verlassen}
-        <div class="karte"><Quittungen {konto} {gruppe} /></div>
-      {/if}
-
       <div class="karte">
         <h3>Melden</h3>
         <p>Schicke ausgewählte Nachrichten dieser Gruppe verschlüsselt an den Betreiber, etwa bei Spam oder Belästigung.</p>
@@ -198,8 +192,6 @@
       {/if}
       {#if laeuft}<p class="info" role="status">Bitte warten …</p>{/if}
       {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}
-    {:else}
-      <Skelett text="Gruppe wird geladen" />
     {/if}
   </section>
 {/if}

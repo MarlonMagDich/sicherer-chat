@@ -10,10 +10,8 @@ import { Beziehungen, type Relais } from "./beziehung";
 import { b64, ausB64, sha256, wischen, zufall } from "./bytes";
 import { auffuellen } from "./schluessel";
 import { bestaetigen, Kontakte, type Kontakt } from "./kontakte";
-import { STANDARD_QUITTUNGEN } from "./empfangen";
 import { Nachrichten } from "./nachrichten";
 import { Gruppen } from "./gruppenliste";
-import type { Quittungswahl } from "./quittungen";
 import { STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { schluesselPruefen } from "./schluesselwechsel";
 import { Tresor } from "./speicher";
@@ -52,8 +50,6 @@ export interface Kontodaten {
   einstellungen: Einstellungen;
   /** Codes of invites created on this device, by server id (BA-16: „Link kopieren“ later). */
   einladungen?: Record<string, string>;
-  /** „Lesebestätigungen“ (AE-23), synced between the own devices; absent = on everywhere. */
-  quittungen?: Quittungswahl;
 }
 
 /** Open invite with its code if this device created it. */
@@ -116,13 +112,6 @@ export class Konto {
       eigenerName: () => this.daten?.name ?? "",
       standardRegel: () => this.daten?.einstellungen.selbstloeschen ?? STANDARD_REGEL,
       eigeneGeraete: () => this.eigeneGeraete(),
-      verbunden: () => this.istVerbunden,
-      quittungen: () => this.daten?.quittungen ?? STANDARD_QUITTUNGEN,
-      quittungenSpeichern: async (quittungen) => {
-        if (!this.daten) throw new Error("Konto gesperrt");
-        this.daten = { ...this.daten, quittungen };
-        await this.tresor.schreibenJson("konto", this.daten);
-      },
       einstellungUebernehmen: (selbstloeschen) => this.einstellungenSetzen({ selbstloeschen }),
       anfrageAnnehmen: async (gruppe) => {
         if ((await this.beziehungen.anfragen()).some((a) => a.gruppe === gruppe)) await this.beziehungen.annehmen(gruppe);
@@ -173,7 +162,6 @@ export class Konto {
       void this.eingangAbholen().catch(() => undefined);
     }
     if (v.typ === "verbunden") {
-      this.ereignisse.dispatchEvent(new Event("verbunden"));
       this.nachrichten.abonniert.clear();
       void (async () => {
         await this.chatsAbholen();
@@ -185,33 +173,13 @@ export class Konto {
     if (v.typ === "neu" && v.ziel === "gruppe" && typeof v.postfach === "string") {
       const postfach = v.postfach;
       void (async () => {
-        const gruppe = await this.gruppeZuPostfach(postfach);
+        const kg = (await this.nachrichten.standLesen()).kontoGruppe;
+        const k = (await this.kontakte.alle()).find((x) => x.postfach.id === postfach);
+        const g = k ? undefined : (await this.gruppen.alle()).find((x) => x.postfach.id === postfach);
+        const gruppe = k?.gruppe ?? g?.gruppe ?? (kg?.postfachId === postfach ? kg.gruppe : undefined);
         if (gruppe) await this.nachrichten.abholen(gruppe);
       })().catch(() => undefined);
     }
-    // Ephemeral typing signal of a member (AE-23): memory only.
-    if (v.typ === "tippt" && v.ziel === "gruppe" && typeof v.postfach === "string" && typeof v.daten === "string") {
-      const { postfach, daten } = v as { postfach: string; daten: string };
-      void (async () => {
-        const gruppe = await this.gruppeZuPostfach(postfach);
-        if (gruppe) await this.nachrichten.signalEmpfangen(gruppe, ausB64(daten));
-      })().catch(() => undefined);
-    }
-  }
-
-  /** Chat behind a group mailbox id (contact, group or the Konto-Gruppe). */
-  private async gruppeZuPostfach(postfach: string): Promise<string | undefined> {
-    const k = (await this.kontakte.alle()).find((x) => x.postfach.id === postfach);
-    if (k) return k.gruppe;
-    const g = (await this.gruppen.alle()).find((x) => x.postfach.id === postfach);
-    if (g) return g.gruppe;
-    const kg = (await this.nachrichten.standLesen()).kontoGruppe;
-    return kg?.postfachId === postfach ? kg.gruppe : undefined;
-  }
-
-  /** Whether the relay is connected (event `verbunden` when it gets there). */
-  get istVerbunden(): boolean {
-    return this.verbindung?.verbunden === true;
   }
 
   /** Fetches chats not yet fetched on this connection (new contacts and groups). */
@@ -229,19 +197,6 @@ export class Konto {
       await this.nachrichten.abholen(g).catch(() => undefined);
       await this.nachrichten.ausgang(g).catch(() => undefined);
       await this.nachrichten.pflegen(g).catch(() => undefined);
-    }
-  }
-
-  /**
-   * Notification tap (AE-23): fetches `gruppe` and always fires its `chat` event, so an open
-   * chat refreshes in place; then every other chat (the push does not say which one it was).
-   */
-  async neuLaden(gruppe?: string): Promise<void> {
-    if (!this.offen) return;
-    if (gruppe) await this.nachrichten.neuLaden(gruppe).catch(() => undefined);
-    await this.relais();
-    for (const g of await this.nachrichten.alleChats()) {
-      if (g !== gruppe) await this.nachrichten.abholen(g).catch(() => undefined);
     }
   }
 
@@ -317,16 +272,7 @@ export class Konto {
 
   /** Opens store and crypto session; false for a wrong passphrase. */
   async entsperren(passphrase: string): Promise<boolean> {
-    return (await this.tresor.entsperren(passphrase)) && this.oeffnen();
-  }
-
-  /** Like `entsperren` with the passkey of this device (AE-23); throws if the dialog is refused. */
-  async entsperrenMitPasskey(signal?: AbortSignal): Promise<boolean> {
-    return (await this.tresor.entsperrenMitPasskey(signal)) && this.oeffnen();
-  }
-
-  /** After the store is open: crypto session, account data, background work. */
-  private async oeffnen(): Promise<boolean> {
+    if (!(await this.tresor.entsperren(passphrase))) return false;
     const zustand = await this.tresor.lesen("kern");
     const daten = await this.tresor.lesenJson<Kontodaten>("konto");
     if (!zustand || !daten) {

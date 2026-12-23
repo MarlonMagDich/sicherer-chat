@@ -5,10 +5,7 @@
   import type { Konto } from "../lib/konto";
   import { MINDESTLAENGE, MINDESTSTUFE, staerke } from "../lib/passphrase";
   import { dauerText, NACH_ANSEHEN_WAHL, STANDARD_REGEL, UNGESEHEN_WAHL } from "../lib/selbstloeschen";
-  import { GRUPPENHINWEIS } from "../lib/quittungen";
-  import PasskeyKarte from "../teile/PasskeyKarte.svelte";
   import QrCode from "../teile/QrCode.svelte";
-  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     konto: Konto;
@@ -62,28 +59,6 @@
       // The native switch flips on click; show the real state (also after a refusal).
       schalter.checked = pushAn;
     }
-  }
-
-  // ---- read receipts and typing (AE-23)
-  // svelte-ignore state_referenced_locally
-  let quittungenAn = $state(konto.nachrichten.quittungenGlobal);
-  let quittungenFehler = $state("");
-  $effect(() => {
-    // Also changed by another own device (sync).
-    const neu = () => (quittungenAn = konto.nachrichten.quittungenGlobal);
-    konto.ereignisse.addEventListener("kontakte", neu);
-    return () => konto.ereignisse.removeEventListener("kontakte", neu);
-  });
-  async function quittungenUmschalten(e: Event) {
-    const schalter = e.currentTarget as HTMLInputElement;
-    quittungenFehler = "";
-    try {
-      await konto.nachrichten.quittungenSetzen(schalter.checked);
-    } catch {
-      quittungenFehler = "Das hat nicht geklappt. Bitte versuche es noch einmal.";
-    }
-    quittungenAn = konto.nachrichten.quittungenGlobal;
-    schalter.checked = quittungenAn;
   }
 
   // ---- screen protection (apps, BA-14)
@@ -323,8 +298,6 @@
         </ul>
       {/if}
     </div>
-  {:else if !einladungFehler}
-    <Skelett text="Offene Einladungen werden geladen" anzahl={1} />
   {/if}
 
   <h2>Sicherheit</h2>
@@ -356,10 +329,9 @@
       <select id="sperrzeit" bind:value={sperrMinuten} onchange={sperrzeitSetzen}>
         {#each SPERRZEITEN as s (s.wert)}<option value={s.wert}>{s.text}</option>{/each}
       </select>
-      <p class="info">Ohne Bedienung sperrt sich die App; zum Öffnen brauchst du die Passphrase oder deinen Passkey.</p>
+      <p class="info">Ohne Bedienung sperrt sich die App; zum Öffnen brauchst du die Passphrase.</p>
     </div>
   </div>
-  <PasskeyKarte {konto} />
 
   {#if bildschirm}
     <div class="karte">
@@ -389,17 +361,6 @@
       <p>Dieser Browser unterstützt keine Benachrichtigungen. Auf dem iPhone geht es, wenn du die App zum Home-Bildschirm hinzufügst.</p>
     {/if}
     {#if pushHinweis}<p class="fehlertext" role="alert">{pushHinweis}</p>{/if}
-  </div>
-
-  <div class="karte">
-    <h3>Lesebestätigungen</h3>
-    <label class="schalter">
-      <input type="checkbox" role="switch" checked={quittungenAn} onchange={quittungenUmschalten} data-test="quittungen" />
-      <span>Lesebestätigungen und „tippt“ senden und sehen</span>
-    </label>
-    <p>Hat einer von euch sie aus, sehen beide keine. In jedem Chat kannst du etwas anderes festlegen.</p>
-    <p>{GRUPPENHINWEIS}</p>
-    {#if quittungenFehler}<p class="fehlertext" role="alert">{quittungenFehler}</p>{/if}
   </div>
 
   <div class="karte">

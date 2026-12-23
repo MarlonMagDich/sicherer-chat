@@ -8,11 +8,7 @@
   import { groessePruefen, istBild, vorschauErstellen } from "../lib/dateien";
   import Anhang from "../teile/Anhang.svelte";
   import { absenderAnzeige, type Gruppeneintrag } from "../lib/gruppenliste";
-  import type { Tippender } from "../lib/tippen";
-  import { MAX_TEXT, type Chat, type Nachricht } from "../lib/nachrichten";
-  import Haken from "../teile/Haken.svelte";
-  import Quittungen from "../teile/Quittungen.svelte";
-  import Skelett from "../teile/Skelett.svelte";
+  import { MAX_TEXT, type Chat, type Nachricht, type Zustellung } from "../lib/nachrichten";
   import {
     dauerText,
     loeschzeit,
@@ -60,10 +56,11 @@
     return () => clearInterval(t);
   });
 
-  /** Own messages read by everyone required (AE-23). */
-  let gelesene: Set<string> = $state.raw(new Set());
-  let quittungenAn = $state(true);
-  let quittungenOffen = $state(false);
+  const ZUSTELLUNG: Record<Zustellung, string> = {
+    wird_gesendet: "wird gesendet",
+    gesendet: "gesendet",
+    zugestellt: "zugestellt",
+  };
 
   async function laden() {
     kontakt = await konto.kontakte.zuGruppe(gruppe);
@@ -71,13 +68,11 @@
     if (eintrag) kontakte = await konto.kontakte.alle();
     chat = await konto.nachrichten.chat(gruppe);
     const unten = !verlauf || verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80;
-    gelesene = await konto.nachrichten.gelesene(gruppe);
-    quittungenAn = (await konto.nachrichten.quittungen(gruppe)).an;
     nachrichten = [...chat.nachrichten];
     regel = konto.nachrichten.regel(chat);
     eigeneRegel = !!chat.regel?.regel;
     jetzt = Date.now();
-    if (document.visibilityState === "visible" && nachrichten.some((n) => n.angesehen === undefined || (!n.eigen && !n.gemeldet))) {
+    if (document.visibilityState === "visible" && nachrichten.some((n) => n.angesehen === undefined)) {
       void konto.nachrichten.ansehen(gruppe);
     }
     if (unten) {
@@ -101,29 +96,8 @@
     };
   });
 
-  // ---- typing indicator (AE-23)
-  let tippende: Tippender[] = $state([]);
-  const tipptText = $derived.by(() => {
-    if (!tippende.length) return "";
-    if (kontakt) return "tippt…";
-    if (tippende.length > 2) return `${tippende.length} Mitglieder tippen…`;
-    // Same naming as the bubbles: only a known account gets the contact's name (PC-01).
-    const namen = tippende.map((t) => absenderAnzeige({ absender: t.name, absenderIdentitaet: t.wer }, kontakte).name);
-    return namen.length === 1 ? `${namen[0]} tippt…` : `${namen.join(" und ")} tippen…`;
-  });
-  $effect(() => {
-    const beiTippen = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === gruppe) tippende = konto.nachrichten.tippende(gruppe);
-    };
-    tippende = konto.nachrichten.tippende(gruppe);
-    konto.nachrichten.ereignisse.addEventListener("tippen", beiTippen);
-    return () => {
-      konto.nachrichten.ereignisse.removeEventListener("tippen", beiTippen);
-      konto.nachrichten.tippen(gruppe, false);
-    };
-  });
-
   let dateiFeld: HTMLInputElement | undefined = $state();
+  let dateiLaeuft = $state(false);
   async function dateiGewaehlt() {
     const f = dateiFeld?.files?.[0];
     if (dateiFeld) dateiFeld.value = "";
@@ -131,8 +105,9 @@
     fehler = "";
     try {
       groessePruefen(f.size);
+      dateiLaeuft = true;
       const vorschau = istBild(f.type) ? await vorschauErstellen(f) : undefined;
-      await konto.nachrichten.dateiEinreihen(gruppe, {
+      await konto.nachrichten.dateiSenden(gruppe, {
         name: f.name,
         typ: f.type,
         inhalt: new Uint8Array(await f.arrayBuffer()),
@@ -142,6 +117,8 @@
       verlauf?.scrollTo({ top: verlauf.scrollHeight });
     } catch (e) {
       fehler = e instanceof Error ? e.message : "Die Datei konnte nicht gesendet werden.";
+    } finally {
+      dateiLaeuft = false;
     }
   }
 
@@ -150,10 +127,8 @@
     const text = entwurf;
     if (!text.trim() || pausiert || chat?.beendet) return;
     entwurf = "";
-    konto.nachrichten.tippen(gruppe, false);
     try {
-      // Shown at once, sent in the background (AE-23): the next one can be written right away.
-      await konto.nachrichten.einreihen(gruppe, text);
+      await konto.nachrichten.senden(gruppe, text);
       await tick();
       verlauf?.scrollTo({ top: verlauf.scrollHeight });
     } catch (e) {
@@ -161,11 +136,6 @@
       fehler = e instanceof Error ? e.message : "Die Nachricht konnte nicht gesendet werden.";
     }
   }
-
-  /** Refused for good, or still waiting in a chat that can no longer send. */
-  const nichtGesendet = (n: Nachricht) =>
-    n.zustand === "wird_gesendet" && (!!n.fehler || !!chat?.beendet || !!chat?.gestoert);
-  const unterwegs = (n: Nachricht) => n.zustand === "wird_gesendet" && !nichtGesendet(n) && !pausiert;
 
   function taste(e: KeyboardEvent) {
     // Desktop: Enter sends, Shift+Enter breaks the line. Touch: Enter breaks the line.
@@ -228,15 +198,10 @@
     <button class="knopf zweit klein" type="button" onclick={zurueck}>Zurück</button>
     <div class="titel">
       <h1 id="chat-titel">{kontakt?.name ?? eintrag?.name ?? ""}</h1>
-      <p class="untertitel" class:tippt={tipptText} data-test="tippt">{tipptText || (eintrag ? `${eintrag.mitglieder.length} Mitglieder` : "")}</p>
+      {#if eintrag}<p class="untertitel">{eintrag.mitglieder.length} Mitglieder</p>{/if}
       {#if regel}
         <button class="regel" type="button" onclick={regelOeffnen} aria-expanded={regelOffen}>
           Selbstlöschung: {regelText(regel)}{eigeneRegel ? "" : " (Standard)"}
-        </button>
-      {/if}
-      {#if kontakt}
-        <button class="regel" type="button" onclick={() => (quittungenOffen = !quittungenOffen)} aria-expanded={quittungenOffen}>
-          Lesebestätigungen: {quittungenAn ? "an" : "aus"}
         </button>
       {/if}
     </div>
@@ -272,15 +237,6 @@
     </form>
   {/if}
 
-  {#if quittungenOffen && kontakt}
-    <div class="karte formular">
-      <Quittungen {konto} {gruppe} kontaktname={kontakt.name} />
-      <div class="zeile">
-        <button class="knopf zweit" type="button" onclick={() => (quittungenOffen = false)}>Schließen</button>
-      </div>
-    </div>
-  {/if}
-
   {#if kontakt?.zustand === "schluessel_geaendert"}
     <div class="karte warnbanner" role="alert">
       <h3>Schlüssel geändert</h3>
@@ -304,14 +260,12 @@
   {/if}
 
   <div class="verlauf" bind:this={verlauf} onscroll={() => (amEnde = !!verlauf && verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80)} onloadcapture={() => { if (amEnde && verlauf) verlauf.scrollTop = verlauf.scrollHeight; }} aria-live="polite" aria-label="Nachrichten">
-    {#if !chat}
-      <Skelett art="blasen" anzahl={6} text="Nachrichten werden geladen" />
-    {:else if !nachrichten.length}
+    {#if !nachrichten.length}
       <p class="leer">Noch keine Nachrichten. Schreib die erste.</p>
     {/if}
     {#each nachrichten as n, i (n.id)}
       {#if neuerTag(i)}<div class="datum" role="separator">{tag(n.zeit)}</div>{/if}
-      <div class="blase" class:eigen={n.eigen} class:sendet={unterwegs(n)} data-zustand={n.zustand}>
+      <div class="blase" class:eigen={n.eigen} data-zustand={n.zustand}>
         {#if eintrag && !n.eigen && n.absender}
           {@const a = absenderAnzeige(n, kontakte)}
           <span class="absender">{a.name}{#if a.marke}<span class="marke unverifiziert">{a.marke}</span>{/if}{#if a.warnung}<span class="marke schluessel_geaendert">{a.warnung}</span>{/if}</span>
@@ -319,12 +273,8 @@
         {#if n.datei}<Anhang {konto} {gruppe} {n} />{/if}
         {#if n.text}<p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>{/if}
         <span class="meta">
-          {[uhrzeit(n.zeit), regel ? restText(loeschzeit(n, regel) - jetzt) : ""].filter(Boolean).join(" · ")}
-          {#if nichtGesendet(n)}<strong>Nicht gesendet</strong>{:else if n.eigen && n.zustand}<Haken zustand={gelesene.has(n.id) && n.zustand !== "wird_gesendet" ? "gelesen" : n.zustand} />{/if}
+          {[uhrzeit(n.zeit), n.eigen && n.zustand ? ZUSTELLUNG[n.zustand] : "", regel ? restText(loeschzeit(n, regel) - jetzt) : ""].filter(Boolean).join(" · ")}
         </span>
-        {#if n.fehler && !chat?.beendet && !chat?.gestoert}
-          <button class="knopf zweit klein erneut" type="button" onclick={() => konto.nachrichten.erneutSenden(gruppe, n.id)}>Erneut senden</button>
-        {/if}
       </div>
     {/each}
   </div>
@@ -342,12 +292,10 @@
         disabled={pausiert}
         bind:value={entwurf}
         onkeydown={taste}
-        oninput={() => konto.nachrichten.tippen(gruppe, entwurf.trim() !== "")}
-        onblur={() => konto.nachrichten.tippen(gruppe, false)}
       ></textarea>
       <input class="unsichtbar" type="file" bind:this={dateiFeld} onchange={dateiGewaehlt} tabindex="-1" aria-hidden="true" />
-      <button class="knopf zweit anhang-knopf" type="button" onclick={() => dateiFeld?.click()} disabled={pausiert}
-        aria-label="Bild oder Datei senden" title="Bild oder Datei senden">Anhang</button>
+      <button class="knopf zweit anhang-knopf" type="button" onclick={() => dateiFeld?.click()} disabled={pausiert || dateiLaeuft}
+        aria-label="Bild oder Datei senden" title="Bild oder Datei senden">{dateiLaeuft ? "…" : "Anhang"}</button>
       <button class="knopf" type="submit" disabled={pausiert || !entwurf.trim()}>Senden</button>
     </form>
     {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}
@@ -362,9 +310,7 @@
   .chatkopf { display: flex; align-items: center; gap: .75rem; min-width: 0; }
   .titel { min-width: 0; flex: 1 1 0; }
   .titel h1 { margin: 0; font-size: 1.35rem; overflow-wrap: break-word; }
-  /* Always one line high, so „tippt…“ does not move the chat. */
-  .untertitel { margin: 0; color: var(--leise); font-size: .85rem; min-height: 1.5em; overflow-wrap: anywhere; }
-  .untertitel.tippt { color: var(--text); font-weight: 600; }
+  .untertitel { margin: 0; color: var(--leise); font-size: .85rem; }
   .info-knopf { margin-left: auto; flex-shrink: 0; }
   @media (max-width: 600px) {
     .chatkopf { flex-wrap: wrap; row-gap: .4rem; }
@@ -405,9 +351,8 @@
   /* PC-10: bidi controls around a link cannot reorder its visible text. */
   .nachricht a { color: inherit; text-decoration: underline; unicode-bidi: isolate; }
   .meta { display: block; text-align: right; font-size: .72rem; color: var(--leise); margin-top: .15rem; }
-  .blase.eigen .meta { color: inherit; opacity: .85; }
+  .blase.eigen .meta { color: inherit; opacity: .78; }
   .blase.eigen :global(.knopf.zweit) { color: inherit; border-color: currentColor; }
-  .erneut { display: block; margin: .35rem 0 .25rem auto; }
   .eingabe { display: flex; gap: .5rem; align-items: flex-end; }
   .eingabe textarea {
     flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 9rem; min-height: 44px;

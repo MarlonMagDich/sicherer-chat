@@ -2,7 +2,6 @@
   // „Melden“ (BA-14 T06): the user picks received messages, a reason and an optional note; the
   // report is sealed to the operator's key on this device. Optionally blocks the contact (1:1).
   import type { Konto } from "../lib/konto";
-  import Skelett from "../teile/Skelett.svelte";
   import type { Kontakt } from "../lib/kontakte";
   import type { Nachricht } from "../lib/inhalt";
   import { GRUENDE, MAX_KOMMENTAR, MAX_NACHRICHTEN, meldungBauen, type Grund } from "../lib/melden";
@@ -95,7 +94,7 @@
     <div class="karte">
       <h3>Nachrichten auswählen</h3>
       {#if !geladen}
-        <Skelett text="Nachrichten werden geladen" anzahl={3} />
+        <p>Lädt …</p>
       {:else if !nachrichten.length}
         <p>In diesem Chat gibt es keine empfangenen Nachrichten, die du melden könntest.</p>
       {:else}

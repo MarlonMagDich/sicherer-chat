@@ -82,46 +82,6 @@ export class Tresor {
     return this.offen;
   }
 
-  // ---- passkey (AE-23): a second way to the same data key, only on this device ----
-
-  /** Whether a passkey is set up here (and this platform can ask for it). */
-  async passkeyEingerichtet(): Promise<boolean> {
-    return !!this.p.passkey && (await this.p.schluesselablage.passkeyDaten()) !== undefined;
-  }
-
-  /** Sets up a passkey; the passphrase is checked first, before any system dialog. */
-  async passkeyEinrichten(passphrase: string): Promise<"ok" | "falsche_passphrase" | "nicht_unterstuetzt"> {
-    const a = await this.p.schluesselablage.ableitung();
-    if (!a || !this.p.passkey) return "nicht_unterstuetzt";
-    const kek = await this.kek(passphrase, a);
-    try {
-      if (!(await this.p.schluesselablage.entsperren(kek.slice()))) return "falsche_passphrase";
-      const neu = await this.p.passkey.anlegen();
-      if (!neu) return "nicht_unterstuetzt";
-      const ok = await this.p.schluesselablage.passkeyEinrichten(kek.slice(), neu.geheimnis, neu.daten);
-      return ok ? "ok" : "falsche_passphrase";
-    } finally {
-      wischen(kek);
-    }
-  }
-
-  /** Asks for the passkey and opens the store; false if there is none or it does not fit. */
-  async entsperrenMitPasskey(signal?: AbortSignal): Promise<boolean> {
-    const d = await this.p.schluesselablage.passkeyDaten();
-    const geheimnis = d && (await this.p.passkey?.abfragen(d, signal));
-    if (!geheimnis || signal?.aborted) return false;
-    const k = await this.p.schluesselablage.passkeyEntsperren(geheimnis);
-    // The passphrase may have been faster.
-    if (!k || signal?.aborted || this.offen) return false;
-    this.schluessel = k;
-    await this.namenOeffnen();
-    return this.offen;
-  }
-
-  passkeyEntfernen(): Promise<void> {
-    return this.p.schluesselablage.passkeyLoeschen();
-  }
-
   /** Forgets the data key; records stay encrypted on the device. */
   sperren(): void {
     this.schluessel = undefined;

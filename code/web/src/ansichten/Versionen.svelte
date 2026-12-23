@@ -4,7 +4,6 @@
   import { onMount } from "svelte";
   import { releaseLink, stand, swAktiv, veroeffentlicht, type Stand, type Veroeffentlicht } from "../lib/aktualisierung";
   import { RELEASE_SCHLUESSEL } from "../release-schluessel";
-  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     zurueck: () => void;
@@ -58,7 +57,7 @@
   <h2>Veröffentlicht</h2>
   <p class="leise">Diese Liste stammt vom Server. Maßgeblich ist die Veröffentlichung auf GitHub.</p>
   {#if laden}
-    <Skelett text="Versionen werden geladen" anzahl={2} />
+    <p class="leise" aria-busy="true">Versionen werden geladen …</p>
   {:else if fehler}
     <p class="fehlertext" role="alert">{fehler}</p>
   {:else if liste.length === 0}

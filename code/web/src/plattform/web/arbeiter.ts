@@ -24,13 +24,4 @@ export class WebArbeiter implements Arbeiter {
     sw.postMessage(nachricht, [kanal.port2]);
     return antwort;
   }
-
-  beiNachricht(f: (daten: unknown) => void): () => void {
-    if (!this.verfuegbar()) return () => undefined;
-    const beiEreignis = (e: MessageEvent) => f(e.data);
-    navigator.serviceWorker.addEventListener("message", beiEreignis);
-    // With addEventListener the queue only starts on request.
-    navigator.serviceWorker.startMessages();
-    return () => navigator.serviceWorker.removeEventListener("message", beiEreignis);
-  }
 }
