@@ -24,6 +24,7 @@ schritt() {
 }
 
 schritt "produktname" bash tests/name_pruefen.sh
+schritt "web-client aus" bash tests/web_aus_pruefen.sh
 knotenpaket="$protokoll/pkg-node"
 schritt "cargo fmt" cargo fmt --all --check
 schritt "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings

@@ -17,8 +17,6 @@
 #   tunnel.token   owner 65532 (cloudflared user), mode 400 – vault entry cloudflare-tunnel/passwort
 #   tor-daten/     owner 10002 (tor container user), mode 700; onion/hs_ed25519_secret_key (400)
 #                  derived from vault entry tor-onion/passwort by scripts/tor-onion.sh (BA-20)
-# The release public key needs no file: it is compiled into the web build
-# (web/src/release-schluessel.ts) and the Dockerfile checks the dist against release/manifest.sig.json.
 set -euo pipefail
 umask 077
 
