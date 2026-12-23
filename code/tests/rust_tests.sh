@@ -5,9 +5,13 @@ set -uo pipefail
 LANG_LAUFEND=signale_reparatur
 cargo test --workspace --locked -q --no-run || exit 1
 
-# Every other test file, collected from the disk so that new ones are never left out.
+# Every other test target as cargo sees it (also tests/<name>/main.rs and [[test]] paths),
+# so that new ones are never left out.
+ziele="$(cargo metadata --no-deps --locked --format-version 1 |
+  jq -r '.packages[].targets[] | select(.kind | index("test")) | .name' | sort -u)" || exit 1
+grep -qx "$LANG_LAUFEND" <<<"$ziele" || { echo "error: test target $LANG_LAUFEND not found"; exit 1; }
 rest=()
-for name in $(basename -s .rs crates/*/tests/*.rs | sort -u); do
+for name in $ziele; do
   [ "$name" = "$LANG_LAUFEND" ] || rest+=(--test "$name")
 done
 
