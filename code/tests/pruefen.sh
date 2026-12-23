@@ -28,7 +28,16 @@ knotenpaket="$protokoll/pkg-node"
 schritt "cargo fmt" cargo fmt --all --check
 schritt "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 schritt "cargo clippy wasm32" cargo clippy -p kern --target wasm32-unknown-unknown --locked -- -D warnings
-schritt "cargo test" cargo test --workspace --locked -q
+# FE-07: the client tests save state thousands of times and wait for the disk (fsync) each time;
+# in memory they need well under half the time (peak below 100 MB). Falls back to the disk-backed
+# TMPDIR when /dev/shm has less than 1 GB free.
+rust_tmp="$TMPDIR"
+if [ "$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2{print $4}')" -ge 1024 ] 2>/dev/null &&
+  ram="$(mktemp -d /dev/shm/sicherer-chat-XXXXXX 2>/dev/null)"; then
+  rust_tmp="$ram"
+  trap 'rm -rf "$protokoll" "$ram"' EXIT
+fi
+schritt "cargo test" env TMPDIR="$rust_tmp" cargo test --workspace --locked -q
 schritt "wasm-pack nodejs" wasm-pack build crates/kern --release --target nodejs \
   --out-dir "$knotenpaket" --no-pack
 schritt "kern wasm (node)" node crates/kern/tests/kern_node.mjs "$knotenpaket"
