@@ -8,6 +8,7 @@
   import { groessePruefen, istBild, vorschauErstellen } from "../lib/dateien";
   import Anhang from "../teile/Anhang.svelte";
   import { absenderAnzeige, type Gruppeneintrag } from "../lib/gruppenliste";
+  import type { Tippender } from "../lib/tippen";
   import { MAX_TEXT, type Chat, type Nachricht, type Zustellung } from "../lib/nachrichten";
   import {
     dauerText,
@@ -96,6 +97,28 @@
     };
   });
 
+  // ---- typing indicator (AE-23)
+  let tippende: Tippender[] = $state([]);
+  const tipptText = $derived.by(() => {
+    if (!tippende.length) return "";
+    if (kontakt) return "tippt…";
+    if (tippende.length > 2) return `${tippende.length} Mitglieder tippen…`;
+    // Same naming as the bubbles: only a known account gets the contact's name (PC-01).
+    const namen = tippende.map((t) => absenderAnzeige({ absender: t.name, absenderIdentitaet: t.wer }, kontakte).name);
+    return namen.length === 1 ? `${namen[0]} tippt…` : `${namen.join(" und ")} tippen…`;
+  });
+  $effect(() => {
+    const beiTippen = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === gruppe) tippende = konto.nachrichten.tippende(gruppe);
+    };
+    tippende = konto.nachrichten.tippende(gruppe);
+    konto.nachrichten.ereignisse.addEventListener("tippen", beiTippen);
+    return () => {
+      konto.nachrichten.ereignisse.removeEventListener("tippen", beiTippen);
+      konto.nachrichten.tippen(gruppe, false);
+    };
+  });
+
   let dateiFeld: HTMLInputElement | undefined = $state();
   let dateiLaeuft = $state(false);
   async function dateiGewaehlt() {
@@ -127,6 +150,7 @@
     const text = entwurf;
     if (!text.trim() || pausiert || chat?.beendet) return;
     entwurf = "";
+    konto.nachrichten.tippen(gruppe, false);
     try {
       await konto.nachrichten.senden(gruppe, text);
       await tick();
@@ -198,7 +222,7 @@
     <button class="knopf zweit klein" type="button" onclick={zurueck}>Zurück</button>
     <div class="titel">
       <h1 id="chat-titel">{kontakt?.name ?? eintrag?.name ?? ""}</h1>
-      {#if eintrag}<p class="untertitel">{eintrag.mitglieder.length} Mitglieder</p>{/if}
+      <p class="untertitel" class:tippt={tipptText} data-test="tippt">{tipptText || (eintrag ? `${eintrag.mitglieder.length} Mitglieder` : "")}</p>
       {#if regel}
         <button class="regel" type="button" onclick={regelOeffnen} aria-expanded={regelOffen}>
           Selbstlöschung: {regelText(regel)}{eigeneRegel ? "" : " (Standard)"}
@@ -292,6 +316,8 @@
         disabled={pausiert}
         bind:value={entwurf}
         onkeydown={taste}
+        oninput={() => konto.nachrichten.tippen(gruppe, entwurf.trim() !== "")}
+        onblur={() => konto.nachrichten.tippen(gruppe, false)}
       ></textarea>
       <input class="unsichtbar" type="file" bind:this={dateiFeld} onchange={dateiGewaehlt} tabindex="-1" aria-hidden="true" />
       <button class="knopf zweit anhang-knopf" type="button" onclick={() => dateiFeld?.click()} disabled={pausiert || dateiLaeuft}
@@ -310,7 +336,9 @@
   .chatkopf { display: flex; align-items: center; gap: .75rem; min-width: 0; }
   .titel { min-width: 0; flex: 1 1 0; }
   .titel h1 { margin: 0; font-size: 1.35rem; overflow-wrap: break-word; }
-  .untertitel { margin: 0; color: var(--leise); font-size: .85rem; }
+  /* Always one line high, so „tippt…“ does not move the chat. */
+  .untertitel { margin: 0; color: var(--leise); font-size: .85rem; min-height: 1.5em; overflow-wrap: anywhere; }
+  .untertitel.tippt { color: var(--text); font-style: italic; }
   .info-knopf { margin-left: auto; flex-shrink: 0; }
   @media (max-width: 600px) {
     .chatkopf { flex-wrap: wrap; row-gap: .4rem; }
