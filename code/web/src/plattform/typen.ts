@@ -39,8 +39,33 @@ export interface Schluesselablage {
   entsperren(kek: Uint8Array): Promise<CryptoKey | undefined>;
   /** Re-wraps the data key from `alt` to `neu` (passphrase change); false for a wrong `alt`. */
   umschluesseln(alt: Uint8Array, neu: Uint8Array, ableitung: Ableitung): Promise<boolean>;
-  /** Removes the wrapped key (account deletion). */
+  /** Removes the wrapped key (account deletion), with the passkey copy. */
   loeschen(): Promise<void>;
+  /**
+   * Second wrapper of the same data key under the passkey's PRF secret (AE-23). `kek` is the
+   * passphrase KEK; false if it is wrong. A passphrase change leaves this wrapper valid.
+   */
+  passkeyEinrichten(kek: Uint8Array, geheimnis: Uint8Array, daten: PasskeyDaten): Promise<boolean>;
+  /** Credential id and salt of the passkey set up on this device. */
+  passkeyDaten(): Promise<PasskeyDaten | undefined>;
+  /** Unwraps the data key with the PRF secret; `undefined` if it does not fit. */
+  passkeyEntsperren(geheimnis: Uint8Array): Promise<CryptoKey | undefined>;
+  passkeyLoeschen(): Promise<void>;
+}
+
+/** Credential id and PRF salt of a passkey (not secret). */
+export interface PasskeyDaten {
+  id: Uint8Array;
+  salz: Uint8Array;
+}
+
+/** Passkeys with a PRF secret (web only; the apps have their own biometric unlock). */
+export interface Passkey {
+  verfuegbar(): Promise<boolean>;
+  /** Creates a passkey (system dialog); undefined if the authenticator has no PRF. */
+  anlegen(): Promise<{ daten: PasskeyDaten; geheimnis: Uint8Array } | undefined>;
+  /** Asks for the passkey (system dialog) and returns its 32 secret bytes. */
+  abfragen(d: PasskeyDaten, signal?: AbortSignal): Promise<Uint8Array | undefined>;
 }
 
 /** A push subscription as the server stores it: provider and opaque target. */
@@ -111,6 +136,7 @@ export interface Plattform {
   bildschirm?: Bildschirmschutz;
   speicher: Speicher;
   schluesselablage: Schluesselablage;
+  passkey?: Passkey;
   push: Push;
   kamera: Kamera;
   arbeiter: Arbeiter;

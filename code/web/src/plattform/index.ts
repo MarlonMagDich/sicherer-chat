@@ -4,6 +4,7 @@ import { nativPlattform } from "./nativ";
 import type { Plattform } from "./typen";
 import { WebArbeiter } from "./web/arbeiter";
 import { WebKamera } from "./web/kamera";
+import { WebPasskey } from "./web/passkey";
 import { WebPush } from "./web/push";
 import { WebSchluesselablage } from "./web/schluesselablage";
 import { IdbSpeicher } from "./web/speicher";
@@ -29,6 +30,7 @@ export function webPlattform(idb?: IDBFactory): Plattform {
     art: "web",
     speicher,
     schluesselablage: new WebSchluesselablage(speicher),
+    passkey: new WebPasskey(),
     push: new WebPush(),
     kamera: new WebKamera(),
     arbeiter: new WebArbeiter(),

@@ -37,9 +37,23 @@
   let gruppenInfo = $state(false);
   // Tutorial once after registration (BA-16 T08); also after an unlock if it was not finished.
   let einfuehrung = $state(false);
+  // Unlock at start (AE-23): the passkey dialog comes by itself once per app start; afterwards
+  // „Entsperrt“ stays until the relay is connected, the stored chats are usable meanwhile.
+  let gestartet = $state(false);
+  let verbindet = $state(false);
+  $effect(() => {
+    const verbunden = () => (verbindet = false);
+    konto.ereignisse.addEventListener("verbunden", verbunden);
+    return () => konto.ereignisse.removeEventListener("verbunden", verbunden);
+  });
   function nachEntsperren() {
     einfuehrung = konto.daten?.einstellungen.einfuehrungOffen === true;
+    gestartet = true;
     app.entsperrt();
+  }
+  function entsperrt() {
+    verbindet = true;
+    nachEntsperren();
   }
   async function einfuehrungFertig() {
     // Store first: closing the app right after the tutorial must not show it again.
@@ -131,6 +145,9 @@
   </div>
 </header>
 <Aktualisierung />
+{#if offen && verbindet}
+  <p class="verbindet" role="status"><span class="punkt" aria-hidden="true"></span>Entsperrt – Verbindung wird aufgebaut…</p>
+{/if}
 
 {#if $ansicht === "laden"}
   <main class="inhalt" aria-busy="true"></main>
@@ -144,7 +161,7 @@
   </main>
 {:else if $ansicht === "gesperrt"}
   <main class="inhalt">
-    <Entsperren {konto} entsperrt={nachEntsperren} zurueckgesetzt={app.zurueckgesetzt} />
+    <Entsperren {konto} {entsperrt} sofort={!gestartet} zurueckgesetzt={app.zurueckgesetzt} />
   </main>
 {:else if einfuehrung && $ansicht === "uebersicht"}
   <main class="inhalt">
@@ -234,7 +251,7 @@
     backdrop-filter: saturate(160%) blur(14px);
     border-bottom: 1px solid var(--rand);
   }
-  .kopf-innen, .start, .inhalt, .fuss {
+  .kopf-innen, .start, .inhalt, .fuss, .verbindet {
     width: 100%; max-width: var(--breite); margin: 0 auto;
     padding-left: max(1rem, env(safe-area-inset-left));
     padding-right: max(1rem, env(safe-area-inset-right));
@@ -257,6 +274,11 @@
     .nav { padding-left: .45rem; padding-right: .45rem; }
   }
   .inhalt { flex: 1; padding-top: 1.25rem; padding-bottom: 2.5rem; }
+  .verbindet {
+    display: flex; align-items: center; gap: .6rem; margin-top: .75rem; color: var(--leise); font-size: .95rem;
+  }
+  .punkt { width: .55rem; height: .55rem; border-radius: 50%; background: var(--gut); animation: punkt 1.4s ease-in-out infinite; }
+  @keyframes punkt { 50% { opacity: .3; } }
   .logo { font-size: 1.2rem; line-height: 1.2; letter-spacing: -.02em; }
   .logo-mmd, .logo-punkt { font-weight: 850; }
   .logo-punkt { color: var(--grau); }
@@ -280,7 +302,7 @@
   .fuss p { margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--rand); }
 
   @media (min-width: 64rem) {
-    .kopf-innen, .start, .inhalt, .fuss { max-width: var(--breite-weit); }
+    .kopf-innen, .start, .inhalt, .fuss, .verbindet { max-width: var(--breite-weit); }
     .start {
       display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
       gap: 4rem; align-items: start; padding-top: 4rem;

@@ -116,7 +116,7 @@ export class Konto {
       eigenerName: () => this.daten?.name ?? "",
       standardRegel: () => this.daten?.einstellungen.selbstloeschen ?? STANDARD_REGEL,
       eigeneGeraete: () => this.eigeneGeraete(),
-      verbunden: () => this.verbindung?.verbunden === true,
+      verbunden: () => this.istVerbunden,
       quittungen: () => this.daten?.quittungen ?? STANDARD_QUITTUNGEN,
       quittungenSpeichern: async (quittungen) => {
         if (!this.daten) throw new Error("Konto gesperrt");
@@ -173,6 +173,7 @@ export class Konto {
       void this.eingangAbholen().catch(() => undefined);
     }
     if (v.typ === "verbunden") {
+      this.ereignisse.dispatchEvent(new Event("verbunden"));
       this.nachrichten.abonniert.clear();
       void (async () => {
         await this.chatsAbholen();
@@ -206,6 +207,11 @@ export class Konto {
     if (g) return g.gruppe;
     const kg = (await this.nachrichten.standLesen()).kontoGruppe;
     return kg?.postfachId === postfach ? kg.gruppe : undefined;
+  }
+
+  /** Whether the relay is connected (event `verbunden` when it gets there). */
+  get istVerbunden(): boolean {
+    return this.verbindung?.verbunden === true;
   }
 
   /** Fetches chats not yet fetched on this connection (new contacts and groups). */
@@ -311,7 +317,16 @@ export class Konto {
 
   /** Opens store and crypto session; false for a wrong passphrase. */
   async entsperren(passphrase: string): Promise<boolean> {
-    if (!(await this.tresor.entsperren(passphrase))) return false;
+    return (await this.tresor.entsperren(passphrase)) && this.oeffnen();
+  }
+
+  /** Like `entsperren` with the passkey of this device (AE-23); throws if the dialog is refused. */
+  async entsperrenMitPasskey(signal?: AbortSignal): Promise<boolean> {
+    return (await this.tresor.entsperrenMitPasskey(signal)) && this.oeffnen();
+  }
+
+  /** After the store is open: crypto session, account data, background work. */
+  private async oeffnen(): Promise<boolean> {
     const zustand = await this.tresor.lesen("kern");
     const daten = await this.tresor.lesenJson<Kontodaten>("konto");
     if (!zustand || !daten) {

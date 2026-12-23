@@ -6,6 +6,7 @@
   import { MINDESTLAENGE, MINDESTSTUFE, staerke } from "../lib/passphrase";
   import { dauerText, NACH_ANSEHEN_WAHL, STANDARD_REGEL, UNGESEHEN_WAHL } from "../lib/selbstloeschen";
   import { GRUPPENHINWEIS } from "../lib/quittungen";
+  import PasskeyKarte from "../teile/PasskeyKarte.svelte";
   import QrCode from "../teile/QrCode.svelte";
 
   interface Props {
@@ -352,9 +353,10 @@
       <select id="sperrzeit" bind:value={sperrMinuten} onchange={sperrzeitSetzen}>
         {#each SPERRZEITEN as s (s.wert)}<option value={s.wert}>{s.text}</option>{/each}
       </select>
-      <p class="info">Ohne Bedienung sperrt sich die App; zum Öffnen brauchst du die Passphrase.</p>
+      <p class="info">Ohne Bedienung sperrt sich die App; zum Öffnen brauchst du die Passphrase oder deinen Passkey.</p>
     </div>
   </div>
+  <PasskeyKarte {konto} />
 
   {#if bildschirm}
     <div class="karte">
