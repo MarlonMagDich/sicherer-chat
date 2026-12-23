@@ -119,3 +119,10 @@ pub fn meldung_oeffnen(mut geheim: Vec<u8>, umschlag: &[u8]) -> Result<Uint8Arra
     geheim.zeroize();
     Ok(Uint8Array::from(&r?[..]))
 }
+
+/// Whether `bytes` is an MLS application message; the ephemeral relay path (`tippt`, AE-23)
+/// accepts nothing else.
+#[wasm_bindgen(js_name = istAnwendung)]
+pub fn ist_anwendung(bytes: &[u8]) -> bool {
+    crate::nachricht::ist_anwendung(bytes)
+}

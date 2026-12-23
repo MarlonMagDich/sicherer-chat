@@ -8,15 +8,44 @@
 import { pausiert } from "./kontakte";
 import { abgelaufen, FEGEN_MS, STANDARD_REGEL, type Regel } from "./selbstloeschen";
 import { Kontogruppe } from "./kontogruppe";
-import { CHAT, DATEI, DATEI_ALT, type Chat, type Chatzeile, type Nachricht } from "./inhalt";
+import {
+  CHAT,
+  DATEI,
+  DATEI_ALT,
+  inhaltKodieren,
+  ziel,
+  type Chat,
+  type Chatzeile,
+  type Nachricht,
+} from "./inhalt";
 import { ApiFehler } from "./api";
-import { ausB64 } from "./bytes";
+import { ausB64, b64, zufall } from "./bytes";
+import { geleseneIds, gelesenEinreihen, sendenErlaubt } from "./quittungen";
 import { DateiFehler, entschluesseln } from "./dateien";
 
 export * from "./inhalt";
 export type { NachrichtenUmgebung } from "./empfangen";
 
+/**
+ * Most `tippt` between two stored messages of this device: each one uses a sender-ratchet
+ * generation that offline members never see, and MLS refuses jumps above 2000 (kern
+ * `MAX_VORAUS`); half of it keeps durable delivery intact.
+ */
+export const MAX_TIPPT_OHNE_EINWURF = 1000;
+
+/** Read-receipt setting of one chat for the UI. */
+export interface Quittungseinstellung {
+  /** Own effective switch in this chat. */
+  an: boolean;
+  /** Per-chat override; undefined = follows the global switch. */
+  eigeneWahl?: boolean;
+  global: boolean;
+  /** 1:1: the contact has them off, so neither side sees any. */
+  partnerAus: boolean;
+}
+
 export class Nachrichten extends Kontogruppe {
+  private tippTakt = new Map<string, ReturnType<typeof setTimeout>>();
   private feger: ReturnType<typeof setInterval> | undefined;
 
   /** Forgets decrypted chats and stops retries (lock). */
@@ -26,6 +55,9 @@ export class Nachrichten extends Kontogruppe {
     clearInterval(this.feger);
     for (const w of this.wiederholung.values()) clearTimeout(w.timer);
     this.wiederholung.clear();
+    for (const t of this.tippTakt.values()) clearTimeout(t);
+    this.tippTakt.clear();
+    this.tippzustand.leeren();
     this.chats.clear();
   }
 
@@ -73,9 +105,85 @@ export class Nachrichten extends Kontogruppe {
     }
   }
 
-  /** Marks all received messages of a chat as viewed now (chat open and visible). */
-  ansehen(gruppe: string): Promise<void> {
-    return this.reihe(async () => {
+  /** Like `abholen`; receipts that became due meanwhile go out in the background. */
+  override async abholen(gruppe: string): Promise<void> {
+    await super.abholen(gruppe);
+    if ((await this.chat(gruppe)).steuerAusgang?.length) void this.ausgang(gruppe).catch(() => undefined);
+  }
+
+  // ---- chat signals (AE-23) ----
+
+  async quittungen(gruppe: string): Promise<Quittungseinstellung> {
+    const w = this.quittungswahl();
+    const c = await this.chat(gruppe);
+    const t = await this.teilnahme(gruppe);
+    return {
+      an: this.quittungenAn(gruppe),
+      eigeneWahl: w.chats[gruppe],
+      global: w.global,
+      partnerAus: !!t.kontakt && !!c.quittungenAusVon?.length,
+    };
+  }
+
+  /** The global „Lesebestätigungen“ switch. */
+  get quittungenGlobal(): boolean {
+    return this.quittungswahl().global;
+  }
+
+  /** Ids of own messages everyone required has read (empty while receipts are off). */
+  async gelesene(gruppe: string): Promise<Set<string>> {
+    return geleseneIds(await this.chat(gruppe), await this.teilnahme(gruppe), this.quittungenAn(gruppe));
+  }
+
+  /**
+   * The user is typing (`true`) or stopped / cleared the field (`false`); call on every input
+   * change. Throttled; nothing is sent while receipts are off or offline (never queued).
+   */
+  tippen(gruppe: string, tippt: boolean): void {
+    if (this.gesperrt) return;
+    this.tippzustand.eingabe(gruppe, tippt, this.jetzt());
+    this.tippenTakt(gruppe);
+  }
+
+  /** (Re)starts the timer for the next own signal of a chat; it ends once nothing is open. */
+  private tippenTakt(gruppe: string): void {
+    clearTimeout(this.tippTakt.get(gruppe));
+    this.tippTakt.delete(gruppe);
+    const ms = this.tippzustand.warten(gruppe, this.jetzt());
+    if (ms === undefined || this.gesperrt) return;
+    const lauf = async () => {
+      await this.reihe(() => this.tippenSenden(gruppe)).catch(() => undefined);
+      this.tippenTakt(gruppe);
+    };
+    this.tippTakt.set(gruppe, setTimeout(() => void lauf(), ms));
+  }
+
+  private async tippenSenden(gruppe: string): Promise<void> {
+    if (this.gesperrt) return;
+    // Decided here, right before the dispatch: a wait in the queue counts towards the gap.
+    const tippt = this.tippzustand.sendenFaellig(gruppe, this.jetzt());
+    if (tippt === undefined || !this.u.verbunden?.()) return;
+    const t = await this.teilnahme(gruppe);
+    const c = await this.chat(gruppe);
+    const anzahl = c.tipptSeitEinwurf ?? 0;
+    if (t.pausiert || c.beendet || c.gestoert || c.offenerCommit || anzahl >= MAX_TIPPT_OHNE_EINWURF) return;
+    if (!sendenErlaubt(c, t, this.quittungenAn(gruppe))) return;
+    const i = { v: 2, art: "tippt", id: b64(zufall(16)), zeit: this.jetzt(), tippt, an: true } as const;
+    const daten = await this.u.k.rufen("senden", ausB64(gruppe), inhaltKodieren(i));
+    c.tipptSeitEinwurf = anzahl + 1;
+    await this.u.speichern();
+    await this.schreiben(c);
+    const relais = await this.u.relais();
+    // The answer is not awaited: a slow reply must not hold up the chat.
+    void relais.anfrage("tippt", { ...ziel(t), daten: b64(daten) }).catch(() => undefined);
+  }
+
+  /**
+   * Marks all received messages of a chat as viewed now (chat open and visible) and, with read
+   * receipts on for both, reports them in the background.
+   */
+  async ansehen(gruppe: string): Promise<void> {
+    const melden = await this.reihe(async () => {
       const c = await this.chat(gruppe);
       const jetzt = this.jetzt();
       let neu = false;
@@ -85,8 +193,11 @@ export class Nachrichten extends Kontogruppe {
           neu = true;
         }
       }
-      if (neu) await this.sichern(c);
+      const gelesen = gelesenEinreihen(c, await this.teilnahme(gruppe), this.quittungenAn(gruppe), jetzt);
+      if (neu || gelesen) await this.sichern(c);
+      return gelesen;
     });
+    if (melden) void this.ausgang(gruppe).catch(() => undefined);
   }
 
   /** Chat list: contacts and groups with last message, unread count; newest activity first. */

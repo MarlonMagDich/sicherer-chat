@@ -1,6 +1,6 @@
 // Command table of the crypto worker. Holds the one device session; every method runs inside
 // the worker (worker.ts) – or directly in tests after initSync.
-import { Kern, Kopplung, argon2id, meldungVerschliessen, selbsttest } from "./pkg/kern.js";
+import { Kern, Kopplung, argon2id, istAnwendung, meldungVerschliessen, selbsttest } from "./pkg/kern.js";
 import type {
   Ausgang,
   Empfang,
@@ -35,6 +35,8 @@ export function befehleErstellen() {
     selbsttest: (): string => selbsttest(),
     argon2id: (passwort: Uint8Array, salz: Uint8Array, speicherKib: number, durchlaeufe: number): Uint8Array =>
       argon2id(passwort, salz, speicherKib, durchlaeufe),
+    /** Whether the bytes are an MLS application message (ephemeral relay path, AE-23). */
+    istAnwendung: (nachricht: Uint8Array): boolean => istAnwendung(nachricht),
     /** Report sealed to the operator's report key (BA-14). */
     meldungVerschliessen: (betreiber: Uint8Array, nutzlast: Uint8Array): Uint8Array =>
       meldungVerschliessen(betreiber, nutzlast),

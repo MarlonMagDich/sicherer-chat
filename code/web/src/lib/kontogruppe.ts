@@ -14,6 +14,7 @@ import { Geraeteabgleich } from "./geraeteabgleich";
 import { gruppennameSauber, mitgliederGruppieren, MAX_MITGLIEDER } from "./gruppenliste";
 import { CHAT, type Chat, type Inhalt, type Teilnahme } from "./inhalt";
 import type { Gruppenpostfach, Kontakt } from "./kontakte";
+import { eigenAn, quittungsSchluessel, quittungsWertLesen, umschalten, type Quittungswahl } from "./quittungen";
 import {
   einstellungenLesen,
   gruppenWertLesen,
@@ -118,7 +119,57 @@ export class Kontogruppe extends Geraeteabgleich {
   async abgleichen(): Promise<Eintrag[]> {
     const neu = await this.reihe(async () => (this.gesperrt ? [] : this.lokalErfassen()));
     if (neu.length) await this.kontoAusgang();
+    await this.neueChatsAnsagen();
     return neu;
+  }
+
+  /** Sends what new chats queued: the own „Lesebestätigungen“ setting (AE-23, `chat`). */
+  private async neueChatsAnsagen(): Promise<void> {
+    if (this.gesperrt || !this.u.verbunden?.()) return;
+    for (const g of await this.alleChats()) {
+      if ((await this.chat(g)).steuerAusgang?.length) await this.ausgang(g).catch(() => undefined);
+    }
+  }
+
+  // ---- „Lesebestätigungen“ (AE-23) ----
+
+  /** Stores new switches and applies the difference to every chat (caller holds `reihe`). */
+  private async quittungenUebernehmen(neu: Quittungswahl, melden: boolean): Promise<string[]> {
+    const alt = this.quittungswahl();
+    const chats: string[] = [];
+    for (const g of await this.alleChats()) {
+      if (eigenAn(alt, g) !== eigenAn(neu, g) && !(await this.teilnahme(g)).konto) chats.push(g);
+    }
+    // Loaded before the switch: a new chat announces the old setting, then the change.
+    const geladen = await Promise.all(chats.map((g) => this.chat(g)));
+    await this.u.quittungenSpeichern?.(neu);
+    for (const c of geladen) {
+      umschalten(c, await this.teilnahme(c.gruppe), eigenAn(neu, c.gruppe), melden, this.jetzt());
+      this.tippzustand.leeren(c.gruppe);
+      this.tippenMelden(c.gruppe);
+      await this.sichern(c);
+    }
+    return chats;
+  }
+
+  /** The switches with one of them set (`chat` undefined = global; `an` null = follow global). */
+  private quittungswahlMit(chat: string | undefined, an: boolean | null): Quittungswahl {
+    const w = this.quittungswahl();
+    if (chat === undefined) return { ...w, global: an ?? true };
+    const chats = { ...w.chats };
+    if (an === null) delete chats[chat];
+    else chats[chat] = an;
+    return { ...w, chats };
+  }
+
+  /**
+   * Sets the global switch, or with `chat` the override of one chat (`null` = follow the global
+   * one), on all own devices; the members of the affected chats are told in the background.
+   */
+  async quittungenSetzen(an: boolean | null, chat?: string): Promise<void> {
+    const chats = await this.reihe(() => this.quittungenUebernehmen(this.quittungswahlMit(chat, an), true));
+    await this.eintragSetzen(quittungsSchluessel(chat), an === null ? null : { an });
+    for (const g of chats) void this.ausgang(g).catch(() => undefined);
   }
 
   /** Stamps local changes not yet recorded as items and queues them (caller holds `reihe`). */
@@ -200,6 +251,11 @@ export class Kontogruppe extends Geraeteabgleich {
       if (!jetzt) return;
       const neu = zustandUebernehmen(jetzt, w);
       if (neu !== jetzt) await this.u.kontakte.speichern(neu);
+      return;
+    }
+    if (e.s === "quittungen" || art === "quittungen") {
+      const an = quittungsWertLesen(e.w)?.an ?? null;
+      await this.quittungenUebernehmen(this.quittungswahlMit(e.s === "quittungen" ? undefined : id, an), false);
       return;
     }
     if (e.s === "einstellungen") {

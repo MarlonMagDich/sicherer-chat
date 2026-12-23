@@ -7,10 +7,13 @@
 //   angelegt, postfach (mailbox id) } – also the permission for an own device's Welcome to it
 // - `gruppe:<group id>` → { postfach (mailbox id), angelegt }
 // - `einstellungen` → { selbstloeschen } (the self-destruct default)
+// - `quittungen` and `quittungen:<group id>` → { an } (read receipts, global and per chat; `null`
+//   per chat = follow the global switch)
 // - `geraet:<MLS device id>` → { name } (device names; the server knows none)
 // Conflict rule: last writer wins per item – later `z` (ms), then the larger device id `g`.
 // Group membership itself needs no item: all own devices are leaves of every group.
 import type { Gruppenpostfach, Kontakt, Kontaktzustand, Weg } from "./kontakte";
+import { quittungsWertLesen } from "./quittungen";
 import { regelGueltig, type Regel } from "./selbstloeschen";
 
 export interface Eintrag {
@@ -112,6 +115,7 @@ function eintragLesen(x: unknown): Eintrag | undefined {
     (art === "kontakt" && kontaktWertLesen(w) !== undefined) ||
     (art === "gruppe" && gruppenWertLesen(w) !== undefined) ||
     (o.s === "einstellungen" && einstellungenLesen(w) !== undefined) ||
+    (art === "quittungen" && quittungsWertLesen(w) !== undefined) ||
     (art === "geraet" && geraetenameLesen(w) !== undefined);
   if (!gueltig) return undefined;
   return { s: o.s, z: o.z, g: o.g, w };

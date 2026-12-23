@@ -31,6 +31,8 @@ export interface Nachricht {
   datei?: Dateiinfo;
   /** Received file: download acknowledged to the server. */
   quittiert?: boolean;
+  /** Received message: already named in an own `gelesen` (quittungen.ts). */
+  gemeldet?: boolean;
 }
 
 export interface Chat {
@@ -62,6 +64,14 @@ export interface Chat {
    * members cannot follow the server any more, nothing is sent in this chat (PB-01).
    */
   gestoert?: boolean;
+  /** Read receipts (quittungen.ts): member identity → own message ids it acknowledged. */
+  gelesenDurch?: Record<string, string[]>;
+  /** Members who reported their receipts off. */
+  quittungenAusVon?: string[];
+  /** Members whose setting is known; undefined for chats stored before AE-23. */
+  quittungenBekannt?: string[];
+  /** `tippt` encrypted since the last stored own message (see `MAX_TIPPT_OHNE_EINWURF`). */
+  tipptSeitEinwurf?: number;
 }
 
 /** One row of the chat list: a contact (1:1) or a group. */
@@ -88,7 +98,14 @@ export type Inhalt =
   /** Per-chat self-destruct rule for both sides; `null` = back to each side's default. */
   | { v: 1; art: "regel"; id: string; zeit: number; regel: Regel | null }
   /** Own-device sync items, only inside the „Konto-Gruppe“ (BA-09, abgleich.ts). */
-  | { v: 1; art: "abgleich"; id: string; zeit: number; eintraege: unknown[] };
+  | { v: 1; art: "abgleich"; id: string; zeit: number; eintraege: unknown[] }
+  /** Read receipt (AE-23): viewed message ids and the sender's own switch. */
+  | { v: 2; art: "gelesen"; id: string; zeit: number; bis?: string[]; an: boolean }
+  /** Typing start/stop (AE-23), only over the ephemeral relay request, never in a mailbox. */
+  | { v: 2; art: "tippt"; id: string; zeit: number; tippt: boolean; an: boolean };
+
+/** Most message ids one `gelesen` may carry. */
+export const MAX_GELESEN_BIS = 256;
 
 /** Maximum sync items per message. */
 export const MAX_ABGLEICH = 5000;
@@ -128,8 +145,9 @@ export function inhaltLesen(d: Uint8Array): Inhalt | undefined {
   if (!v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
   // PC-04: id = 16 random bytes (base64url), sender time a finite non-negative number.
-  if (o.v !== 1 || typeof o.id !== "string" || !ID.test(o.id)) return undefined;
+  if ((o.v !== 1 && o.v !== 2) || typeof o.id !== "string" || !ID.test(o.id)) return undefined;
   if (typeof o.zeit !== "number" || !Number.isFinite(o.zeit) || o.zeit < 0) return undefined;
+  if (o.v === 2) return signalLesen(o, o.id, o.zeit);
   if (o.art === "text" && typeof o.text === "string" && o.text.length <= MAX_TEXT) {
     return { v: 1, art: "text", id: o.id, zeit: o.zeit, text: o.text };
   }
@@ -149,6 +167,21 @@ export function inhaltLesen(d: Uint8Array): Inhalt | undefined {
     }
   }
   return undefined;
+}
+
+/** Chat signals of content version 2 (docs/protokoll.md); other v2 contents are not known here. */
+function signalLesen(o: Record<string, unknown>, id: string, zeit: number): Inhalt | undefined {
+  if (typeof o.an !== "boolean") return undefined;
+  if (o.art === "tippt" && typeof o.tippt === "boolean") {
+    return { v: 2, art: "tippt", id, zeit, tippt: o.tippt, an: o.an };
+  }
+  if (o.art !== "gelesen") return undefined;
+  const bis: unknown = o.bis ?? [];
+  if (!Array.isArray(bis) || bis.length > MAX_GELESEN_BIS) return undefined;
+  if (!bis.every((x): x is string => typeof x === "string" && ID.test(x))) return undefined;
+  // `an: false` never names a position.
+  if (!o.an && bis.length) return undefined;
+  return { v: 2, art: "gelesen", id, zeit, an: o.an, ...(bis.length ? { bis } : {}) };
 }
 
 /** Message id: 16 bytes in base64url without padding. */

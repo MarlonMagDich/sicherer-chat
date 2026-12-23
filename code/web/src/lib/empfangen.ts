@@ -13,6 +13,8 @@ import { schluesselPruefen } from "./schluesselwechsel";
 import type { Regel } from "./selbstloeschen";
 import { updateErfolgt } from "./epochen";
 import { gruppennameSauber, mitgliederGruppieren, type Gruppen } from "./gruppenliste";
+import { ansagen, eigenAn, gelesenAnwenden, type Quittungswahl } from "./quittungen";
+import { ABLAUF_MS, Tippzustand, type Tippender } from "./tippen";
 import {
   CHAT,
   DATEI,
@@ -65,7 +67,15 @@ export interface NachrichtenUmgebung {
   anfrageAnnehmen?: (gruppe: string) => Promise<unknown>;
   /** Sync (BA-09): contacts, groups or device names changed. */
   geaendert?: () => void;
+  /** „Lesebestätigungen“ switches (AE-23) and storing a change; default: on everywhere. */
+  quittungen?: () => Quittungswahl;
+  quittungenSpeichern?: (w: Quittungswahl) => Promise<void>;
+  /** Whether the relay is connected right now (typing signals are never queued). */
+  verbunden?: () => boolean;
 }
+
+/** Without a stored choice receipts are on (D-40). */
+export const STANDARD_QUITTUNGEN: Quittungswahl = { global: true, chats: {} };
 
 export class Empfang {
   /** Fires `chat` (CustomEvent, detail = group id) when a chat changed. */
@@ -75,6 +85,10 @@ export class Empfang {
   protected gesperrt = false;
   /** Group mailboxes fetched on the current connection (the server pushes `neu` for them). */
   readonly abonniert = new Set<string>();
+  /** Typing state of all chats (memory only); event `tippen` (detail = group id). */
+  protected readonly tippzustand = new Tippzustand();
+  /** Chat records are written one after the other, each with the newest state. */
+  private schreibkette: Promise<unknown> = Promise.resolve();
 
   constructor(protected readonly u: NachrichtenUmgebung) {}
 
@@ -90,9 +104,11 @@ export class Empfang {
   }
 
   async chat(gruppe: string): Promise<Chat> {
-    let c = this.chats.get(gruppe);
+    const da = this.chats.get(gruppe);
+    if (da) return da;
+    let c = await this.u.ablage.lesenJson<Chat>(CHAT(gruppe));
     if (!c) {
-      c = (await this.u.ablage.lesenJson<Chat>(CHAT(gruppe))) ?? {
+      c = {
         v: 1,
         gruppe,
         leser: b64(zufall(16)),
@@ -100,15 +116,56 @@ export class Empfang {
         eigeneSeqs: [],
         aktivitaet: 0,
         update: updateErfolgt(this.jetzt()),
+        quittungenBekannt: [],
       };
-      this.chats.set(gruppe, c);
+      // A new chat announces the own „Lesebestätigungen“ setting; until the other side's
+      // announcement arrives it counts as off (BA-33 R3).
+      const t = await this.teilnahme(gruppe).catch(() => undefined);
+      if (t && !t.konto) ansagen(c, this.quittungenAn(gruppe), this.jetzt());
     }
+    // Loaded twice at the same time: everyone gets the same object.
+    const schneller = this.chats.get(gruppe);
+    if (schneller) return schneller;
+    this.chats.set(gruppe, c);
     return c;
   }
 
+  protected quittungswahl(): Quittungswahl {
+    return this.u.quittungen?.() ?? STANDARD_QUITTUNGEN;
+  }
+
+  /** Own effective „Lesebestätigungen“ switch in a chat. */
+  protected quittungenAn(gruppe: string): boolean {
+    return eigenAn(this.quittungswahl(), gruppe);
+  }
+
+  /** Members typing in a chat right now. */
+  tippende(gruppe: string): Tippender[] {
+    return this.tippzustand.tippende(gruppe, this.jetzt());
+  }
+
+  protected tippenMelden(gruppe: string): void {
+    this.ereignisse.dispatchEvent(new CustomEvent("tippen", { detail: gruppe }));
+  }
+
+  /** Stores the chat and fires `chat`. */
   protected async sichern(c: Chat): Promise<void> {
-    await this.u.ablage.schreibenJson(CHAT(c.gruppe), c);
+    await this.schreiben(c);
     this.ereignisse.dispatchEvent(new CustomEvent("chat", { detail: c.gruppe }));
+  }
+
+  /** Stores the chat without an event (nothing visible changed). */
+  protected async schreiben(c: Chat): Promise<void> {
+    const p = this.schreibkette
+      .catch(() => undefined)
+      .then(async () => {
+        if (this.chats.get(c.gruppe) === c) return this.u.ablage.schreibenJson(CHAT(c.gruppe), c);
+        // Locked meanwhile: nothing was stored, so the caller must not ack. Otherwise the chat
+        // was deleted: do not bring the record back.
+        if (this.gesperrt) throw new Error("Speicher gesperrt");
+      });
+    this.schreibkette = p;
+    await p;
   }
 
   /** Deletes the local copies of the files of these messages. */
@@ -195,7 +252,13 @@ export class Empfang {
    * a commit the server ordered for an epoch we have not passed yet: the server took its token, so
    * the chat is marked as disturbed (PB-01; the server cannot check MLS content).
    */
-  protected async verarbeiten(c: Chat, daten: Uint8Array, istCommit: boolean, epoche?: number): Promise<boolean> {
+  protected async verarbeiten(
+    c: Chat,
+    daten: Uint8Array,
+    istCommit: boolean,
+    epoche?: number,
+    fluechtig = false,
+  ): Promise<boolean> {
     const { k: kern } = this.u;
     const g = ausB64(c.gruppe);
     let r;
@@ -233,12 +296,48 @@ export class Empfang {
     }
     // Groups: every current member may send (the kern checked leaf and co-signature).
     const inhalt = inhaltLesen(r.daten);
-    if (!inhalt) return false;
+    // `tippt` only over the ephemeral relay, and nothing else over it (AE-23).
+    if (!inhalt || fluechtig !== (inhalt.art === "tippt")) return false;
     const absender = t.gruppe && !eigen ? { name: m.benutzername, identitaet: b64(m.identitaet) } : undefined;
     return await this.inhaltAnwenden(c, inhalt, eigen, absender);
   }
 
-  protected inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: Absender): boolean | Promise<boolean> {
+  /**
+   * An ephemeral relay signal (`tippt`, AE-23): decrypt, check the sender like a mailbox item,
+   * accept only `tippt`. Failures (other epoch, replay) are dropped silently.
+   */
+  signalEmpfangen(gruppe: string, daten: Uint8Array): Promise<void> {
+    return this.reihe(async () => {
+      if (this.gesperrt) return;
+      const c = await this.chat(gruppe);
+      if (c.beendet || c.gestoert || !(await this.u.k.rufen("istAnwendung", daten))) return;
+      await this.verarbeiten(c, daten, false, undefined, true);
+      await this.u.speichern();
+    });
+  }
+
+  /** A member started or stopped typing (a message or „off“ also counts as stop). */
+  private tipptAnwenden(gruppe: string, wer: string, name: string, tippt: boolean): void {
+    if (!this.tippzustand.anwenden(gruppe, wer, name, tippt, this.jetzt())) return;
+    this.tippenMelden(gruppe);
+    if (tippt) setTimeout(() => this.tippenMelden(gruppe), ABLAUF_MS + 50);
+  }
+
+  protected async inhaltAnwenden(c: Chat, i: Inhalt, eigen: boolean, absender?: Absender): Promise<boolean> {
+    if (i.art === "gelesen" || i.art === "tippt") {
+      const t = await this.teilnahme(c.gruppe);
+      const wer = absender?.identitaet ?? t.kontakt?.identitaet;
+      if (eigen || !wer) return false;
+      const name = absender?.name ?? t.kontakt?.name ?? "";
+      const an = this.quittungenAn(c.gruppe);
+      if (i.art === "tippt") {
+        // A start delayed past the opt-out must not bring the indicator back.
+        this.tipptAnwenden(c.gruppe, wer, name, i.tippt && i.an && an && !c.quittungenAusVon?.includes(wer));
+        return false;
+      }
+      if (!i.an) this.tipptAnwenden(c.gruppe, wer, name, false);
+      return gelesenAnwenden(c, t, wer, i, an, this.jetzt());
+    }
     if (i.art === "regel") return regelUebernehmen(c, { regel: i.regel, zeit: i.zeit, id: i.id }, this.jetzt());
     // Sync items count only inside the „Konto-Gruppe“ (kontogruppe.ts).
     if (i.art === "abgleich") return false;
@@ -253,6 +352,10 @@ export class Empfang {
     if (eigen) {
       n.zustand = "gesendet";
       n.angesehen = jetzt;
+    }
+    if (!eigen) {
+      const wer = absender?.identitaet ?? (await this.teilnahme(c.gruppe)).kontakt?.identitaet;
+      if (wer) this.tipptAnwenden(c.gruppe, wer, "", false);
     }
     c.nachrichten.push(n);
     c.nachrichten.sort((a, b) => a.zeit - b.zeit);

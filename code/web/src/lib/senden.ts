@@ -7,6 +7,7 @@ import { ausB64, b64, zufall } from "./bytes";
 import { regelGueltig, type Regel } from "./selbstloeschen";
 import { updateErfolgt, updateFaellig } from "./epochen";
 import { Empfang } from "./empfangen";
+import { sendenErlaubt, traegtPosition } from "./quittungen";
 import type { Ausgang } from "../kern/typen";
 import { dateiinfoLesen, dateinameSauber, groessePruefen, verschluesseln, type Dateiinfo } from "./dateien";
 import {
@@ -162,8 +163,10 @@ export class Senden extends Empfang {
     while (c.steuerAusgang?.length) {
       const k = await this.teilnahme(gruppe);
       if (k.pausiert) return;
-      await this.einwerfenInhalt(c, k, c.steuerAusgang[0]!);
-      c.steuerAusgang = c.steuerAusgang.slice(1);
+      const i = c.steuerAusgang[0]!;
+      await this.einwerfenInhalt(c, k, i);
+      // By identity: catching up on commits meanwhile may have changed the queue.
+      c.steuerAusgang = c.steuerAusgang.filter((x) => x !== i);
       await this.sichern(c);
     }
     for (const n of c.nachrichten) {
@@ -189,12 +192,16 @@ export class Senden extends Empfang {
     await this.sichern(c);
   }
 
-  /** Encrypt → deposit; returns the seq. `epoche_veraltet`: process commits, encrypt again. */
-  protected async einwerfenInhalt(c: Chat, k: Teilnahme, inhalt: Inhalt): Promise<number> {
+  /**
+   * Encrypt → deposit; returns the seq. `epoche_veraltet`: process commits, encrypt again. Read
+   * positions the contact opted out of since they were queued are not sent (undefined).
+   */
+  protected async einwerfenInhalt(c: Chat, k: Teilnahme, inhalt: Inhalt): Promise<number | undefined> {
     const { k: kern } = this.u;
     const g = ausB64(c.gruppe);
     const relais = await this.u.relais();
     for (let versuch = 0; ; versuch++) {
+      if (traegtPosition(inhalt) && !sendenErlaubt(c, k, this.quittungenAn(c.gruppe))) return undefined;
       const daten = await kern.rufen("senden", g, inhaltKodieren(inhalt));
       const epoche = await kern.rufen("epoche", g);
       const erwartet = (await kern.rufen("mitglieder", g)).length;
@@ -202,6 +209,7 @@ export class Senden extends Empfang {
       try {
         const a = await relais.anfrage("einwerfen", { ...ziel(k), epoche, commit: false, erwartet, daten: b64(daten) });
         const seq = Number(a.seq);
+        c.tipptSeitEinwurf = 0;
         c.eigeneSeqs = [...c.eigeneSeqs, seq].slice(-MAX_EIGENE_SEQS);
         c.update = { ...(c.update ?? updateErfolgt(this.jetzt())), nachrichten: (c.update?.nachrichten ?? 0) + 1 };
         return seq;
