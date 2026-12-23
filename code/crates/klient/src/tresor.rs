@@ -88,8 +88,11 @@ impl Tresor {
     pub fn anlegen(verzeichnis: &Path, schluessel: &Speicherschluessel) -> Ergebnis<Self> {
         loeschen(verzeichnis)?;
         let t = Self::verbinden(&pfad(verzeichnis), schluessel)?;
+        // Not WITHOUT ROWID (FE-07): there the values are part of the search tree, so finding one
+        // name reads and decrypts large neighbouring records. Older stores keep their table; every
+        // statement here works with both.
         t.conn.execute_batch(
-            "CREATE TABLE daten (name TEXT PRIMARY KEY NOT NULL, wert BLOB NOT NULL) WITHOUT ROWID;",
+            "CREATE TABLE daten (name TEXT PRIMARY KEY NOT NULL, wert BLOB NOT NULL);",
         )?;
         t.conn.pragma_update(None, "user_version", SCHEMA)?;
         Ok(t)
@@ -251,6 +254,34 @@ mod tests {
         ));
         loeschen(dir.path()).unwrap();
         assert!(!vorhanden(dir.path()));
+    }
+
+    /// Stores created before FE-07 keep their `WITHOUT ROWID` table and stay fully usable.
+    #[test]
+    fn alte_tabelle_bleibt_nutzbar() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = Speicherschluessel::neu().unwrap();
+        {
+            let t = Tresor::verbinden(&pfad(dir.path()), &k).unwrap();
+            t.conn
+                .execute_batch(
+                    "CREATE TABLE daten (name TEXT PRIMARY KEY NOT NULL, wert BLOB NOT NULL) WITHOUT ROWID;",
+                )
+                .unwrap();
+            t.conn.pragma_update(None, "user_version", SCHEMA).unwrap();
+            t.schreiben("kontakt:b", &[7; 20_000]).unwrap();
+        }
+        let mut t = Tresor::oeffnen(dir.path(), &k).unwrap();
+        t.transaktion(|t| t.schreiben("kontakt:a", b"1")).unwrap();
+        t.schreiben("kontakt:a", b"2").unwrap();
+        assert_eq!(t.namen("kontakt:").unwrap(), ["kontakt:a", "kontakt:b"]);
+        assert_eq!(t.lesen("kontakt:a").unwrap().unwrap().as_slice(), b"2");
+        assert_eq!(
+            t.lesen("kontakt:b").unwrap().unwrap().as_slice(),
+            [7; 20_000]
+        );
+        t.entfernen("kontakt:b").unwrap();
+        assert!(t.lesen("kontakt:b").unwrap().is_none());
     }
 
     #[test]
