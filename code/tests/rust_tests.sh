@@ -12,12 +12,20 @@ for name in $(basename -s .rs crates/*/tests/*.rs | sort -u); do
 done
 
 ausgabe="$(mktemp)"
-trap 'rm -f "$ausgabe"' EXIT
+rest_ausgabe="$(mktemp)"
+trap 'rm -f "$ausgabe" "$rest_ausgabe"' EXIT
 cargo test --workspace --locked -q --test "$LANG_LAUFEND" -- "$@" >"$ausgabe" 2>&1 &
 lang=$!
 rc=0
-cargo test --workspace --locked -q --no-fail-fast --lib --bins "${rest[@]}" -- "$@" || rc=1
-cargo test --workspace --locked -q --doc -- "$@" || rc=1
+{
+  cargo test --workspace --locked -q --no-fail-fast --lib --bins "${rest[@]}" -- "$@" || rc=1
+  cargo test --workspace --locked -q --doc -- "$@" || rc=1
+} >"$rest_ausgabe" 2>&1
 wait "$lang" || rc=1
-cat "$ausgabe"
+cat "$rest_ausgabe" "$ausgabe"
+# pruefen.sh shows only the last 60 lines: name the failures of both lanes at the very end.
+if [ "$rc" != 0 ]; then
+  echo "== failed Rust tests =="
+  grep -hE -A3 "panicked at|^error|^test result: FAILED" "$rest_ausgabe" "$ausgabe" | tail -n 50
+fi
 exit "$rc"
