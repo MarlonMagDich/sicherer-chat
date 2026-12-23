@@ -50,6 +50,8 @@ export async function serverStarten(): Promise<Testserver> {
       CHAT_DATEN: verzeichnis,
       CHAT_WEB: verzeichnis,
       CHAT_REGISTRIERUNG: "offen",
+      // Simulated clients have no App Attest / Play Integrity (BA-21).
+      CHAT_ATTESTIERUNG: "aus",
     },
     stdio: "ignore",
   });

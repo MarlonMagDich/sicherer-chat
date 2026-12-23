@@ -11,4 +11,8 @@ export class NativArbeiter implements Arbeiter {
   auftrag<T>(): Promise<T> {
     return Promise.reject(new Error("kein Service Worker in der App"));
   }
+
+  beiNachricht(): () => void {
+    return () => undefined;
+  }
 }

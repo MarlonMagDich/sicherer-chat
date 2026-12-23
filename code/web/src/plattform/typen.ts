@@ -95,6 +95,8 @@ export interface Arbeiter {
   registrieren(): void;
   /** Sends one request to the active worker and waits for its single answer. */
   auftrag<T>(nachricht: unknown): Promise<T>;
+  /** Messages the worker sends on its own (notification tap, AE-23); returns the unsubscribe. */
+  beiNachricht(f: (daten: unknown) => void): () => void;
 }
 
 /** Screen protection (apps): hides the window from screenshots, recordings and the app switcher. */

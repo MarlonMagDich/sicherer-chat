@@ -101,8 +101,16 @@ self.addEventListener("notificationclick", (ereignis) => {
     (async () => {
       const fenster = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const offen = fenster.find((f) => new URL(f.url).origin === self.location.origin);
-      if (offen) await offen.focus();
-      else await self.clients.openWindow("/");
+      if (!offen) {
+        await self.clients.openWindow("/");
+        return;
+      }
+      // The page reloads its open chat (AE-23). The push has no payload (D-22), so `chat` is
+      // only known if a notification ever carries it; `null` = whatever chat is open. Posted
+      // first: `focus()` may be refused.
+      const chat = (ereignis.notification.data as { chat?: string } | null)?.chat ?? null;
+      offen.postMessage({ art: "neu_laden", chat });
+      await offen.focus();
     })(),
   );
 });

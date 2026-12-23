@@ -200,6 +200,19 @@ export class Konto {
     }
   }
 
+  /**
+   * Notification tap (AE-23): fetches `gruppe` and always fires its `chat` event, so an open
+   * chat refreshes in place; then every other chat (the push does not say which one it was).
+   */
+  async neuLaden(gruppe?: string): Promise<void> {
+    if (!this.offen) return;
+    if (gruppe) await this.nachrichten.neuLaden(gruppe).catch(() => undefined);
+    await this.relais();
+    for (const g of await this.nachrichten.alleChats()) {
+      if (g !== gruppe) await this.nachrichten.abholen(g).catch(() => undefined);
+    }
+  }
+
   /** Fetches device inbox and contact requests (serialised). */
   eingangAbholen(): Promise<unknown> {
     this.eingang = this.eingang

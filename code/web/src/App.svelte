@@ -68,6 +68,17 @@
     return () => removeEventListener("hashchange", beiHash);
   });
 
+  // Notification tap (AE-23, sw.ts): reload the open chat in place. Locked: nothing to do, the
+  // unlock fetches everything.
+  $effect(() =>
+    p.arbeiter.beiNachricht((daten) => {
+      const d = daten as { art?: unknown; chat?: unknown } | null;
+      if (d?.art !== "neu_laden") return;
+      const chat = typeof d.chat === "string" && d.chat ? d.chat : offenerChat;
+      void konto.neuLaden(chat || undefined).catch(() => undefined);
+    }),
+  );
+
   type Zustand = "bereit" | "laeuft" | "ok" | "fehler";
   let zustand: Zustand = $state("bereit");
 

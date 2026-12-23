@@ -63,6 +63,7 @@ beforeAll(async () => {
       CHAT_DATEN: verzeichnis,
       CHAT_WEB: verzeichnis,
       CHAT_REGISTRIERUNG: "offen",
+      CHAT_ATTESTIERUNG: "aus",
     },
     stdio: "ignore",
   });

@@ -64,6 +64,15 @@ export class Nachrichten extends Kontogruppe {
     });
   }
 
+  /** Notification tap (AE-23): fetch now; the `chat` event comes even offline or without news. */
+  async neuLaden(gruppe: string): Promise<void> {
+    try {
+      await this.abholen(gruppe);
+    } finally {
+      this.ereignisse.dispatchEvent(new CustomEvent("chat", { detail: gruppe }));
+    }
+  }
+
   /** Marks all received messages of a chat as viewed now (chat open and visible). */
   ansehen(gruppe: string): Promise<void> {
     return this.reihe(async () => {

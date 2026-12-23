@@ -8,6 +8,9 @@ export function wartezeit(versuch: number, zufall = Math.random()): number {
   return Math.round(basis * (0.8 + 0.4 * zufall));
 }
 
+/** Without a reply for this long the socket counts as dead (tab slept, network changed). */
+export const ANTWORT_MS = 30_000;
+
 /** Relay connection with automatic reconnect and backoff. */
 export class Verbindung {
   private ws: WebSocket | undefined;
@@ -62,6 +65,8 @@ export class Verbindung {
       }
     };
     ws.onclose = () => {
+      if (this.ws !== ws) return; // given up before (see `aufgeben`)
+      this.ws = undefined;
       this.verbunden = false;
       for (const o of this.offen.values()) o.nein(new ApiFehler("netzwerk", 0));
       this.offen.clear();
@@ -92,9 +97,23 @@ export class Verbindung {
     if (!ws || !this.verbunden) return Promise.reject(new ApiFehler("netzwerk", 0));
     const id = this.naechste++;
     return new Promise((ok, nein) => {
-      this.offen.set(id, { ok, nein });
+      const frist = setTimeout(() => this.aufgeben(ws), ANTWORT_MS);
+      const mit =
+        <T>(f: (x: T) => void) =>
+        (x: T) => {
+          clearTimeout(frist);
+          f(x);
+        };
+      this.offen.set(id, { ok: mit(ok), nein: mit(nein) });
       ws.send(JSON.stringify({ ...felder, id, typ }));
     });
+  }
+
+  /** Drops a dead socket at once (its own `close` event can take minutes) and reconnects. */
+  private aufgeben(ws: WebSocket): void {
+    if (this.ws !== ws) return;
+    ws.onclose?.(new Event("close") as CloseEvent);
+    ws.close();
   }
 
   schliessen(): void {
