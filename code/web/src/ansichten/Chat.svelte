@@ -364,7 +364,7 @@
   .titel h1 { margin: 0; font-size: 1.35rem; overflow-wrap: break-word; }
   /* Always one line high, so „tippt…“ does not move the chat. */
   .untertitel { margin: 0; color: var(--leise); font-size: .85rem; min-height: 1.5em; overflow-wrap: anywhere; }
-  .untertitel.tippt { color: var(--text); font-style: italic; }
+  .untertitel.tippt { color: var(--text); font-weight: 600; }
   .info-knopf { margin-left: auto; flex-shrink: 0; }
   @media (max-width: 600px) {
     .chatkopf { flex-wrap: wrap; row-gap: .4rem; }

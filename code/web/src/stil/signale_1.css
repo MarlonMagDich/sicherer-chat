@@ -3,8 +3,8 @@
 .blase.sendet { animation: sendet-puls 1.6s ease-in-out infinite; }
 
 @keyframes sendet-puls {
-  0%, 100% { opacity: .9; }
-  50% { opacity: .5; }
+  0%, 100% { opacity: .75; }
+  50% { opacity: .4; }
 }
 
 /* No motion wanted: a steady, slightly paler bubble (tokens.css stops the animation). */
