@@ -12,7 +12,7 @@ struct SichererChatApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Wurzel()
+            inhalt
                 .bildschutz()
                 .overlay(alignment: .topLeading) {
                     if Start.testMitteilung, app.getipptGeladen != nil {
@@ -40,6 +40,14 @@ struct SichererChatApp: App {
                 }
             }
         }
+    }
+
+    @ViewBuilder private var inhalt: some View {
+        #if DEBUG
+        if Start.testPuls { Pulsprobe() } else { Wurzel() }
+        #else
+        Wurzel()
+        #endif
     }
 }
 
@@ -84,6 +92,12 @@ enum Start {
     /// gets no push, so the app posts the same text locally when it goes to the background.
     static var testMitteilung: Bool {
         uiTest && ProcessInfo.processInfo.environment["CHAT_MITTEILUNG"] == "1"
+    }
+
+    /// UI test of „Bewegung reduzieren“ (`CHAT_PULS=1`, DEBUG only): shows `Pulsprobe`, which pulses
+    /// as in normal use.
+    static var testPuls: Bool {
+        uiTest && ProcessInfo.processInfo.environment["CHAT_PULS"] == "1"
     }
 
     static func testMitteilungErlauben() {

@@ -1,4 +1,5 @@
 import ChatLogik
+import Klient
 import SwiftUI
 
 /// Pulsing opacity (AE-23); static with „Bewegung reduzieren“ (and in UI tests, which wait for
@@ -8,7 +9,7 @@ private struct Puls: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduziert
     @State private var deckkraft = Pulsieren.hell
 
-    private var ruhig: Bool { reduziert || Start.uiTest }
+    private var ruhig: Bool { reduziert || (Start.uiTest && !Start.testPuls) }
 
     func body(content: Content) -> some View {
         content.opacity(deckkraft)
@@ -31,6 +32,30 @@ private struct Puls: ViewModifier {
 extension View {
     func pulsieren(_ an: Bool = true) -> some View { modifier(Puls(an: an)) }
 }
+
+#if DEBUG
+/// UI test of „Bewegung reduzieren“ (`CHAT_PULS=1`): a skeleton and a bubble being sent stay visible;
+/// the marker names the setting the app sees.
+struct Pulsprobe: View {
+    @Environment(\.accessibilityReduceMotion) private var reduziert
+    @State private var modell = ChatModell(klient: Klient(noHandle: .init()), gruppe: "probe")
+    private let nachricht = NachrichtAnsicht(
+        id: "probe", eigen: true, text: "Wird gerade gesendet", zeitMs: 1, zustand: nil, sendestatus: .sendet,
+        absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false, geoeffnet: false,
+        geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false)
+
+    var body: some View {
+        VStack(spacing: Tokens.Abstand.m) {
+            Text(verbatim: "·").accessibilityIdentifier(reduziert ? "bewegung-reduziert" : "bewegung-normal")
+            Geruest(art: .zeilen)
+            Blase(n: nachricht, gruppe: false, modell: modell).accessibilityIdentifier("sendende-blase")
+            Spacer()
+        }
+        .padding()
+        .background(Color.hintergrund)
+    }
+}
+#endif
 
 /// Skeleton tiles in place of content that is still loading (AE-23).
 struct Geruest: View {

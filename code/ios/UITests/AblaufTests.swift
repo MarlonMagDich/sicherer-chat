@@ -46,6 +46,83 @@ final class AblaufTests: XCTestCase {
         benachrichtigungen()
     }
 
+    /// AE-23: skeleton and sending bubble pulse, and stop and resume while visible when the system
+    /// setting „Bewegung reduzieren“ changes.
+    func testBewegungReduzieren() throws {
+        addTeardownBlock { try? Self.bewegungReduzieren(false) }
+        try Self.bewegungReduzieren(false)
+        app.launchEnvironment["CHAT_PULS"] = "1"
+        app.launch()
+        try pulsPruefen(reduziert: false, "normal")
+        try Self.bewegungReduzieren(true)
+        try pulsPruefen(reduziert: true, "switched on while pulsing")
+        try Self.bewegungReduzieren(false)
+        try pulsPruefen(reduziert: false, "switched off again")
+        app.terminate()
+        try Self.bewegungReduzieren(true)
+        app.launch()
+        try pulsPruefen(reduziert: true, "on from the start")
+    }
+
+    /// Sets the real accessibility setting of the simulator (no public API; the test runner lives in the
+    /// same simulator as the app).
+    private static func bewegungReduzieren(_ an: Bool) throws {
+        typealias Setzen = @convention(c) (Bool) -> Void
+        let bibliothek = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let zeiger = try XCTUnwrap(dlsym(bibliothek, "_AXSSetReduceMotionEnabled"))
+        unsafeBitCast(zeiger, to: Setzen.self)(an)
+    }
+
+    private func pulsPruefen(reduziert: Bool, _ fall: String) throws {
+        let marke = app.staticTexts[reduziert ? "bewegung-reduziert" : "bewegung-normal"]
+        XCTAssertTrue(marke.waitForExistence(timeout: 20), "app sees the setting: \(fall)")
+        Thread.sleep(forTimeInterval: 1)
+        let elemente = ["geruest", "sendende-blase"].map { app.descendants(matching: .any)[$0].firstMatch }
+        for e in elemente { XCTAssertTrue(e.exists, fall) }
+        let rahmen = elemente.map(\.frame)
+        // Longer than one direction of the pulse (0.8 s).
+        var bilder: [XCUIScreenshot] = []
+        let ende = Date().addingTimeInterval(2.5)
+        while Date() < ende || bilder.count < 8 {
+            bilder.append(XCUIScreen.main.screenshot())
+            Thread.sleep(forTimeInterval: 0.13)
+        }
+        for (name, r) in zip(["skeleton", "bubble"], rahmen) {
+            let s = try schwankung(bilder, r)
+            if reduziert {
+                XCTAssertLessThanOrEqual(s, 2, "\(name) is static: \(fall)")
+            } else {
+                XCTAssertGreaterThan(s, 8, "\(name) pulses: \(fall)")
+            }
+        }
+    }
+
+    /// Largest change of one pixel (0…255) inside `rahmen` over all screenshots.
+    private func schwankung(_ bilder: [XCUIScreenshot], _ rahmen: CGRect) throws -> Int {
+        var kleinste: [UInt8] = [], groesste: [UInt8] = []
+        for b in bilder {
+            let massstab = b.image.scale
+            let ausschnitt = CGRect(x: rahmen.minX * massstab, y: rahmen.minY * massstab,
+                                    width: rahmen.width * massstab, height: rahmen.height * massstab).integral
+            let bild = try XCTUnwrap(b.image.cgImage?.cropping(to: ausschnitt))
+            var pixel = [UInt8](repeating: 0, count: bild.width * bild.height)
+            try pixel.withUnsafeMutableBytes { p in
+                let c = try XCTUnwrap(CGContext(data: p.baseAddress, width: bild.width, height: bild.height,
+                                                bitsPerComponent: 8, bytesPerRow: bild.width,
+                                                space: CGColorSpaceCreateDeviceGray(),
+                                                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+                c.draw(bild, in: CGRect(x: 0, y: 0, width: bild.width, height: bild.height))
+            }
+            if kleinste.isEmpty { (kleinste, groesste) = (pixel, pixel) }
+            XCTAssertEqual(pixel.count, kleinste.count)
+            for i in pixel.indices {
+                kleinste[i] = min(kleinste[i], pixel[i])
+                groesste[i] = max(groesste[i], pixel[i])
+            }
+        }
+        return zip(groesste, kleinste).map { Int($0) - Int($1) }.max() ?? 0
+    }
+
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     private var eingabefeld: XCUIElement {
