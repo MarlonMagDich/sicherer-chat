@@ -63,6 +63,11 @@ public enum Pulsieren {
         guard an else { return hell }
         return ruhig ? ruhend : dunkel
     }
+
+    /// Opacity while pulsing, `sekunden` after its start: smoothly from `hell` to `dunkel` and back.
+    public static func deckkraft(nach sekunden: Double) -> Double {
+        hell - (hell - dunkel) * (1 - cos(.pi * max(0, sekunden) / dauer)) / 2
+    }
 }
 
 /// Skeleton shown while content loads (AE-23): the tiles that are about to appear, pulsing.

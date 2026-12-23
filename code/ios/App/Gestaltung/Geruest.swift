@@ -3,29 +3,24 @@ import Klient
 import SwiftUI
 
 /// Pulsing opacity (AE-23); static with „Bewegung reduzieren“ (and in UI tests, which wait for
-/// running animations).
+/// running animations). Computed per frame: a `repeatForever` animation already running does not
+/// stop when „Bewegung reduzieren“ is switched on.
 private struct Puls: ViewModifier {
     let an: Bool
     @Environment(\.accessibilityReduceMotion) private var reduziert
-    @State private var deckkraft = Pulsieren.hell
+    @State private var beginn = Date()
 
     private var ruhig: Bool { reduziert || (Start.uiTest && !Start.testPuls) }
+    private var laeuft: Bool { an && !ruhig }
 
     func body(content: Content) -> some View {
-        content.opacity(deckkraft)
-            .onAppear { setzen() }
-            .onChange(of: an) { _, _ in setzen() }
-            .onChange(of: reduziert) { _, _ in setzen() }
-    }
-
-    private func setzen() {
-        let ziel = Pulsieren.ziel(an: an, ruhig: ruhig)
-        guard ziel != deckkraft else { return }
-        if an && !ruhig {
-            withAnimation(.easeInOut(duration: Pulsieren.dauer).repeatForever(autoreverses: true)) { deckkraft = ziel }
-        } else {
-            withAnimation(ruhig ? nil : .easeOut(duration: 0.2)) { deckkraft = ziel }
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !laeuft)) { zeit in
+            content
+                .opacity(laeuft ? Pulsieren.deckkraft(nach: zeit.date.timeIntervalSince(beginn))
+                                : Pulsieren.ziel(an: an, ruhig: ruhig))
+                .animation(ruhig ? nil : .easeOut(duration: 0.2), value: an)
         }
+        .onChange(of: laeuft) { _, neu in if neu { beginn = Date() } }
     }
 }
 

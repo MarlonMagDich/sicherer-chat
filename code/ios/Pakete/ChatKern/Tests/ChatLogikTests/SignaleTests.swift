@@ -120,6 +120,9 @@ final class SignaleTests: XCTestCase {
         XCTAssertEqual(Pulsieren.ziel(an: true, ruhig: true), Pulsieren.ruhend, "reduce motion: one fixed opacity")
         XCTAssertEqual(Pulsieren.ziel(an: false, ruhig: false), Pulsieren.hell)
         XCTAssertEqual(Pulsieren.ziel(an: false, ruhig: true), Pulsieren.hell)
+        XCTAssertEqual(Pulsieren.deckkraft(nach: 0), Pulsieren.hell, accuracy: 0.001)
+        XCTAssertEqual(Pulsieren.deckkraft(nach: Pulsieren.dauer), Pulsieren.dunkel, accuracy: 0.001)
+        XCTAssertEqual(Pulsieren.deckkraft(nach: 2 * Pulsieren.dauer), Pulsieren.hell, accuracy: 0.001)
     }
 
     func testQuittungstexte() {
