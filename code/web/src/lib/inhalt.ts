@@ -33,7 +33,17 @@ export interface Nachricht {
   quittiert?: boolean;
   /** Received message: already named in an own `gelesen` (quittungen.ts). */
   gemeldet?: boolean;
+  /**
+   * Own attachment shown at once (AE-23) while its content, already in the local file cache, is
+   * still to be encrypted and uploaded; `datei` has no server reference until then.
+   */
+  hochladen?: boolean;
+  /** Own message the server refused for good (still `wird_gesendet`); `erneutSenden` retries. */
+  fehler?: boolean;
 }
+
+/** Own message that the queue can send now. */
+export const wartet = (n: Nachricht): boolean => n.zustand === "wird_gesendet" && !n.fehler && !n.hochladen;
 
 export interface Chat {
   v: 1;

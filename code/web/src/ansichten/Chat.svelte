@@ -123,7 +123,6 @@
   });
 
   let dateiFeld: HTMLInputElement | undefined = $state();
-  let dateiLaeuft = $state(false);
   async function dateiGewaehlt() {
     const f = dateiFeld?.files?.[0];
     if (dateiFeld) dateiFeld.value = "";
@@ -131,9 +130,8 @@
     fehler = "";
     try {
       groessePruefen(f.size);
-      dateiLaeuft = true;
       const vorschau = istBild(f.type) ? await vorschauErstellen(f) : undefined;
-      await konto.nachrichten.dateiSenden(gruppe, {
+      await konto.nachrichten.dateiEinreihen(gruppe, {
         name: f.name,
         typ: f.type,
         inhalt: new Uint8Array(await f.arrayBuffer()),
@@ -143,8 +141,6 @@
       verlauf?.scrollTo({ top: verlauf.scrollHeight });
     } catch (e) {
       fehler = e instanceof Error ? e.message : "Die Datei konnte nicht gesendet werden.";
-    } finally {
-      dateiLaeuft = false;
     }
   }
 
@@ -155,7 +151,8 @@
     entwurf = "";
     konto.nachrichten.tippen(gruppe, false);
     try {
-      await konto.nachrichten.senden(gruppe, text);
+      // Shown at once, sent in the background (AE-23): the next one can be written right away.
+      await konto.nachrichten.einreihen(gruppe, text);
       await tick();
       verlauf?.scrollTo({ top: verlauf.scrollHeight });
     } catch (e) {
@@ -163,6 +160,11 @@
       fehler = e instanceof Error ? e.message : "Die Nachricht konnte nicht gesendet werden.";
     }
   }
+
+  /** Refused for good, or still waiting in a chat that can no longer send. */
+  const nichtGesendet = (n: Nachricht) =>
+    n.zustand === "wird_gesendet" && (!!n.fehler || !!chat?.beendet || !!chat?.gestoert);
+  const unterwegs = (n: Nachricht) => n.zustand === "wird_gesendet" && !nichtGesendet(n) && !pausiert;
 
   function taste(e: KeyboardEvent) {
     // Desktop: Enter sends, Shift+Enter breaks the line. Touch: Enter breaks the line.
@@ -306,7 +308,7 @@
     {/if}
     {#each nachrichten as n, i (n.id)}
       {#if neuerTag(i)}<div class="datum" role="separator">{tag(n.zeit)}</div>{/if}
-      <div class="blase" class:eigen={n.eigen} data-zustand={n.zustand}>
+      <div class="blase" class:eigen={n.eigen} class:sendet={unterwegs(n)} data-zustand={n.zustand}>
         {#if eintrag && !n.eigen && n.absender}
           {@const a = absenderAnzeige(n, kontakte)}
           <span class="absender">{a.name}{#if a.marke}<span class="marke unverifiziert">{a.marke}</span>{/if}{#if a.warnung}<span class="marke schluessel_geaendert">{a.warnung}</span>{/if}</span>
@@ -315,8 +317,11 @@
         {#if n.text}<p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>{/if}
         <span class="meta">
           {[uhrzeit(n.zeit), regel ? restText(loeschzeit(n, regel) - jetzt) : ""].filter(Boolean).join(" · ")}
-          {#if n.eigen && n.zustand}<Haken zustand={gelesene.has(n.id) && n.zustand !== "wird_gesendet" ? "gelesen" : n.zustand} />{/if}
+          {#if nichtGesendet(n)}<strong>Nicht gesendet</strong>{:else if n.eigen && n.zustand}<Haken zustand={gelesene.has(n.id) && n.zustand !== "wird_gesendet" ? "gelesen" : n.zustand} />{/if}
         </span>
+        {#if n.fehler && !chat?.beendet && !chat?.gestoert}
+          <button class="knopf zweit klein erneut" type="button" onclick={() => konto.nachrichten.erneutSenden(gruppe, n.id)}>Erneut senden</button>
+        {/if}
       </div>
     {/each}
   </div>
@@ -338,8 +343,8 @@
         onblur={() => konto.nachrichten.tippen(gruppe, false)}
       ></textarea>
       <input class="unsichtbar" type="file" bind:this={dateiFeld} onchange={dateiGewaehlt} tabindex="-1" aria-hidden="true" />
-      <button class="knopf zweit anhang-knopf" type="button" onclick={() => dateiFeld?.click()} disabled={pausiert || dateiLaeuft}
-        aria-label="Bild oder Datei senden" title="Bild oder Datei senden">{dateiLaeuft ? "…" : "Anhang"}</button>
+      <button class="knopf zweit anhang-knopf" type="button" onclick={() => dateiFeld?.click()} disabled={pausiert}
+        aria-label="Bild oder Datei senden" title="Bild oder Datei senden">Anhang</button>
       <button class="knopf" type="submit" disabled={pausiert || !entwurf.trim()}>Senden</button>
     </form>
     {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}
@@ -399,6 +404,7 @@
   .meta { display: block; text-align: right; font-size: .72rem; color: var(--leise); margin-top: .15rem; }
   .blase.eigen .meta { color: inherit; opacity: .85; }
   .blase.eigen :global(.knopf.zweit) { color: inherit; border-color: currentColor; }
+  .erneut { display: block; margin: .35rem 0 .25rem auto; }
   .eingabe { display: flex; gap: .5rem; align-items: flex-end; }
   .eingabe textarea {
     flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 9rem; min-height: 44px;

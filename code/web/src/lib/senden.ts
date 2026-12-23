@@ -15,6 +15,7 @@ import {
   inhaltKodieren,
   MAX_EIGENE_SEQS,
   MAX_TEXT,
+  wartet,
   regelUebernehmen,
   regelzeitGueltig,
   ziel,
@@ -24,85 +25,158 @@ import {
   type Teilnahme,
 } from "./inhalt";
 
+/** A chosen file with its content and the optional own thumbnail (data URL). */
+export interface DateiAuswahl {
+  name: string;
+  typ: string;
+  inhalt: Uint8Array;
+  vorschau?: string;
+}
+
+/** Permanent refusals; network trouble, rate limits and epoch races are retried. */
+const endgueltig = (e: unknown): boolean =>
+  e instanceof ApiFehler && (e.code === "nicht_gefunden" || e.code === "zu_gross");
+
 export class Senden extends Empfang {
   protected wiederholung = new Map<string, { versuch: number; timer: ReturnType<typeof setTimeout> }>();
 
-  /** Queues a text message and tries to send it. */
+  /** Running uploads by message id (one per attachment). */
+  private uploads = new Map<string, Promise<void>>();
+
+  /**
+   * Optimistic sending (AE-23): the message is in the chat at once („wird gesendet“) and goes
+   * out in the background; the queue keeps and retries it. Never waits for the network.
+   */
+  async einreihen(gruppe: string, text: string): Promise<Nachricht> {
+    const n = await this.textAblegen(gruppe, text);
+    void this.ausgang(gruppe).catch(() => undefined);
+    return n;
+  }
+
+  /** Queues a text message and waits for the first attempt to send it. */
   async senden(gruppe: string, text: string): Promise<Nachricht> {
-    const t = text.replace(/\s+$/u, "");
-    if (!t.trim()) throw new Error("Leere Nachricht");
-    if (t.length > MAX_TEXT) throw new Error(`Höchstens ${MAX_TEXT} Zeichen.`);
-    const n = await this.reihe(async () => {
-      const c = await this.chat(gruppe);
-      const jetzt = this.jetzt();
-      const n: Nachricht = {
-        id: b64(zufall(16)),
-        eigen: true,
-        text: t,
-        zeit: jetzt,
-        empfangen: jetzt,
-        angesehen: jetzt,
-        zustand: "wird_gesendet",
-      };
-      c.nachrichten.push(n);
-      c.aktivitaet = jetzt;
-      await this.sichern(c);
-      return n;
-    });
+    const n = await this.textAblegen(gruppe, text);
     await this.ausgang(gruppe).catch(() => undefined);
     return n;
   }
 
+  private textAblegen(gruppe: string, text: string): Promise<Nachricht> {
+    const t = text.replace(/\s+$/u, "");
+    if (!t.trim()) throw new Error("Leere Nachricht");
+    if (t.length > MAX_TEXT) throw new Error(`Höchstens ${MAX_TEXT} Zeichen.`);
+    return this.ablegen(gruppe, this.neueNachricht(t));
+  }
+
+  private neueNachricht(text: string): Nachricht {
+    const jetzt = this.jetzt();
+    return {
+      id: b64(zufall(16)),
+      eigen: true,
+      text,
+      zeit: jetzt,
+      empfangen: jetzt,
+      angesehen: jetzt,
+      zustand: "wird_gesendet",
+    };
+  }
+
+  /** Adds an own message without `reihe`: that queue may be waiting for the network. */
+  private async ablegen(gruppe: string, n: Nachricht): Promise<Nachricht> {
+    const c = await this.chat(gruppe);
+    c.nachrichten.push(n);
+    c.aktivitaet = n.zeit;
+    await this.sichern(c);
+    return n;
+  }
+
   /**
-   * Sends an image or file (R-07): > 25 MB refused (German message); encrypted here with a
-   * random key, uploaded for every other device in the group (the server counts a download per
-   * device and deletes the blob after the last one or after 4 days), then queued like a text
-   * message carrying key, hash and the optional thumbnail. The sender keeps a local copy.
+   * Sends an image or file (R-07): > 25 MB refused (German message). Shown at once from the
+   * local copy; `hochladenJetzt` encrypts and uploads it, then it is queued like a text message
+   * carrying key, hash and the optional thumbnail.
    */
-  async dateiSenden(
-    gruppe: string,
-    datei: { name: string; typ: string; inhalt: Uint8Array; vorschau?: string },
-    text = "",
-  ): Promise<Nachricht> {
+  async dateiEinreihen(gruppe: string, datei: DateiAuswahl, text = ""): Promise<Nachricht> {
+    const n = await this.dateiAblegen(gruppe, datei, text);
+    void this.ausgang(gruppe).catch(() => undefined);
+    return n;
+  }
+
+  /** Like `dateiEinreihen`, but waits for the first attempt; a failed upload is thrown. */
+  async dateiSenden(gruppe: string, datei: DateiAuswahl, text = ""): Promise<Nachricht> {
+    const n = await this.dateiAblegen(gruppe, datei, text);
+    await this.ausgang(gruppe).catch((e: unknown) => {
+      if (n.hochladen) throw e;
+    });
+    return n;
+  }
+
+  private async dateiAblegen(gruppe: string, datei: DateiAuswahl, text: string): Promise<Nachricht> {
     groessePruefen(datei.inhalt.length);
     const t = text.replace(/\s+$/u, "");
     if (t.length > MAX_TEXT) throw new Error(`Höchstens ${MAX_TEXT} Zeichen.`);
-    const api = this.u.api;
-    if (!api) throw new Error("kein Server");
-    const g = ausB64(gruppe);
-    const { blob, schluessel, hash } = await verschluesseln(datei.inhalt);
-    const empfaenger = Math.max(1, (await this.u.k.rufen("mitglieder", g)).length - 1);
-    const ref = await api.dateiHochladen(blob, empfaenger);
-    const info: Dateiinfo = {
-      ref,
-      schluessel: b64(schluessel),
-      hash: b64(hash),
+    const n = this.neueNachricht(t);
+    n.hochladen = true;
+    n.datei = {
+      ref: "",
+      schluessel: "",
+      hash: "",
       name: dateinameSauber(datei.name),
       typ: datei.typ.slice(0, 100) || "application/octet-stream",
       groesse: datei.inhalt.length,
     };
-    if (datei.vorschau && dateiinfoLesen({ ...info, vorschau: datei.vorschau })?.vorschau) info.vorschau = datei.vorschau;
-    const n = await this.reihe(async () => {
-      const c = await this.chat(gruppe);
-      const jetzt = this.jetzt();
-      const n: Nachricht = {
-        id: b64(zufall(16)),
-        eigen: true,
-        text: t,
-        zeit: jetzt,
-        empfangen: jetzt,
-        angesehen: jetzt,
-        zustand: "wird_gesendet",
-        datei: info,
-      };
-      await this.u.ablage.schreiben(DATEI(gruppe, n.id), datei.inhalt);
-      c.nachrichten.push(n);
-      c.aktivitaet = jetzt;
-      await this.sichern(c);
-      return n;
-    });
-    await this.ausgang(gruppe).catch(() => undefined);
-    return n;
+    if (datei.vorschau) n.datei.vorschau = datei.vorschau;
+    await this.u.ablage.schreiben(DATEI(gruppe, n.id), datei.inhalt);
+    return this.ablegen(gruppe, n);
+  }
+
+  /** Uploads the waiting attachments of a chat, outside `reihe` (large files take a while). */
+  private async anhaengeHochladen(gruppe: string): Promise<boolean> {
+    const offen = (await this.chat(gruppe)).nachrichten.filter((n) => n.hochladen && !n.fehler);
+    for (const n of offen) {
+      let p = this.uploads.get(n.id);
+      if (!p) {
+        p = this.hochladenJetzt(gruppe, n).finally(() => this.uploads.delete(n.id));
+        this.uploads.set(n.id, p);
+      }
+      await p;
+    }
+    return offen.length > 0;
+  }
+
+  /**
+   * Encrypts with a random key and uploads for every other device in the group (the server
+   * counts a download per device and deletes the blob after the last one or after 4 days).
+   */
+  private async hochladenJetzt(gruppe: string, n: Nachricht): Promise<void> {
+    const { api, ablage } = this.u;
+    if (!api) throw new Error("kein Server");
+    const c = await this.chat(gruppe);
+    if (c.beendet || c.gestoert || (await this.teilnahme(gruppe)).pausiert) return;
+    const inhalt = await ablage.lesen(DATEI(gruppe, n.id));
+    try {
+      if (!inhalt || !n.datei) throw new ApiFehler("nicht_gefunden", 0);
+      const { blob, schluessel, hash } = await verschluesseln(inhalt);
+      const empfaenger = Math.max(1, (await this.u.k.rufen("mitglieder", ausB64(gruppe))).length - 1);
+      const ref = await api.dateiHochladen(blob, empfaenger);
+      const { vorschau, ...rest } = n.datei;
+      const info: Dateiinfo = { ...rest, ref, schluessel: b64(schluessel), hash: b64(hash) };
+      if (vorschau && dateiinfoLesen({ ...info, vorschau })?.vorschau) info.vorschau = vorschau;
+      n.datei = info;
+      delete n.hochladen;
+    } catch (e) {
+      if (!endgueltig(e)) throw e;
+      n.fehler = true;
+    }
+    await this.sichern(c);
+  }
+
+  /** „Erneut senden“ for a message in state `fehler`. */
+  async erneutSenden(gruppe: string, id: string): Promise<void> {
+    const c = await this.chat(gruppe);
+    const n = c.nachrichten.find((x) => x.id === id && x.fehler);
+    if (!n) return;
+    delete n.fehler;
+    await this.sichern(c);
+    void this.ausgang(gruppe).catch(() => undefined);
   }
 
   /**
@@ -132,7 +206,7 @@ export class Senden extends Empfang {
    */
   ausgang(gruppe: string): Promise<void> {
     clearTimeout(this.wiederholung.get(gruppe)?.timer);
-    return this.reihe(() => this.ausgangJetzt(gruppe)).then(
+    return this.ausgangLauf(gruppe).then(
       () => {
         this.wiederholung.delete(gruppe);
       },
@@ -147,10 +221,16 @@ export class Senden extends Empfang {
     );
   }
 
+  /** What is ready goes first, so a text does not wait for an upload before it. */
+  private async ausgangLauf(gruppe: string): Promise<void> {
+    await this.reihe(() => this.ausgangJetzt(gruppe));
+    if (await this.anhaengeHochladen(gruppe)) await this.reihe(() => this.ausgangJetzt(gruppe));
+  }
+
   protected async ausgangJetzt(gruppe: string): Promise<void> {
     const c = await this.chat(gruppe);
     await this.welcomesSenden(c);
-    if (c.beendet || c.gestoert || (!c.nachrichten.some((n) => n.zustand === "wird_gesendet") && !c.steuerAusgang?.length)) {
+    if (c.beendet || c.gestoert || (!c.nachrichten.some(wartet) && !c.steuerAusgang?.length)) {
       return;
     }
     // Process everything pending first, so we encrypt in the newest epoch; a commit with an
@@ -169,11 +249,17 @@ export class Senden extends Empfang {
       c.steuerAusgang = c.steuerAusgang.filter((x) => x !== i);
       await this.sichern(c);
     }
-    for (const n of c.nachrichten) {
-      if (n.zustand !== "wird_gesendet") continue;
+    // Looked up anew each time: messages may be added or removed while one is on its way.
+    for (let n = c.nachrichten.find(wartet); n; n = c.nachrichten.find(wartet)) {
       const k = await this.teilnahme(gruppe);
       if (k.pausiert) return;
-      await this.einwerfen(c, k, n);
+      try {
+        await this.einwerfen(c, k, n);
+      } catch (e) {
+        if (c.beendet || !endgueltig(e)) throw e;
+        n.fehler = true;
+        await this.sichern(c);
+      }
     }
     // Update policy (7 days / 100 own messages); failures are retried on the next occasion.
     if (updateFaellig(c.update ?? updateErfolgt(0), this.jetzt())) {

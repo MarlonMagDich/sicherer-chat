@@ -1,5 +1,6 @@
 import { mount } from "svelte";
 import "./stil/tokens.css";
+import "./stil/signale_1.css";
 import App from "./App.svelte";
 import { registrieren } from "./lib/aktualisierung";
 
