@@ -63,7 +63,7 @@ pub fn argon2id(
     Ok(Uint8Array::from(&k.map_err(f)?[..]))
 }
 
-/// New release key (64-byte secret; BA-10, used by `werkzeuge/release.mjs` only).
+/// New release key (64-byte secret; BA-10, its tool was removed in FE-08).
 #[wasm_bindgen(js_name = releaseNeu)]
 pub fn release_neu() -> Result<Uint8Array, JsError> {
     Ok(Uint8Array::from(&crate::release::neu().map_err(f)?[..]))
