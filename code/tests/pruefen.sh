@@ -8,16 +8,26 @@ export TMPDIR="${TMPDIR_PRUEFEN:-$PWD/target/tmp}"
 mkdir -p "$TMPDIR"
 
 protokoll="$(mktemp -d)"
-trap 'rm -rf "$protokoll"' EXIT
+# BA-35: the Rust tests mostly wait for fsync on the shared disk (2.5x the time, gate limit 20 min);
+# run them on tmpfs while it has room (server needs 1 GiB free), otherwise on disk as before.
+testtmp="$TMPDIR"
+if [ "$(df --output=avail -k /dev/shm 2>/dev/null | tail -n 1)" -gt $((3 * 1024 * 1024)) ] 2>/dev/null; then
+  testtmp="$(mktemp -d /dev/shm/pruefen.XXXXXX)" || testtmp="$TMPDIR"
+fi
+aufraeumen() {
+  rm -rf "$protokoll"
+  [ "$testtmp" = "$TMPDIR" ] || rm -rf "$testtmp"
+}
+trap aufraeumen EXIT
 fehler=0
 
 schritt() {
   local name="$1"; shift
-  local datei="$protokoll/${name//[^a-z0-9]/_}.log"
+  local datei="$protokoll/${name//[^a-z0-9]/_}.log" beginn=$SECONDS
   if "$@" >"$datei" 2>&1; then
-    echo "ok     $name"
+    echo "ok     $name ($((SECONDS - beginn)) s)"
   else
-    echo "FEHLER $name"
+    echo "FEHLER $name ($((SECONDS - beginn)) s)"
     tail -n 60 "$datei"
     fehler=1
   fi
@@ -28,7 +38,7 @@ knotenpaket="$protokoll/pkg-node"
 schritt "cargo fmt" cargo fmt --all --check
 schritt "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 schritt "cargo clippy wasm32" cargo clippy -p kern --target wasm32-unknown-unknown --locked -- -D warnings
-schritt "cargo test" cargo test --workspace --locked -q
+schritt "cargo test" env TMPDIR="$testtmp" bash tests/rust_tests.sh
 schritt "wasm-pack nodejs" wasm-pack build crates/kern --release --target nodejs \
   --out-dir "$knotenpaket" --no-pack
 schritt "kern wasm (node)" node crates/kern/tests/kern_node.mjs "$knotenpaket"
