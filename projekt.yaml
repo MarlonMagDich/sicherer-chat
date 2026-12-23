@@ -23,7 +23,7 @@ qualitaet:
 ablauf:
   auto_weiter: true
   parallel_worktrees: true
-  max_parallel: 2
+  max_parallel: 1 # temporary since 2026-12-23 (night watch, host overloaded); before: 2
   fehler_abnahme: false
   selbst_ausrollen: false # FE-03: the target below deploys after every passed review
   # modell_wahl: auto        # BA-20; fest | auto; missing = Werkstatt default (off = fest)
