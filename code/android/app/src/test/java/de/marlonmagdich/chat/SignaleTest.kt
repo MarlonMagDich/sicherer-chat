@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -181,9 +182,14 @@ class SignaleTest {
         val erste = launch { m.quittungenLaden() }
         while (k.lesungen == 0) yield()
         assertTrue(m.quittungenLaedt)
-        m.quittungenLaden()
-        assertEquals(1, k.lesungen)
-        k.lesesperre?.complete(Unit)
+        val zweite = launch { m.quittungenLaden() }
+        try {
+            // The first read is still held back: the second call has to return on its own.
+            assertNotNull("second call returns at once", withTimeoutOrNull(5_000) { zweite.join() })
+            assertEquals(1, k.lesungen)
+        } finally {
+            k.lesesperre?.complete(Unit)
+        }
         erste.join()
         assertFalse(m.quittungenLaedt)
         assertEquals(false, m.quittungen)

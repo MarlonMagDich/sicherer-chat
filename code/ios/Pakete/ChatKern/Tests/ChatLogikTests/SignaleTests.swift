@@ -202,8 +202,10 @@ final class SignaleTests: XCTestCase {
         let erste = Task { await m.quittungenLaden() }
         await bis { k.lesungen == 1 }
         XCTAssertTrue(m.quittungenLaedt)
-        let zweite = Task { await m.quittungenLaden() }
-        try? await Task.sleep(nanoseconds: 20_000_000)
+        // The first read is still held back: the second call has to return on its own.
+        var zweiteFertig = false
+        let zweite = Task { await m.quittungenLaden(); zweiteFertig = true }
+        await bis { zweiteFertig }
         XCTAssertEqual(k.lesungen, 1)
         k.lesesperre = false
         await erste.value
