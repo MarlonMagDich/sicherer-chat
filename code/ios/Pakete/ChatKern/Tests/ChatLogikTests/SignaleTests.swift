@@ -45,6 +45,23 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
         return wert
     }
     override func quittungenSetzen(an: Bool) async throws { global = an }
+    var wahl: Bool?
+    var partnerAus = false
+    var chatLesungen = 0
+    /// Holds reads (the first n) or the write of one chat back; reads answer with the value from their start.
+    var chatLesesperre = 0
+    var schreibsperre = false
+    override func chatQuittungen(gruppe: String) async throws -> Quittungseinstellung {
+        let wert = Quittungseinstellung(an: wahl ?? global, eigeneWahl: wahl, partnerAus: partnerAus)
+        chatLesungen += 1
+        let nummer = chatLesungen
+        while nummer <= chatLesesperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        return wert
+    }
+    override func chatQuittungenSetzen(gruppe: String, an: Bool?) async throws {
+        while schreibsperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        wahl = an
+    }
     override func chatNeuLaden(gruppe: String) async throws { neuGeladen.append(gruppe) }
     override func chats() async throws -> [Chatzeile] { [] }
     override func nachrichten(gruppe: String) async throws -> [NachrichtAnsicht] { gespeichert }
@@ -68,13 +85,13 @@ final class SignaleTests: XCTestCase {
 
     func testTippdrossel() {
         var d = Tippdrossel()
-        let t = Date(timeIntervalSince1970: 1000)
+        let t = ContinuousClock.now
         XCTAssertFalse(d.faellig(tippt: false, jetzt: t), "nothing typed yet")
         XCTAssertTrue(d.faellig(tippt: true, jetzt: t))
-        XCTAssertFalse(d.faellig(tippt: true, jetzt: t.addingTimeInterval(0.5)))
-        XCTAssertTrue(d.faellig(tippt: true, jetzt: t.addingTimeInterval(1.1)))
-        XCTAssertTrue(d.faellig(tippt: false, jetzt: t.addingTimeInterval(1.2)), "stop goes out at once")
-        XCTAssertFalse(d.faellig(tippt: false, jetzt: t.addingTimeInterval(9)))
+        XCTAssertFalse(d.faellig(tippt: true, jetzt: t + .milliseconds(500)))
+        XCTAssertTrue(d.faellig(tippt: true, jetzt: t + .milliseconds(1100)))
+        XCTAssertTrue(d.faellig(tippt: false, jetzt: t + .milliseconds(1200)), "stop goes out at once")
+        XCTAssertFalse(d.faellig(tippt: false, jetzt: t + .seconds(9)))
     }
 
     func testTipptText() {
@@ -223,6 +240,37 @@ final class SignaleTests: XCTestCase {
         await alte.value
         await schreiben.value
         XCTAssertEqual(m.quittungen, true, "outdated read is dropped")
+    }
+
+    /// A refresh of one chat's setting that began before a save finished never undoes the new choice.
+    @MainActor func testQuittungenJeChatUeberlappend() async {
+        let k = FalscherKlient()
+        let m = Chatquittungen(klient: k, gruppe: "g")
+        await m.laden()
+        XCTAssertNil(m.einstellung?.eigeneWahl)
+
+        // The refresh ends after the save.
+        k.chatLesesperre = 2
+        let alte = Task { await m.laden() }
+        await bis { k.chatLesungen == 2 }
+        k.partnerAus = true
+        await m.setzen(true)
+        XCTAssertEqual(m.einstellung, Quittungseinstellung(an: true, eigeneWahl: true, partnerAus: true),
+                       "saved choice, refresh repeated")
+        k.chatLesesperre = 0
+        await alte.value
+        XCTAssertEqual(m.einstellung?.eigeneWahl, true, "outdated read is dropped")
+
+        // The refresh ends while the save is still running.
+        k.schreibsperre = true
+        let schreiben = Task { await m.setzen(false) }
+        await bis { m.laeuft }
+        await m.laden()
+        XCTAssertEqual(m.einstellung?.eigeneWahl, false, "read during the save is dropped")
+        k.partnerAus = false
+        k.schreibsperre = false
+        await schreiben.value
+        XCTAssertEqual(m.einstellung, Quittungseinstellung(an: false, eigeneWahl: false, partnerAus: false))
     }
 
     /// AE-23: the tap on „Neue Nachricht“ reloads the open chat, and only while unlocked.

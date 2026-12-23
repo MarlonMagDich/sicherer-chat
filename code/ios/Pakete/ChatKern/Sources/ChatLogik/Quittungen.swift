@@ -32,21 +32,39 @@ public final class Chatquittungen {
         self.gruppe = gruppe
     }
 
+    /// Counts started reads and finished writes: only a read that is still the latest may show its result.
+    private var stand = 0
+    /// A read was dropped because of a write; `setzen` repeats it (the contact's side may have changed).
+    private var nachladen = false
+    private var offen = 0
+
     public func laden() async {
+        offen += 1
+        defer { offen -= 1 }
+        stand += 1
+        let meiner = stand
         do {
-            standard = try await klient.quittungen()
-            einstellung = try await klient.chatQuittungen(gruppe: gruppe)
+            let global = try await klient.quittungen()
+            let neu = try await klient.chatQuittungen(gruppe: gruppe)
+            guard aktuell(meiner) else { return }
+            standard = global
+            einstellung = neu
             fehler = nil
         } catch {
+            guard aktuell(meiner) else { return }
             fehler = Fehlertext.von(error)
         }
+    }
+
+    private func aktuell(_ meiner: Int) -> Bool {
+        if laeuft { nachladen = true }
+        return !laeuft && meiner == stand
     }
 
     /// `nil` follows the global switch. Shows the new choice at once and reverts it on failure.
     public func setzen(_ wahl: Bool?) async {
         guard !laeuft, let vorher = einstellung, wahl != vorher.eigeneWahl else { return }
         laeuft = true
-        defer { laeuft = false }
         einstellung = Quittungseinstellung(an: wahl ?? standard, eigeneWahl: wahl, partnerAus: vorher.partnerAus)
         do {
             try await klient.chatQuittungenSetzen(gruppe: gruppe, an: wahl)
@@ -55,5 +73,12 @@ public final class Chatquittungen {
             einstellung = vorher
             fehler = Fehlertext.von(error)
         }
+        laeuft = false
+        stand += 1
+        guard nachladen || offen > 0 else { return }
+        nachladen = false
+        let schreibfehler = fehler
+        await laden()
+        fehler = schreibfehler ?? fehler
     }
 }

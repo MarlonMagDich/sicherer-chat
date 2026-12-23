@@ -67,8 +67,19 @@ class SignalKlient : Klient(NoHandle) {
     override suspend fun quittungenSetzen(an: Boolean) {
         global = an
     }
-    override suspend fun chatQuittungen(gruppe: String) = Quittungseinstellung(wahl ?: global, wahl, partnerAus)
+    var chatLesungen = 0
+
+    /** Holds the next read (only one) or the writes of one chat back; a read answers with the value from its start. */
+    var chatLesesperre: CompletableDeferred<Unit>? = null
+    var schreibsperre: CompletableDeferred<Unit>? = null
+    override suspend fun chatQuittungen(gruppe: String): Quittungseinstellung {
+        val wert = Quittungseinstellung(wahl ?: global, wahl, partnerAus)
+        chatLesungen++
+        chatLesesperre.also { chatLesesperre = null }?.await()
+        return wert
+    }
     override suspend fun chatQuittungenSetzen(gruppe: String, an: Boolean?) {
+        schreibsperre?.await()
         wahl = an
     }
 

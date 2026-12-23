@@ -30,10 +30,32 @@ class Chatquittungen(private val klient: Klient, private val gruppe: String) {
     var fehler: String? by mutableStateOf(null)
         private set
 
+    /** Counts started reads and finished writes: only a read that is still the latest may show its result. */
+    private var stand = 0
+
+    /** A read was dropped because of a write; [setzen] repeats it (the contact's side may have changed). */
+    private var nachladen = false
+    private var offen = 0
+
     suspend fun laden() {
-        fehler = fehlerVon {
-            standard = klient.quittungen()
-            einstellung = klient.chatQuittungen(gruppe)
+        val meiner = ++stand
+        offen++
+        try {
+            var global = standard
+            var neu = einstellung
+            val f = fehlerVon {
+                global = klient.quittungen()
+                neu = klient.chatQuittungen(gruppe)
+            }
+            if (laeuft) nachladen = true
+            if (laeuft || meiner != stand) return
+            if (f == null) {
+                standard = global
+                einstellung = neu
+            }
+            fehler = f
+        } finally {
+            offen--
         }
     }
 
@@ -48,6 +70,12 @@ class Chatquittungen(private val klient: Klient, private val gruppe: String) {
             if (fehler != null) einstellung = vorher
         } finally {
             laeuft = false
+            stand++
         }
+        if (!nachladen && offen == 0) return
+        nachladen = false
+        val schreibfehler = fehler
+        laden()
+        fehler = schreibfehler ?: fehler
     }
 }

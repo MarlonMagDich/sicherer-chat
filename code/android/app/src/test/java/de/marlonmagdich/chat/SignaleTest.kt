@@ -153,6 +153,39 @@ class SignaleTest {
         assertEquals("follows the global switch again", false, m.einstellung?.an)
     }
 
+    /** A refresh of one chat's setting that began before a save finished never undoes the new choice. */
+    @Test
+    fun quittungenJeChatUeberlappend() = runBlocking {
+        val k = SignalKlient().apply { global = false }
+        val m = Chatquittungen(k, "g")
+        m.laden()
+        assertNull(m.einstellung?.eigeneWahl)
+
+        // The refresh ends after the save.
+        val sperre = CompletableDeferred<Unit>()
+        k.chatLesesperre = sperre
+        val alte = launch { m.laden() }
+        while (k.chatLesungen == 1) yield()
+        k.partnerAus = true
+        m.setzen(true)
+        assertEquals("saved choice, refresh repeated", Quittungseinstellung(true, true, true), m.einstellung)
+        sperre.complete(Unit)
+        alte.join()
+        assertEquals("outdated read is dropped", true, m.einstellung?.eigeneWahl)
+
+        // The refresh ends while the save is still running.
+        val schreibsperre = CompletableDeferred<Unit>()
+        k.schreibsperre = schreibsperre
+        val schreiben = launch { m.setzen(false) }
+        while (!m.laeuft) yield()
+        m.laden()
+        assertEquals("read during the save is dropped", false, m.einstellung?.eigeneWahl)
+        k.partnerAus = false
+        schreibsperre.complete(Unit)
+        schreiben.join()
+        assertEquals(Quittungseinstellung(false, false, false), m.einstellung)
+    }
+
     /** A failed first read shows an error instead of „on“; a value already read survives a failed reload. */
     @Test
     fun quittungenGlobal() = runBlocking {
