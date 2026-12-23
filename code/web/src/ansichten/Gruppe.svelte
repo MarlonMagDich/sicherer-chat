@@ -6,6 +6,7 @@
   import { MAX_GRUPPENNAME, MAX_MITGLIEDER, mitgliedArt, type Gruppeneintrag, type Gruppenmitglied } from "../lib/gruppen";
   import GruppeNeu from "./GruppeNeu.svelte";
   import Melden from "./Melden.svelte";
+  import Quittungen from "../teile/Quittungen.svelte";
 
   interface Props {
     konto: Konto;
@@ -162,6 +163,10 @@
           </li>
         {/each}
       </ul>
+
+      {#if !beendet && !eintrag.verlassen}
+        <div class="karte"><Quittungen {konto} {gruppe} /></div>
+      {/if}
 
       <div class="karte">
         <h3>Melden</h3>

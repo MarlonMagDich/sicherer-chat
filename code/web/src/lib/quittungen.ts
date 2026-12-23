@@ -8,6 +8,12 @@
 import { b64, zufall } from "./bytes";
 import { MAX_GELESEN_BIS, type Chat, type Inhalt, type Teilnahme } from "./inhalt";
 
+/** Why an „off“ in a group only hides (AU-41); shown in the group info and the settings. */
+export const GRUPPENHINWEIS =
+  "In Gruppen gehen Lesebestätigungen und „tippt“ verschlüsselt an alle Mitglieder gemeinsam – das ist viel " +
+  "schneller als einzeln an jedes. Wer sie ausschaltet, sendet keine und sieht die der anderen nicht; die anderen " +
+  "sehen sich weiter gegenseitig.";
+
 /** Acknowledged ids kept per member before unknown ones are dropped. */
 export const MAX_GELESEN_DURCH = 4096;
 

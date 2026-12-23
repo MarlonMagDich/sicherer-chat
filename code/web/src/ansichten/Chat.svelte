@@ -9,7 +9,9 @@
   import Anhang from "../teile/Anhang.svelte";
   import { absenderAnzeige, type Gruppeneintrag } from "../lib/gruppenliste";
   import type { Tippender } from "../lib/tippen";
-  import { MAX_TEXT, type Chat, type Nachricht, type Zustellung } from "../lib/nachrichten";
+  import { MAX_TEXT, type Chat, type Nachricht } from "../lib/nachrichten";
+  import Haken from "../teile/Haken.svelte";
+  import Quittungen from "../teile/Quittungen.svelte";
   import {
     dauerText,
     loeschzeit,
@@ -57,11 +59,10 @@
     return () => clearInterval(t);
   });
 
-  const ZUSTELLUNG: Record<Zustellung, string> = {
-    wird_gesendet: "wird gesendet",
-    gesendet: "gesendet",
-    zugestellt: "zugestellt",
-  };
+  /** Own messages read by everyone required (AE-23). */
+  let gelesene: Set<string> = $state.raw(new Set());
+  let quittungenAn = $state(true);
+  let quittungenOffen = $state(false);
 
   async function laden() {
     kontakt = await konto.kontakte.zuGruppe(gruppe);
@@ -69,11 +70,13 @@
     if (eintrag) kontakte = await konto.kontakte.alle();
     chat = await konto.nachrichten.chat(gruppe);
     const unten = !verlauf || verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80;
+    gelesene = await konto.nachrichten.gelesene(gruppe);
+    quittungenAn = (await konto.nachrichten.quittungen(gruppe)).an;
     nachrichten = [...chat.nachrichten];
     regel = konto.nachrichten.regel(chat);
     eigeneRegel = !!chat.regel?.regel;
     jetzt = Date.now();
-    if (document.visibilityState === "visible" && nachrichten.some((n) => n.angesehen === undefined)) {
+    if (document.visibilityState === "visible" && nachrichten.some((n) => n.angesehen === undefined || (!n.eigen && !n.gemeldet))) {
       void konto.nachrichten.ansehen(gruppe);
     }
     if (unten) {
@@ -228,6 +231,11 @@
           Selbstlöschung: {regelText(regel)}{eigeneRegel ? "" : " (Standard)"}
         </button>
       {/if}
+      {#if kontakt}
+        <button class="regel" type="button" onclick={() => (quittungenOffen = !quittungenOffen)} aria-expanded={quittungenOffen}>
+          Lesebestätigungen: {quittungenAn ? "an" : "aus"}
+        </button>
+      {/if}
     </div>
     {#if eintrag && gruppeOeffnen}
       <button class="knopf zweit klein info-knopf" type="button" onclick={gruppeOeffnen}>Gruppeninfo</button>
@@ -259,6 +267,15 @@
       </div>
       {#if regelFehler}<p class="fehlertext" role="alert">{regelFehler}</p>{/if}
     </form>
+  {/if}
+
+  {#if quittungenOffen && kontakt}
+    <div class="karte formular">
+      <Quittungen {konto} {gruppe} kontaktname={kontakt.name} />
+      <div class="zeile">
+        <button class="knopf zweit" type="button" onclick={() => (quittungenOffen = false)}>Schließen</button>
+      </div>
+    </div>
   {/if}
 
   {#if kontakt?.zustand === "schluessel_geaendert"}
@@ -297,7 +314,8 @@
         {#if n.datei}<Anhang {konto} {gruppe} {n} />{/if}
         {#if n.text}<p class="nachricht">{#each textTeile(n.text) as t, j (j)}{#if t.href}<a href={t.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{t.text}</a>{:else}{t.text}{/if}{/each}</p>{/if}
         <span class="meta">
-          {[uhrzeit(n.zeit), n.eigen && n.zustand ? ZUSTELLUNG[n.zustand] : "", regel ? restText(loeschzeit(n, regel) - jetzt) : ""].filter(Boolean).join(" · ")}
+          {[uhrzeit(n.zeit), regel ? restText(loeschzeit(n, regel) - jetzt) : ""].filter(Boolean).join(" · ")}
+          {#if n.eigen && n.zustand}<Haken zustand={gelesene.has(n.id) && n.zustand !== "wird_gesendet" ? "gelesen" : n.zustand} />{/if}
         </span>
       </div>
     {/each}
@@ -379,7 +397,7 @@
   /* PC-10: bidi controls around a link cannot reorder its visible text. */
   .nachricht a { color: inherit; text-decoration: underline; unicode-bidi: isolate; }
   .meta { display: block; text-align: right; font-size: .72rem; color: var(--leise); margin-top: .15rem; }
-  .blase.eigen .meta { color: inherit; opacity: .78; }
+  .blase.eigen .meta { color: inherit; opacity: .85; }
   .blase.eigen :global(.knopf.zweit) { color: inherit; border-color: currentColor; }
   .eingabe { display: flex; gap: .5rem; align-items: flex-end; }
   .eingabe textarea {
