@@ -15,6 +15,7 @@
   } from "../lib/kontakte";
   import QrCode from "../teile/QrCode.svelte";
   import QrScanner from "../teile/QrScanner.svelte";
+  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     konto: Konto;
@@ -106,6 +107,8 @@
     <div class="qr-feld">
       <QrCode text={sicherheitsQrKodieren(nummer.qr, eigenerFp)} beschriftung="QR-Code der Sicherheitsnummer" />
     </div>
+  {:else if !fehler}
+    <Skelett art="flaeche" text="Sicherheitsnummer wird berechnet" />
   {/if}
   {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}
   {#if meldung}<p class="info gut" role="status">{meldung}</p>{/if}

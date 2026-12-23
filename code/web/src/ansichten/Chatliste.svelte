@@ -1,6 +1,7 @@
 <script lang="ts">
   // Chat list (R-05): chats by last activity, unread counter, paused state on key change.
   import type { Konto } from "../lib/konto";
+  import Skelett from "../teile/Skelett.svelte";
   import type { Chatzeile } from "../lib/nachrichten";
   import { dateinameSauber, istBild } from "../lib/dateien";
   import { absenderAnzeige } from "../lib/gruppenliste";
@@ -58,7 +59,9 @@
     <h1 id="chats-titel">Chats</h1>
     <button class="knopf zweit klein" type="button" onclick={neueGruppe}>Neue Gruppe</button>
   </div>
-  {#if geladen && !zeilen.length}
+  {#if !geladen}
+    <Skelett text="Chats werden geladen" anzahl={5} />
+  {:else if !zeilen.length}
     <div class="karte">
       <h3>Noch keine Chats</h3>
       <p>Füge unter „Kontakte“ jemanden hinzu, dann kannst du hier schreiben.</p>

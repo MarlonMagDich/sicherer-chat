@@ -7,6 +7,7 @@
   import GruppeNeu from "./GruppeNeu.svelte";
   import Melden from "./Melden.svelte";
   import Quittungen from "../teile/Quittungen.svelte";
+  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     konto: Konto;
@@ -197,6 +198,8 @@
       {/if}
       {#if laeuft}<p class="info" role="status">Bitte warten …</p>{/if}
       {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}
+    {:else}
+      <Skelett text="Gruppe wird geladen" />
     {/if}
   </section>
 {/if}

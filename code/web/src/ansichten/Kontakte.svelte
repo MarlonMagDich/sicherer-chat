@@ -2,6 +2,7 @@
   // Contacts hub: list and the add paths (QR, username, invite code).
   import { onMount } from "svelte";
   import type { Konto } from "../lib/konto";
+  import Skelett from "../teile/Skelett.svelte";
   import type { Kontakt } from "../lib/kontakte";
   import Anfragen from "./Anfragen.svelte";
   import KontaktCode from "./KontaktCode.svelte";
@@ -26,6 +27,7 @@
   const vorgabe = kontaktcode;
   onMount(() => codeVerbraucht?.());
   let kontakte: Kontakt[] = $state([]);
+  let geladen = $state(false);
   let anfragen = $state(0);
   let gewaehlt: Kontakt | undefined = $state();
 
@@ -34,6 +36,7 @@
     if (gewaehlt) gewaehlt = kontakte.find((k) => k.gruppe === gewaehlt?.gruppe);
     anfragen = (await konto.beziehungen.anfragen()).length;
     blockiert = await konto.blockierte();
+    geladen = true;
   }
 
   // ---- block (BA-14)
@@ -225,6 +228,7 @@
         <button class="knopf zweit" type="button" onclick={() => (seite = "code")}>Per Einladungscode</button>
       </div>
     </div>
+    {#if !geladen}<Skelett text="Kontakte werden geladen" />{/if}
     {#if kontakte.length > 0}
       <div class="feld suche">
         <label for="kontakt-suche">Kontakte durchsuchen</label>
@@ -233,7 +237,7 @@
         <p class="info">Die Suche läuft nur auf diesem Gerät.</p>
       </div>
     {/if}
-    <ul class="liste" aria-label="Kontaktliste">
+    <ul class="liste" aria-label="Kontaktliste" hidden={!geladen}>
       {#each gefiltert as k (k.gruppe)}
         <li>
           <button class="eintrag" type="button" onclick={() => ((gewaehlt = k), (seite = "kontakt"))}>

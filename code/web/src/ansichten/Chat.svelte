@@ -12,6 +12,7 @@
   import { MAX_TEXT, type Chat, type Nachricht } from "../lib/nachrichten";
   import Haken from "../teile/Haken.svelte";
   import Quittungen from "../teile/Quittungen.svelte";
+  import Skelett from "../teile/Skelett.svelte";
   import {
     dauerText,
     loeschzeit,
@@ -303,7 +304,9 @@
   {/if}
 
   <div class="verlauf" bind:this={verlauf} onscroll={() => (amEnde = !!verlauf && verlauf.scrollHeight - verlauf.scrollTop - verlauf.clientHeight < 80)} onloadcapture={() => { if (amEnde && verlauf) verlauf.scrollTop = verlauf.scrollHeight; }} aria-live="polite" aria-label="Nachrichten">
-    {#if !nachrichten.length}
+    {#if !chat}
+      <Skelett art="blasen" anzahl={6} text="Nachrichten werden geladen" />
+    {:else if !nachrichten.length}
       <p class="leer">Noch keine Nachrichten. Schreib die erste.</p>
     {/if}
     {#each nachrichten as n, i (n.id)}

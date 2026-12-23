@@ -6,6 +6,7 @@
   import { KopplungsFehler } from "../lib/geraete";
   import type { Geraeteeintrag, Konto } from "../lib/konto";
   import QrScanner from "../teile/QrScanner.svelte";
+  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     konto: Konto;
@@ -135,7 +136,7 @@
   {#if meldung}<p class="info gut" role="status">{meldung}</p>{/if}
 
   {#if laden}
-    <p class="info" aria-busy="true">Geräte werden geladen …</p>
+    <Skelett text="Geräte werden geladen" anzahl={2} />
   {:else}
     <ul class="liste">
       {#each geraete as g (g.geraet)}

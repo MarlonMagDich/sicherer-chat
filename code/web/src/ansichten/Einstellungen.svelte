@@ -8,6 +8,7 @@
   import { GRUPPENHINWEIS } from "../lib/quittungen";
   import PasskeyKarte from "../teile/PasskeyKarte.svelte";
   import QrCode from "../teile/QrCode.svelte";
+  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     konto: Konto;
@@ -322,6 +323,8 @@
         </ul>
       {/if}
     </div>
+  {:else if !einladungFehler}
+    <Skelett text="Offene Einladungen werden geladen" anzahl={1} />
   {/if}
 
   <h2>Sicherheit</h2>

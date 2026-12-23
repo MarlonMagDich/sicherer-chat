@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import type { Anfrage } from "../lib/beziehung";
   import type { Konto } from "../lib/konto";
+  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     konto: Konto;
@@ -12,12 +13,14 @@
   let { konto, zurueck }: Props = $props();
 
   let anfragen: Anfrage[] = $state([]);
+  let geladen = $state(false);
   let laeuft = $state("");
   let fehler = $state("");
   let meldung = $state("");
 
   async function laden() {
     anfragen = await konto.beziehungen.anfragen();
+    geladen = true;
   }
 
   onMount(() => {
@@ -59,6 +62,9 @@
   <p class="leise">Diese Personen möchten mit dir schreiben. Wer abgelehnt wird, erfährt davon nichts.</p>
   {#if meldung}<p class="info gut" role="status">{meldung}</p>{/if}
   {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}
+  {#if !geladen}
+    <Skelett text="Kontaktanfragen werden geladen" anzahl={2} />
+  {:else}
   {#each anfragen as a (a.gruppe)}
     <div class="karte anfrage">
       <div>
@@ -73,6 +79,7 @@
   {:else}
     <div class="karte"><p>Keine offenen Anfragen.</p></div>
   {/each}
+  {/if}
 </section>
 
 <style>

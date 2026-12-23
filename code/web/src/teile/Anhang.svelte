@@ -5,6 +5,7 @@
   // from the server.
   import type { Konto } from "../lib/konto";
   import type { Nachricht } from "../lib/nachrichten";
+  import Skelett from "./Skelett.svelte";
   import { dateinameSauber, groesseText, istBild } from "../lib/dateien";
 
   interface Props {
@@ -77,11 +78,14 @@
   {#if bild && (url || vorschau)}
     <img src={url || vorschau} alt={dateinameSauber(datei.name)} class:unscharf={!url} decoding="async" />
   {/if}
+  {#if bild && !url && !vorschau && !fehler}
+    <Skelett art="flaeche" text="Bild wird geladen" />
+  {/if}
   <div class="datei">
     <span class="name">{dateinameSauber(datei.name)}</span>
     <span class="groesse">{groesseText(datei.groesse)}</span>
     <button class="knopf zweit klein" type="button" onclick={speichern} disabled={laedt}>
-      {laedt ? "Lädt …" : "Speichern"}
+      Speichern
     </button>
   </div>
   {#if fehler}<p class="fehlertext" role="alert">{fehler}</p>{/if}

@@ -14,6 +14,7 @@
   import Sicherheit from "./ansichten/Sicherheit.svelte";
   import Koppeln from "./ansichten/Koppeln.svelte";
   import Einfuehrung from "./ansichten/Einfuehrung.svelte";
+  import Skelett from "./teile/Skelett.svelte";
   import { kernSelbsttest } from "./kern";
   import { Api } from "./lib/api";
   import { Konto } from "./lib/konto";
@@ -150,7 +151,7 @@
 {/if}
 
 {#if $ansicht === "laden"}
-  <main class="inhalt" aria-busy="true"></main>
+  <main class="inhalt" aria-busy="true"><Skelett text="Die App wird geladen" anzahl={3} /></main>
 {:else if $ansicht === "registrieren"}
   <main class="inhalt">
     <Registrieren {konto} einladungVorgabe={$einladung} fertig={nachEntsperren} zurueck={() => app.zeigen("start")} />

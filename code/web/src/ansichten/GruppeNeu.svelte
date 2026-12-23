@@ -2,6 +2,7 @@
   // New group (R-06): name + contacts; this account becomes admin. Also used to add members to
   // an existing group (`gruppe` set): then only contacts not yet in it are offered.
   import type { Konto } from "../lib/konto";
+  import Skelett from "../teile/Skelett.svelte";
   import type { Kontakt } from "../lib/kontakte";
   import { MAX_GRUPPENNAME, MAX_MITGLIEDER, type Gruppeneintrag } from "../lib/gruppen";
 
@@ -20,10 +21,12 @@
   let gewaehlt: string[] = $state([]);
   let fehler = $state("");
   let laeuft = $state(false);
+  let geladen = $state(false);
 
   async function laden() {
     const alle = await konto.kontakte.alle();
     kontakte = alle.filter((k) => !gruppe?.mitglieder.some((m) => m.identitaet === k.identitaet));
+    geladen = true;
   }
   void laden();
 
@@ -85,7 +88,8 @@
           <input id="gruppe-suche" type="search" placeholder="Kontakte durchsuchen" bind:value={suche} />
         </div>
       {/if}
-      <ul class="liste">
+      {#if !geladen}<Skelett text="Kontakte werden geladen" anzahl={3} />{/if}
+      <ul class="liste" hidden={!geladen}>
         {#each sichtbar as k (k.gruppe)}
           <li>
             <label class="wahl">

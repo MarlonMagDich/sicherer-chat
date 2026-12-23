@@ -7,6 +7,7 @@
   import type { Kontakt } from "../lib/kontakte";
   import QrCode from "../teile/QrCode.svelte";
   import QrScanner from "../teile/QrScanner.svelte";
+  import Skelett from "../teile/Skelett.svelte";
 
   interface Props {
     konto: Konto;
@@ -105,6 +106,8 @@
         <button class="knopf zweit" type="button" onclick={qrErzeugen}>Neuen Code anzeigen</button>
         <span class="info">Gültig bis {new Date(gueltigBis).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.</span>
       </div>
+    {:else if !qrFehler}
+      <div class="qr-feld"><Skelett art="flaeche" text="QR-Code wird erstellt" /></div>
     {/if}
     {#if neuVerifiziert}
       <p class="info gut" role="status">{neuVerifiziert.name} ist jetzt ein verifizierter Kontakt.</p>
