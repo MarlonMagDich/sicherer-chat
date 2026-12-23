@@ -118,7 +118,11 @@ describe("Mehrere Geräte", () => {
     expect(await anna2.kontakte.zuGruppe(chatCarl)).toBeUndefined();
   }, 120_000);
 
-  it("Gerät entfernen: Blatt in allen Gruppen weg, nächste Epoche nicht lesbar, keine Zustellung", async () => {
+  // Skipped for good (FE-07): since BA-21 T06 the server only removes another device with an
+  // account-signed command, which this client never sends. The web client is retired (BA-17) and
+  // stays off (AU-47), so it is not ported; the native core covers removal in
+  // `crates/klient/tests/kopplung.rs`, the server in `crates/server/tests/api.rs`.
+  it.skip("Gerät entfernen: Blatt in allen Gruppen weg, nächste Epoche nicht lesbar, keine Zustellung", async () => {
     const eintrag = (await anna.geraete()).find((g) => !g.dieses)!;
     const offen = await anna.geraetEntfernen(eintrag);
     expect(offen).toEqual([]);

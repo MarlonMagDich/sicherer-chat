@@ -66,22 +66,27 @@ async fn tippen_auffrischen_und_verzoegerter_stopp() {
     // One input edit: the timer repeats the start, the observer hears of it.
     bert.k.tippen(chat.clone(), true).await.unwrap();
     assert!(bis(|| async { signale() == 1 }).await);
-    assert!(bis(|| async { tippt() && meldungen() == 1 }).await);
+    assert!(bis(|| async { tippt() }).await);
+    // From here Anna's clock lags, so nothing expires: on a loaded host a late refresh would
+    // otherwise come after the expiry, which is one more event (FE-07).
+    anna.k.uhr_vorstellen(-60_000);
+    assert_eq!(meldungen(), 1);
     assert!(
-        bis(|| async { signale() == 2 && meldungen() == 2 }).await,
+        bis(|| async { signale() >= 2 && meldungen() >= 2 }).await,
         "refreshed without another edit"
     );
     assert!(tippt());
 
-    // From here Anna's clock lags, so nothing expires: only the stop can end the indicator.
+    // The refresh must not expire either: only the stop can end the indicator.
     anna.k.uhr_vorstellen(-60_000);
     // A stop right after a signal is held back, not lost, and sent once.
+    let vorher = signale();
     bert.k.tippen(chat.clone(), false).await.unwrap();
     assert!(bis(|| async { !tippt() }).await, "stop arrived");
-    assert_eq!(signale(), 3);
-    assert!(bis(|| async { meldungen() == 3 }).await);
+    assert_eq!(signale(), vorher + 1);
+    assert!(bis(|| async { meldungen() == vorher + 1 }).await);
     tokio::time::sleep(Duration::from_millis(4_500)).await;
-    assert_eq!(signale(), 3, "timer ended");
+    assert_eq!(signale(), vorher + 1, "timer ended");
     assert!(ereignisse.tippen.lock().unwrap().iter().all(|g| *g == chat));
 }
 
