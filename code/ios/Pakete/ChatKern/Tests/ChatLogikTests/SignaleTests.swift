@@ -51,6 +51,7 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
     /// Holds reads (the first n) or the write of one chat back; reads answer with the value from their start.
     var chatLesesperre = 0
     var schreibsperre = false
+    var schreibFehler = false
     override func chatQuittungen(gruppe: String) async throws -> Quittungseinstellung {
         let wert = Quittungseinstellung(an: wahl ?? global, eigeneWahl: wahl, partnerAus: partnerAus)
         chatLesungen += 1
@@ -60,6 +61,7 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
     }
     override func chatQuittungenSetzen(gruppe: String, an: Bool?) async throws {
         while schreibsperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        if schreibFehler { throw CancellationError() }
         wahl = an
     }
     override func chatNeuLaden(gruppe: String) async throws { neuGeladen.append(gruppe) }
@@ -274,6 +276,41 @@ final class SignaleTests: XCTestCase {
         k.schreibsperre = false
         await schreiben.value
         XCTAssertEqual(m.einstellung, Quittungseinstellung(an: false, eigeneWahl: false, partnerAus: false))
+    }
+
+    /// The error of a failed save stays through its repeated refresh, but never returns after a later save.
+    @MainActor func testQuittungenJeChatAlterFehler() async {
+        let k = FalscherKlient()
+        let m = Chatquittungen(klient: k, gruppe: "g")
+        await m.laden()
+        // Read 2 (refresh) and 3 (repeated by the failed save) are held back.
+        k.chatLesesperre = 3
+        let alte = Task { await m.laden() }
+        await bis { k.chatLesungen == 2 }
+        k.schreibFehler = true
+        let erste = Task { await m.setzen(true) }
+        await bis { k.chatLesungen == 3 }
+        XCTAssertNotNil(m.fehler)
+        k.schreibFehler = false
+        await m.setzen(true)
+        XCTAssertNil(m.fehler)
+        k.chatLesesperre = 0
+        await erste.value
+        await alte.value
+        XCTAssertNil(m.fehler, "error of the earlier save")
+        XCTAssertEqual(m.einstellung?.eigeneWahl, true)
+
+        // Without a later save the error survives the repeated refresh.
+        let naechste = k.chatLesungen + 1
+        k.chatLesesperre = naechste
+        let lesen = Task { await m.laden() }
+        await bis { k.chatLesungen == naechste }
+        k.schreibFehler = true
+        await m.setzen(false)
+        k.chatLesesperre = 0
+        await lesen.value
+        XCTAssertNotNil(m.fehler)
+        XCTAssertEqual(m.einstellung?.eigeneWahl, true)
     }
 
     /// AE-23: the tap on „Neue Nachricht“ reloads the open chat, and only while unlocked.

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -30,6 +31,9 @@ import java.nio.file.Files
 
 /** Typing, ticks, pulsing, optimistic sending, start prompt (BA-34/T09); same cases as iOS. */
 class SignaleTest {
+    /** Every wait in [test] ends after 10 s at the latest; on failure its blocked coroutines are cancelled. */
+    private fun begrenzt(test: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(10_000, test) }
+
     @Test
     fun tippdrossel() {
         val d = Tippdrossel()
@@ -73,7 +77,7 @@ class SignaleTest {
 
     /** The message shows (pulsing) and the field is free while the core still holds the first one. */
     @Test
-    fun optimistischSenden() = runBlocking {
+    fun optimistischSenden() = begrenzt {
         val k = SignalKlient()
         val chat = ChatModell(k, "g")
         chat.entwurf = "Eins"
@@ -95,7 +99,7 @@ class SignaleTest {
 
     /** Refused by the core: the text returns to the field, before anything typed since. */
     @Test
-    fun abgelehntKommtZurueck() = runBlocking {
+    fun abgelehntKommtZurueck() = begrenzt {
         val k = SignalKlient().apply { sendeFehler = true }
         val chat = ChatModell(k, "g")
         chat.entwurf = "Eins"
@@ -139,7 +143,7 @@ class SignaleTest {
     }
 
     @Test
-    fun quittungenJeChat() = runBlocking {
+    fun quittungenJeChat() = begrenzt {
         assertEquals(listOf("Standard (aus)", "An", "Aus"), Quittungstexte.wahl(false).map { it.second })
         val k = SignalKlient().apply { global = false }
         val m = Chatquittungen(k, "g")
@@ -155,7 +159,7 @@ class SignaleTest {
 
     /** A refresh of one chat's setting that began before a save finished never undoes the new choice. */
     @Test
-    fun quittungenJeChatUeberlappend() = runBlocking {
+    fun quittungenJeChatUeberlappend() = begrenzt {
         val k = SignalKlient().apply { global = false }
         val m = Chatquittungen(k, "g")
         m.laden()
@@ -186,9 +190,51 @@ class SignaleTest {
         assertEquals(Quittungseinstellung(false, false, false), m.einstellung)
     }
 
+    /** The error of a failed save stays through its repeated refresh, but never returns after a later save. */
+    @Test
+    fun quittungenJeChatAlterFehler() = begrenzt {
+        val k = SignalKlient().apply { global = false }
+        val m = Chatquittungen(k, "g")
+        m.laden()
+        val sperreAlt = CompletableDeferred<Unit>()
+        k.chatLesesperre = sperreAlt
+        val alte = launch { m.laden() }
+        while (k.chatLesungen == 1) yield()
+
+        // The failed save repeats the refresh, which is held back too.
+        val sperreNeu = CompletableDeferred<Unit>()
+        k.chatLesesperre = sperreNeu
+        k.schreibFehler = true
+        val erste = launch { m.setzen(true) }
+        while (k.chatLesungen == 2) yield()
+        assertNotNull(m.fehler)
+        k.schreibFehler = false
+        m.setzen(true)
+        assertNull(m.fehler)
+        sperreNeu.complete(Unit)
+        sperreAlt.complete(Unit)
+        erste.join()
+        alte.join()
+        assertNull("error of the earlier save", m.fehler)
+        assertEquals(true, m.einstellung?.eigeneWahl)
+
+        // Without a later save the error survives the repeated refresh.
+        val sperre = CompletableDeferred<Unit>()
+        k.chatLesesperre = sperre
+        val lesen = launch { m.laden() }
+        val vorher = k.chatLesungen
+        while (k.chatLesungen == vorher) yield()
+        k.schreibFehler = true
+        m.setzen(false)
+        sperre.complete(Unit)
+        lesen.join()
+        assertNotNull(m.fehler)
+        assertEquals(true, m.einstellung?.eigeneWahl)
+    }
+
     /** A failed first read shows an error instead of „on“; a value already read survives a failed reload. */
     @Test
-    fun quittungenGlobal() = runBlocking {
+    fun quittungenGlobal() = begrenzt {
         val k = SignalKlient().apply { global = false; quittungenKaputt = true }
         val m = SicherheitsEinstellungen(k)
         m.laden()
@@ -209,7 +255,7 @@ class SignaleTest {
 
     /** A second tap on „Erneut versuchen“ starts no second read; a slow read never undoes a newer choice. */
     @Test
-    fun quittungenUeberlappend() = runBlocking {
+    fun quittungenUeberlappend() = begrenzt {
         val k = SignalKlient().apply { global = false; lesesperre = CompletableDeferred() }
         val m = SicherheitsEinstellungen(k)
         val erste = launch { m.quittungenLaden() }
@@ -240,7 +286,7 @@ class SignaleTest {
 
     /** AE-23: the tap on „Neue Nachricht“ reloads the open chat, and only while unlocked. */
     @Test
-    fun mitteilungGetippt() = runBlocking {
+    fun mitteilungGetippt() = begrenzt {
         val a = AppModell(
             AppModell.Konfiguration(server = "http://127.0.0.1:9", onion = null, verzeichnis = Files.createTempDirectory("signale").toFile()),
             CoroutineScope(Dispatchers.Unconfined),

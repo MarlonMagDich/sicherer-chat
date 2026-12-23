@@ -38,7 +38,10 @@ public final class Chatquittungen {
     private var nachladen = false
     private var offen = 0
 
-    public func laden() async {
+    public func laden() async { await lesen(schreibfehler: nil) }
+
+    /// `schreibfehler`: error of the save that repeats this read; stays visible while the read is the latest.
+    private func lesen(schreibfehler: String?) async {
         offen += 1
         defer { offen -= 1 }
         stand += 1
@@ -49,10 +52,10 @@ public final class Chatquittungen {
             guard aktuell(meiner) else { return }
             standard = global
             einstellung = neu
-            fehler = nil
+            fehler = schreibfehler
         } catch {
             guard aktuell(meiner) else { return }
-            fehler = Fehlertext.von(error)
+            fehler = schreibfehler ?? Fehlertext.von(error)
         }
     }
 
@@ -77,8 +80,6 @@ public final class Chatquittungen {
         stand += 1
         guard nachladen || offen > 0 else { return }
         nachladen = false
-        let schreibfehler = fehler
-        await laden()
-        fehler = schreibfehler ?? fehler
+        await lesen(schreibfehler: fehler)
     }
 }

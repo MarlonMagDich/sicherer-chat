@@ -72,6 +72,7 @@ class SignalKlient : Klient(NoHandle) {
     /** Holds the next read (only one) or the writes of one chat back; a read answers with the value from its start. */
     var chatLesesperre: CompletableDeferred<Unit>? = null
     var schreibsperre: CompletableDeferred<Unit>? = null
+    var schreibFehler = false
     override suspend fun chatQuittungen(gruppe: String): Quittungseinstellung {
         val wert = Quittungseinstellung(wahl ?: global, wahl, partnerAus)
         chatLesungen++
@@ -80,6 +81,7 @@ class SignalKlient : Klient(NoHandle) {
     }
     override suspend fun chatQuittungenSetzen(gruppe: String, an: Boolean?) {
         schreibsperre?.await()
+        check(!schreibFehler)
         wahl = an
     }
 

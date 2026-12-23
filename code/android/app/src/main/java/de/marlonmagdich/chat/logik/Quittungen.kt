@@ -37,7 +37,10 @@ class Chatquittungen(private val klient: Klient, private val gruppe: String) {
     private var nachladen = false
     private var offen = 0
 
-    suspend fun laden() {
+    suspend fun laden() = lesen(schreibfehler = null)
+
+    /** [schreibfehler]: error of the save that repeats this read; stays visible while the read is the latest. */
+    private suspend fun lesen(schreibfehler: String?) {
         val meiner = ++stand
         offen++
         try {
@@ -53,7 +56,7 @@ class Chatquittungen(private val klient: Klient, private val gruppe: String) {
                 standard = global
                 einstellung = neu
             }
-            fehler = f
+            fehler = schreibfehler ?: f
         } finally {
             offen--
         }
@@ -74,8 +77,6 @@ class Chatquittungen(private val klient: Klient, private val gruppe: String) {
         }
         if (!nachladen && offen == 0) return
         nachladen = false
-        val schreibfehler = fehler
-        laden()
-        fehler = schreibfehler ?: fehler
+        lesen(schreibfehler = fehler)
     }
 }
