@@ -20,7 +20,8 @@
 //!
 //! Wake-ups: mailboxes are not linked to accounts, so a device with push on is remembered for
 //! each mailbox it fetches (`push_wecker`, refreshed daily, dropped after 30 days unused or
-//! with the subscription/device). A deposit wakes those devices except the depositing one and
+//! with the subscription/device). A deposit wakes those devices except the depositing one (group
+//! mailboxes: the depositing account), commits and deposits marked `still` (FE-09), and
 //! devices online on a WebSocket (they get the `neu` hint), at most once per
 //! [`MINDESTABSTAND`] seconds per device. Expired subscriptions (404/410) are deleted.
 
@@ -257,8 +258,10 @@ pub fn merken(z: &Zustand, geraet: i64, p: &Postfach, stumm: bool) -> Result<(),
     Ok(())
 }
 
-/// Something was deposited into `p` by `absender`: wake the other registered devices.
-pub fn wecken(z: &Zustand, p: &Postfach, absender: i64) {
+/// Something was deposited into `p` by `absender`: wake the other registered devices. In group
+/// mailboxes the sender's own account is left out (FE-09): its other devices get only the own
+/// message or sync items, never something new. Device inboxes are not filtered (remote wipe).
+pub fn wecken(z: &Zustand, p: &Postfach, absender: &Sitzung) {
     if z.push.anbieter.is_empty() {
         return;
     }
@@ -269,13 +272,21 @@ pub fn wecken(z: &Zustand, p: &Postfach, absender: i64) {
         let conn = z.db();
         let Ok(mut q) = conn.prepare_cached(
             "SELECT a.geraet, a.art, a.ziel, a.ton FROM push_wecker w JOIN push_abos a ON a.geraet = w.geraet
-             WHERE w.art = ?1 AND w.schluessel = ?2 AND w.geraet != ?3 AND w.stumm = 0",
+             WHERE w.art = ?1 AND w.schluessel = ?2 AND w.geraet != ?3 AND w.stumm = 0
+             AND (w.art != ?4 OR w.geraet NOT IN (SELECT id FROM geraete WHERE konto = ?5))",
         ) else {
             return;
         };
-        q.query_map(params![p.art, p.schluessel, absender], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })
+        q.query_map(
+            params![
+                p.art,
+                p.schluessel,
+                absender.geraet,
+                crate::db::art::GRUPPE,
+                absender.konto
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
         .and_then(|z| z.collect())
         .unwrap_or_default()
     };

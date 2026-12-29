@@ -441,6 +441,7 @@ async fn austritt_vorschlagen(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
         a["commit"] = json!(false);
         a["erwartet"] = json!(erwartet);
         a["daten"] = json!(b64(&v));
+        a["still"] = json!(true);
         let r = l.relais.anfrage(l.api, l.e, "einwerfen", a).await?;
         if let Some(seq) = r.get("seq").and_then(serde_json::Value::as_u64) {
             c.eigene_seqs.push(seq);

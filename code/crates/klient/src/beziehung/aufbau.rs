@@ -247,7 +247,7 @@ async fn aufbauen_in_gruppe(
                     api,
                     e,
                     "einwerfen",
-                    json!({ "ziel": "geraet", "postfach": b64(&g.postfach), "daten": daten }),
+                    json!({ "ziel": "geraet", "postfach": b64(&g.postfach), "daten": daten, "still": true }),
                 )
                 .await?;
         }

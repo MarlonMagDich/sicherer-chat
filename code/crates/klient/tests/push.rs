@@ -2,6 +2,8 @@
 mod gemeinsam;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
@@ -19,15 +21,15 @@ fn abos(s: &Testserver) -> Vec<(String, String, String)> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn apns_anmelden_und_abmelden() {
+/// Test server with APNs on, sending to `basis`.
+async fn server(basis: String) -> Testserver {
     let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
         .unwrap();
     let pem = format!(
         "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
         STANDARD.encode(doc.as_ref())
     );
-    let s = Testserver::starten_mit(|k| {
+    Testserver::starten_mit(|k| {
         k.apns = Some(Arc::new(
             server::apns::Zugang::lesen(
                 &pem,
@@ -38,9 +40,78 @@ async fn apns_anmelden_und_abmelden() {
             )
             .unwrap(),
         ));
-        k.apns_basis = Some("http://127.0.0.1:9".into());
+        k.apns_basis = Some(basis);
     })
-    .await;
+    .await
+}
+
+/// FE-09: reading a message sends a read receipt; it must not push to the sender, a real
+/// message must. The push service here only counts connection attempts.
+#[tokio::test(flavor = "multi_thread")]
+async fn lesebestaetigung_weckt_nicht_nachricht_schon() {
+    let dienst = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let basis = format!("http://{}", dienst.local_addr().unwrap());
+    let versuche = Arc::new(AtomicUsize::new(0));
+    let z = versuche.clone();
+    tokio::spawn(async move {
+        while dienst.accept().await.is_ok() {
+            z.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let s = server(basis).await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let qr = anna.k.eigener_kontakt_qr().await.unwrap();
+    let chat = bert.k.kontakt_qr_scannen(qr, false).await.unwrap().gruppe;
+    anna.k.eingang_abholen().await.unwrap();
+    anna.k
+        .push_setzen("apns".into(), "ab".repeat(32), "standard".into())
+        .await
+        .unwrap();
+    anna.k
+        .senden(chat.clone(), "Hallo".into(), false)
+        .await
+        .unwrap();
+    // Registers the wake-up for the chat, then the app is in the background.
+    anna.k.synchronisieren().await.unwrap();
+    anna.k.clone().hintergrund().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let eintraege = || -> i64 {
+        s.z.db()
+            .query_row(
+                "SELECT MAX(naechste_seq) FROM gruppen_postfaecher",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    bert.k.abholen(chat.clone()).await.unwrap();
+    let vorher = eintraege();
+    bert.k.ansehen(chat.clone()).await.unwrap();
+    for _ in 0..100 {
+        if eintraege() > vorher {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(eintraege() > vorher, "the receipt was deposited");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(versuche.load(Ordering::SeqCst), 0, "receipt: no push");
+
+    bert.k.senden(chat, "Antwort".into(), false).await.unwrap();
+    for _ in 0..100 {
+        if versuche.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("a real message must push");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apns_anmelden_und_abmelden() {
+    let s = server("http://127.0.0.1:9".into()).await;
     let anna = s.konto("anna").await;
     let token = "ab".repeat(32);
 

@@ -366,6 +366,8 @@ fn erlaubte_felder(typ: &str) -> &'static [&'static str] {
     match typ {
         "einwerfen" => &[
             "id", "typ", "ziel", "postfach", "token", "daten", "epoche", "commit", "erwartet",
+            // FE-09, D-43: „no new message, no push“ – only ever `true`, checked below.
+            "still",
         ],
         "tippt" => &["id", "typ", "ziel", "postfach", "token", "daten"],
         "abholen" => &["id", "typ", "ziel", "postfach", "token", "leser", "ab"],
@@ -419,7 +421,7 @@ async fn nichts_lesbares_an_der_relaisgrenze() {
 
     let bis_zeit = wanduhr() + VOR;
     let rahmen = netz.gesendet.lock().unwrap().clone();
-    let (mut einwuerfe, mut tippt) = (0, 0);
+    let (mut einwuerfe, mut tippt, mut laut) = (0, 0, 0);
     for r in &rahmen {
         let v: serde_json::Value =
             serde_json::from_str(r).unwrap_or_else(|_| panic!("not a relay frame: {r}"));
@@ -429,6 +431,14 @@ async fn nichts_lesbares_an_der_relaisgrenze() {
                 erlaubte_felder(typ).contains(&feld.as_str()),
                 "{typ}.{feld} in clear"
             );
+        }
+        // The mark says nothing beyond „no message“: no kind, no other value.
+        assert!(matches!(
+            v.get("still"),
+            None | Some(serde_json::Value::Bool(true))
+        ));
+        if typ == "einwerfen" && v.get("still").is_none() && v["commit"] != true {
+            laut += 1;
         }
         let daten = v["daten"].as_str().map(|d| aus_b64(d).unwrap());
         match v["typ"].as_str() {
@@ -454,4 +464,5 @@ async fn nichts_lesbares_an_der_relaisgrenze() {
     }
     assert!(einwuerfe >= 2, "receipt and message recorded: {einwuerfe}");
     assert_eq!(tippt, 1);
+    assert_eq!(laut, 1, "only the message itself may push");
 }

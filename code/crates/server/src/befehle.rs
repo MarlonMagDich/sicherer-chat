@@ -39,6 +39,9 @@ pub(crate) struct Befehl {
     bis: Option<i64>,
     /// `abholen`: the fetching device muted this chat – no push wake-ups for it (BA-30, AU-30).
     stumm: Option<bool>,
+    /// `einwerfen`: nothing the recipient would see as a new message (receipt, setting, …) –
+    /// no push (FE-09).
+    still: Option<bool>,
 }
 
 fn feld<'a>(wert: &'a Option<String>, name: &'static str) -> Result<&'a str, Fehler> {
@@ -324,7 +327,11 @@ fn einwerfen(z: &Zustand, s: &Sitzung, b: &Befehl, heute: i64) -> Result<Value, 
         }
         _ => return Err(Fehler::Ungueltig("ziel")),
     };
-    push::wecken(z, &postfach, s.geraet);
+    // Commits (key updates, membership) never show a new message; this also covers clients
+    // without `still`. New members are woken by the Welcome in their device inbox.
+    if !commit && !b.still.unwrap_or(false) {
+        push::wecken(z, &postfach, s);
+    }
     // No receivers is fine (nobody subscribed right now).
     let _ = z.neu.send(postfach);
     Ok(antwort)

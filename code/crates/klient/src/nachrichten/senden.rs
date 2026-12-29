@@ -328,6 +328,9 @@ fn einwurf_bauen(l: &mut Lauf<'_>, c: &mut Chat, inhalt: &Value) -> Ergebnis<(Va
     a["commit"] = json!(false);
     a["erwartet"] = json!(erwartet);
     a["daten"] = json!(b64(&daten));
+    if !super::inhalt::meldet(inhalt) {
+        a["still"] = json!(true);
+    }
     c.vorbereitet = Some(super::inhalt::Vorbereitet {
         inhalt: inhalt.clone(),
         epoche,

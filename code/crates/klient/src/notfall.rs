@@ -126,6 +126,7 @@ async fn geraet_verlassen(l: &mut Lauf<'_>, c: &Chat) -> Ergebnis<()> {
     a["commit"] = json!(false);
     a["erwartet"] = json!(erwartet);
     a["daten"] = json!(b64(&v));
+    a["still"] = json!(true);
     l.relais.anfrage(l.api, l.e, "einwerfen", a).await?;
     Ok(())
 }
