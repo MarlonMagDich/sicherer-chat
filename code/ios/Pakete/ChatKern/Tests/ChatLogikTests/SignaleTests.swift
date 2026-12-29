@@ -65,6 +65,12 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
         wahl = an
     }
     override func chatNeuLaden(gruppe: String) async throws { neuGeladen.append(gruppe) }
+    var abrufe = 0
+    var abrufsperre = false
+    override func synchronisieren() async throws {
+        abrufe += 1
+        while abrufsperre { try await Task.sleep(nanoseconds: 1_000_000) }
+    }
     override func chats() async throws -> [Chatzeile] { [] }
     override func nachrichten(gruppe: String) async throws -> [NachrichtAnsicht] { gespeichert }
     override func chatRegel(gruppe: String) async throws -> Regel { throw CancellationError() }
@@ -326,6 +332,22 @@ final class SignaleTests: XCTestCase {
         await a.mitteilungGetippt()
         XCTAssertEqual(k.neuGeladen, ["offen"])
         XCTAssertEqual(a.getipptGeladen, "offen")
+        XCTAssertEqual(k.abrufe, 1, "open chat: the others are fetched too")
+        // FE-10: the chat list shows the fetch after a tap (background) and after unlocking (closed app).
+        a.sicht.chatZu(gruppe: "offen")
+        XCTAssertFalse(a.wirdAbgerufen)
+        k.abrufsperre = true
+        let tippen = Task { await a.mitteilungGetippt() }
+        await bis { a.wirdAbgerufen }
+        k.abrufsperre = false
+        await tippen.value
+        XCTAssertFalse(a.wirdAbgerufen)
+        k.abrufsperre = true
+        await a.entsperrt()
+        await bis { a.wirdAbgerufen }
+        k.abrufsperre = false
+        await bis { !a.wirdAbgerufen }
+        XCTAssertEqual(k.abrufe, 3)
     }
 
     @MainActor private func bis(_ bedingung: () -> Bool) async {

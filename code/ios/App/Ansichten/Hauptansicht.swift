@@ -121,6 +121,18 @@ struct ChatlisteAnsicht: View {
             }
         }
         .refreshable { await modell.aktualisieren() }
+        // Overlay, so the rows do not move (FE-10).
+        .overlay(alignment: .top) {
+            if app.wirdAbgerufen {
+                ProgressView()
+                    .padding(Tokens.Abstand.s)
+                    .background(.regularMaterial, in: Circle())
+                    .padding(.top, Tokens.Abstand.s)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel("Chats werden geladen")
+                    .accessibilityIdentifier("chats-laden")
+            }
+        }
         .task { await modell.laden() }
         .onChange(of: app.chatStand) { _, _ in Task { await modell.laden() } }
         .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }

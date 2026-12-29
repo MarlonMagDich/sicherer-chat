@@ -71,7 +71,7 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
             TextKnopf("Neue Gruppe", Modifier.testTag("neue-gruppe")) { nav.zu(Ziel.NeueGruppe) }
         }
         PullToRefreshBox(
-            isRefreshing = aktualisiert,
+            isRefreshing = aktualisiert || app.wirdAbgerufen,
             onRefresh = {
                 bereich.launch {
                     aktualisiert = true

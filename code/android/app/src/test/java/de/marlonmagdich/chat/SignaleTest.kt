@@ -302,5 +302,17 @@ class SignaleTest {
         a.mitteilungGetippt()
         assertEquals(listOf("offen"), k.neuGeladen)
         assertEquals("offen", a.getipptGeladen)
+        assertEquals("open chat: the others are fetched too", 1, k.abrufe)
+        // FE-10: the chat list shows the fetch after a tap (background) and after unlocking (closed app).
+        a.sicht.chatZu("offen")
+        assertFalse(a.wirdAbgerufen)
+        for (ausloesen in listOf<suspend () -> Unit>({ a.mitteilungGetippt() }, { a.entsperrt() })) {
+            val sperre = kotlinx.coroutines.CompletableDeferred<Unit>().also { k.abrufsperre = it }
+            ausloesen()
+            assertTrue(a.wirdAbgerufen)
+            sperre.complete(Unit)
+            while (a.wirdAbgerufen) kotlinx.coroutines.delay(5)
+        }
+        assertEquals(3, k.abrufe)
     }
 }

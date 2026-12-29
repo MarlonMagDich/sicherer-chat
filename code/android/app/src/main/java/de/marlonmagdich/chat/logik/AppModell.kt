@@ -157,7 +157,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         val schutz = bildschirmschutz
         bereich.launch {
             if (schutz != null) versuch { k.schutzstatusSetzen(schutz) }
-            versuch { k.synchronisieren() }
+            allesAbrufen(k)
         }
         pushAnmelden()
     }
@@ -235,7 +235,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
 
     /**
      * The user tapped „Neue Nachricht“ (AE-23): reload the open chat (the core reports it with
-     * `chatGeaendert`), otherwise fetch everything. While locked nothing: unlocking fetches.
+     * `chatGeaendert`), then fetch everything. While locked nothing: unlocking fetches.
      */
     fun mitteilungGetippt() {
         val k = klient ?: return
@@ -246,10 +246,24 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
                 if (offen != null) {
                     k.chatNeuLaden(offen)
                     getipptGeladen = offen
-                } else {
-                    k.synchronisieren()
                 }
             }
+            // The message may be in any chat, also when one is open.
+            allesAbrufen(k)
+        }
+    }
+
+    private var abrufe by mutableIntStateOf(0)
+
+    /** A full fetch after unlocking or a notification tap runs: the chat list shows it (FE-10). */
+    val wirdAbgerufen: Boolean get() = abrufe > 0
+
+    private suspend fun allesAbrufen(k: Klient) {
+        abrufe++
+        try {
+            versuch { k.synchronisieren() }
+        } finally {
+            abrufe--
         }
     }
 

@@ -140,7 +140,7 @@ public final class AppModell {
         let schutz = bildschirmschutz
         Task {
             if let schutz { try? await k.schutzstatusSetzen(bildschirmschutz: schutz) }
-            try? await k.synchronisieren()
+            await allesAbrufen(k)
         }
         await pushAnmelden()
     }
@@ -219,15 +219,25 @@ public final class AppModell {
     public private(set) var getipptGeladen: String?
 
     /// The user tapped „Neue Nachricht“ (AE-23): reload the open chat (the core reports it with
-    /// `chatGeaendert`), otherwise fetch everything. While locked nothing: unlocking fetches.
+    /// `chatGeaendert`), then fetch everything. While locked nothing: unlocking fetches.
     public func mitteilungGetippt() async {
         guard let k = klient, phase == .offen else { return }
         if let g = sicht.offenerChat {
-            guard (try? await k.chatNeuLaden(gruppe: g)) != nil else { return }
-            getipptGeladen = g
-        } else {
-            try? await k.synchronisieren()
+            if (try? await k.chatNeuLaden(gruppe: g)) != nil { getipptGeladen = g }
         }
+        // The message may be in any chat, also when one is open.
+        await allesAbrufen(k)
+    }
+
+    private var abrufe = 0
+
+    /// A full fetch after unlocking or a notification tap runs: the chat list shows it (FE-10).
+    public var wirdAbgerufen: Bool { abrufe > 0 }
+
+    private func allesAbrufen(_ k: Klient) async {
+        abrufe += 1
+        defer { abrufe -= 1 }
+        try? await k.synchronisieren()
     }
 
     public func einfuehrungFertig() async {

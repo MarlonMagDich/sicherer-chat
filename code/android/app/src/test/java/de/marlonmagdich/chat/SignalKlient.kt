@@ -35,7 +35,13 @@ class SignalKlient : Klient(NoHandle) {
         scan.await()
     }
     override suspend fun einstellungen(): Einstellungen = throw IllegalStateException()
-    override suspend fun synchronisieren() = Unit
+    var abrufe = 0
+    /** Set: [synchronisieren] waits for it. */
+    var abrufsperre: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    override suspend fun synchronisieren() {
+        abrufe++
+        abrufsperre?.await()
+    }
     override suspend fun chats(): List<Chatzeile> = emptyList()
     override suspend fun nachrichten(gruppe: String) = gespeichert
     override suspend fun chatRegel(gruppe: String): Regel = throw IllegalStateException()
