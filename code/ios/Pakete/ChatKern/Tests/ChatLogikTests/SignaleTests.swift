@@ -29,6 +29,17 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
 
     func freigeben() { tor.yield() }
 
+    var ausgangsende = Ausgangsende.fertig
+    var grenzen: [UInt32] = []
+    override func hintergrund(hoechstensS: UInt32) async -> Ausgangsende {
+        grenzen.append(hoechstensS)
+        return ausgangsende
+    }
+    override func ausgangNachholen(hoechstensS: UInt32) async -> Ausgangsende {
+        grenzen.append(hoechstensS)
+        return ausgangsende
+    }
+
     override func entsperrwege() throws -> [Entsperrweg] { wege }
     override func fehlversuche() -> FehlversucheAnsicht {
         FehlversucheAnsicht(anzahl: 0, wartenMs: 0, loeschenNach: nil, hinweis: "")
@@ -385,6 +396,28 @@ final class SignaleTests: XCTestCase {
         let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil, verzeichnis: ordner))
         a.klient = k
         return a
+    }
+
+    /// FE-13: the time limit reaches the core and its answer the app; the note of a waiting message is
+    /// readable without a core.
+    @MainActor func testAusgangImHintergrund() async throws {
+        let ordner = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: ordner, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: ordner) }
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil, verzeichnis: ordner))
+        let ohneKern = await a.hintergrund(hoechstens: 25)
+        XCTAssertEqual(ohneKern, .fertig)
+        let k = FalscherKlient()
+        k.ausgangsende = .spaeter
+        a.klient = k
+        let ende = await a.hintergrund(hoechstens: 25)
+        XCTAssertEqual(ende, .spaeter)
+        let nochmal = await a.ausgangNachholen(hoechstens: 20)
+        XCTAssertEqual(nochmal, .spaeter)
+        XCTAssertEqual(k.grenzen, [25, 20])
+        XCTAssertFalse(a.nachrichtWartet)
+        try Data().write(to: ordner.appendingPathComponent("ausgang-offen"))
+        XCTAssertTrue(a.nachrichtWartet)
     }
 
     /// BA-37: stored chats stand there while the fetch still runs; the new text comes only after it,

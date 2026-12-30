@@ -284,10 +284,19 @@ public final class AppModell {
     }
 
     /// Scene went to the background (auto-lock timer runs in the core).
-    public func hintergrund() async {
+    /// The core finishes the outbox for at most `hoechstens` seconds (FE-13).
+    public func hintergrund(hoechstens: UInt32) async -> Ausgangsende {
         selbstGesperrt = false
-        await klient?.hintergrund()
+        return await klient?.hintergrund(hoechstensS: hoechstens) ?? .fertig
     }
+
+    /// Another attempt after `.spaeter`, in the background.
+    public func ausgangNachholen(hoechstens: UInt32) async -> Ausgangsende {
+        await klient?.ausgangNachholen(hoechstensS: hoechstens) ?? .fertig
+    }
+
+    /// A message still waits since the app was closed (readable while locked).
+    public var nachrichtWartet: Bool { ausgangOffen(verzeichnis: konfiguration.verzeichnis.path) }
 
     /// Scene active again: lock screen if the auto-lock time passed. On the lock screen the core
     /// only wakes Tor up; its answer is ignored there (an unlock may finish meanwhile).
