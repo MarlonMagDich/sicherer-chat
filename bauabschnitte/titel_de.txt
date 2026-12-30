@@ -9,3 +9,13 @@ BA-36/T07: Automatische Tests für alle Fälle der Prüfung
 BA-36/T08: Trockener Ablauf mit echten GitHub-Daten, ohne macOS-Minuten
 BA-36/T09: Dokumentation anpassen
 BA-36/T10: Echter Nachweis auf GitHub nach dem Zusammenführen
+BA-37: Chatliste beim Öffnen – gespeicherte Chats sofort zeigen
+BA-37/T01: Android: Chats und Stummschaltung gemeinsam laden, klare Anzeigezustände
+BA-37/T02: Android: Gespeicherte Chats vor dem Abruf neuer Nachrichten lesen
+BA-37/T03: Android: Nur die Nachrichtenzeile lädt, Vorschau einzeilig
+BA-37/T04: Android: Skelett in genau der Größe der echten Chatzeilen
+BA-37/T05: iPhone: Gespeicherte Chats vor dem Abruf lesen, klare Anzeigezustände
+BA-37/T06: iPhone: Nur die Nachrichtenzeile lädt, Skelett passend zu den Chatzeilen
+BA-37/T07: Automatische Tests: Skelett und Chats nie gleichzeitig, auch ohne Netz
+BA-37/T08: Bildprüfung: Beim Laden verrutscht nichts
+BA-37/T09: Dokumentation, alle Prüfungen, erst Android bauen, dann iPhone
