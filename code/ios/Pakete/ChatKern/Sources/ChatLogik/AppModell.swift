@@ -112,6 +112,11 @@ public final class AppModell {
 
     public func zu(_ p: Phase) { phase = p }
 
+    #if DEBUG
+    /// UI test of the chat list (`Listenprobe`): a fake core instead of `starten`.
+    public func probe(_ k: Klient) { klient = k }
+    #endif
+
     /// Unlocked before Tor is up (AE-23): the lock screen shows „Entsperrt – Tor wird aufgebaut…“
     /// until `meldenTor` opens the app.
     public private(set) var wartetAufTor = false
@@ -128,22 +133,33 @@ public final class AppModell {
     private func sperreZeigen() {
         // No titles or previews stay in memory; a load still running ends in the old list.
         chatliste = klient.map { Chatliste(klient: $0) }
+        let oeffnete = oeffnende != nil
+        oeffnende = nil
         // Already on the lock screen (event and return to the foreground can both report it).
-        if phase == .gesperrt && !wartetAufTor { return }
+        if phase == .gesperrt && !wartetAufTor && !oeffnete { return }
         wartetAufTor = false
         tippende = [:]
         sperrStand &+= 1
         phase = .gesperrt
     }
 
+    /// The list of the unlock whose first reads still run.
+    private var oeffnende: Chatliste?
+
     /// After a successful unlock or registration.
-    public func entsperrt() async {
-        guard let k = klient else { return }
+    public func entsperrt() async { await entsperrt(chatliste) }
+
+    /// `liste` stands for this unlock: every lock and reset replaces it, then this unlock no longer counts.
+    private func entsperrt(_ liste: Chatliste?) async {
+        guard let k = klient, let liste, chatliste === liste else { return }
+        oeffnende = liste
         wartetAufTor = false
         selbstGesperrt = false
         let e = try? await k.einstellungen()
         // Before anything that fetches: a fetch holds the core's state lock until it is done.
-        await chatliste?.laden()
+        await liste.laden()
+        guard chatliste === liste else { return }
+        oeffnende = nil
         let schutz = bildschirmschutz
         // Counted before the phase changes, so the list never shows the old texts for a moment.
         abrufStarten(k) { if let schutz { try? await k.schutzstatusSetzen(bildschirmschutz: schutz) } }
@@ -284,6 +300,7 @@ public final class AppModell {
     /// Account gone on this device (deleted, emergency/remote wipe): back to the welcome screen.
     public func zurueckgesetzt(hinweis: String?) {
         klient = nil
+        oeffnende = nil
         wartetAufTor = false
         selbstGesperrt = false
         tippende = [:]
@@ -306,7 +323,7 @@ public final class AppModell {
         guard let k = klient else { return }
         if !k.eingerichtet() {
             zurueckgesetzt(hinweis: "Die Daten dieses Geräts wurden gelöscht.")
-        } else if phase != .willkommen && phase != .registrieren && phase != .koppeln {
+        } else if oeffnende != nil || (phase != .willkommen && phase != .registrieren && phase != .koppeln) {
             sperreZeigen()
         }
     }
@@ -328,7 +345,8 @@ public final class AppModell {
         tor = s
         if wartetAufTor && torBereit {
             wartetAufTor = false
-            Task { await entsperrt() }
+            let liste = chatliste
+            Task { await entsperrt(liste) }
         }
     }
 

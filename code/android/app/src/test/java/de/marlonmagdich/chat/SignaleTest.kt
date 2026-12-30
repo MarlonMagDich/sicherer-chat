@@ -29,6 +29,8 @@ import uniffi.klient.Klient
 import uniffi.klient.Quittungseinstellung
 import uniffi.klient.Sendestatus
 import java.nio.file.Files
+import uniffi.klient.TorPhase
+import uniffi.klient.TorStatus
 
 /** Typing, ticks, pulsing, optimistic sending, start prompt (BA-34/T09); same cases as iOS. */
 class SignaleTest {
@@ -315,9 +317,9 @@ class SignaleTest {
         assertEquals(3, k.abrufe)
     }
 
-    private fun appMit(k: SignalKlient) = AppModell(
+    private fun appMit(k: SignalKlient, bereich: CoroutineScope = CoroutineScope(Dispatchers.Unconfined)) = AppModell(
         AppModell.Konfiguration(server = "http://127.0.0.1:9", onion = null, verzeichnis = Files.createTempDirectory("signale").toFile()),
-        CoroutineScope(Dispatchers.Unconfined),
+        bereich,
     ).also { SignalKlient.setzen(it, "setKlient", Klient::class.java, k) }
 
     /** BA-37: stored chats stand there while the fetch still runs; the new text comes only after it, also after a failed one. */
@@ -384,5 +386,51 @@ class SignaleTest {
         while (a.wirdAbgerufen) yield()
         assertTrue(a.chatliste!!.chats.isEmpty())
         assertFalse(a.chatliste!!.geladen)
+    }
+
+    /** BA-37: a lock or reset during the first read of an unlock wins: no fetch, the app stays closed. */
+    @Test
+    fun sperreBeimErstenLesen() = begrenzt {
+        for (vorher in listOf(AppModell.Phase.Gesperrt, AppModell.Phase.Registrieren)) for (reset in listOf(false, true)) {
+            val k = SignalKlient().apply { chatzeilen = listOf(SignalKlient.chat("anna", "geheim")) }
+            val a = appMit(k)
+            SignalKlient.setzen(a, "setPhase", AppModell.Phase::class.java, vorher)
+            val sperre = CompletableDeferred<Unit>().also { k.listensperre = it }
+            val oeffnen = launch(Dispatchers.Unconfined) { a.entsperrt() }
+            assertTrue("held in the first read", oeffnen.isActive)
+            val stand = a.sperrStand
+            if (reset) a.zurueckgesetzt("weg") else a.meldenGesperrt()
+            sperre.complete(Unit)
+            oeffnen.join()
+            assertEquals(if (reset) AppModell.Phase.Willkommen else AppModell.Phase.Gesperrt, a.phase)
+            if (!reset) assertEquals("fresh lock screen", stand + 1, a.sperrStand)
+            assertEquals("no fetch", 0, k.abrufe)
+            assertFalse(a.wirdAbgerufen)
+            assertTrue(a.chatliste!!.chats.isEmpty())
+            // The next unlock works.
+            if (!reset) {
+                a.entsperrt()
+                assertEquals(AppModell.Phase.Offen, a.phase)
+                assertEquals(1, k.abrufe)
+            }
+            if (reset) a.klient?.close()
+        }
+    }
+
+    /** BA-37: locked between „Tor is up“ and the start of the unlock that waited for it. */
+    @Test
+    fun sperreNachTor() = begrenzt {
+        for (gesperrt in listOf(true, false)) {
+            val k = SignalKlient()
+            val a = appMit(k, this)
+            SignalKlient.setzen(a, "setPhase", AppModell.Phase::class.java, AppModell.Phase.Gesperrt)
+            a.meldenTor(TorStatus(TorPhase.STARTET, 30u, "…", null, ""))
+            a.geoeffnet()
+            a.meldenTor(TorStatus(TorPhase.BEREIT, 100u, "…", null, ""))
+            if (gesperrt) a.meldenGesperrt()
+            repeat(20) { yield() }
+            assertEquals(if (gesperrt) AppModell.Phase.Gesperrt else AppModell.Phase.Offen, a.phase)
+            assertEquals(if (gesperrt) 0 else 1, k.abrufe)
+        }
     }
 }

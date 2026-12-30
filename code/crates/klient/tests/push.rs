@@ -106,7 +106,21 @@ async fn lesebestaetigung_weckt_nicht_nachricht_schon() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("a real message must push");
+    let lage: Vec<(i64, bool, u32)> = {
+        let db = s.z.db();
+        let mut q = db
+            .prepare(
+                "SELECT a.geraet, EXISTS(SELECT 1 FROM push_wecker w WHERE w.geraet = a.geraet)
+                 FROM push_abos a",
+            )
+            .unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .map(|(g, w)| (g, w, s.z.push.online_anzahl(g)))
+            .collect()
+    };
+    panic!("a real message must push (device, wake-up registered, sockets): {lage:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

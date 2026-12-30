@@ -3,20 +3,17 @@
 # and screenshots are uploaded only on manual dispatch with `eintrag: true` (never submitted for review).
 # Secrets come from the vault via code/werkzeuge/github-secrets.sh: APPLE_TEAM_ID, ASC_KEY_ID,
 # ASC_ISSUER_ID, ASC_KEY_P8. Without them the job stops after the checks with a notice.
+# The only Apple entry point (D-42), started by hand: `freigabe` (Linux) checks that Android is green for
+# this commit, then iOS tests, then TestFlight (main only). Automatic starts come with BA-36.
 name: iOS
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "code/ios/**"
-      - "code/crates/**"
-      - "code/Cargo.lock"
-      - "code/build/ios.sh"
-      - "code/build/bindings.sh"
-      - ".github/workflows/ios.yml"
   workflow_dispatch:
     inputs:
+      nur_tests:
+        description: "Only the iOS tests, no TestFlight (always so outside main)"
+        type: boolean
+        default: false
       eintrag:
         description: "Also upload listing texts and screenshots (fastlane deliver, no submission)"
         type: boolean
@@ -26,11 +23,41 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-release
+  group: ios-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  freigabe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Android green for this commit?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+          NEBENZWEIG: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          set -o pipefail
+          if [ "$NEBENZWEIG" = true ]; then zweig=(--nebenzweig); else zweig=(); fi
+          python3 code/werkzeuge/apple_freigabe.py --commit "$COMMIT" "${zweig[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  tests:
+    needs: freigabe
+    uses: ./.github/workflows/ios-tests.yml
+    with:
+      commit: ${{ github.sha }}
+
   testflight:
+    needs: [freigabe, tests]
+    if: ${{ !inputs.nur_tests && github.ref == 'refs/heads/main' }}
     runs-on: macos-15
     timeout-minutes: 120
     defaults:
@@ -47,6 +74,8 @@ jobs:
       BUILD_NUMMER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Secrets present?
         id: zugang

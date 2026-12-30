@@ -19,3 +19,10 @@ BA-37/T06: iPhone: Nur die Nachrichtenzeile lädt, Skelett passend zu den Chatze
 BA-37/T07: Automatische Tests: Skelett und Chats nie gleichzeitig, auch ohne Netz
 BA-37/T08: Bildprüfung: Beim Laden verrutscht nichts
 BA-37/T09: Dokumentation, alle Prüfungen, erst Android bauen, dann iPhone
+BA-38: Lebenszeichen prüft auch die Datenbank
+BA-38/T01: Datenbank mit einer kleinen Abfrage prüfen, höchstens 2 Sekunden warten
+BA-38/T02: Bei Datenbankfehler „nicht in Ordnung“ (503) melden
+BA-38/T03: Automatische Tests für heile, defekte und blockierte Datenbank
+BA-38/T04: Container-Prüfung erkennt eine defekte Datenbank
+BA-38/T05: Dokumentation anpassen
+BA-38/T06: Alle Prüfungen ausführen und Ergebnis festhalten

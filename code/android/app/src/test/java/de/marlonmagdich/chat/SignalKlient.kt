@@ -57,7 +57,9 @@ class SignalKlient : Klient(NoHandle) {
         neueChats?.let { chatzeilen = it }
         Unit
     }
-    override suspend fun chats(): List<Chatzeile> = zustand.withLock { chatzeilen }
+    /** Set: [chats] waits for it. */
+    var listensperre: CompletableDeferred<Unit>? = null
+    override suspend fun chats(): List<Chatzeile> = zustand.withLock { listensperre?.await(); chatzeilen }
     override suspend fun stummeChats(): List<String> = zustand.withLock { stummgeschaltet }
     override suspend fun nachrichten(gruppe: String) = gespeichert
     override suspend fun chatRegel(gruppe: String): Regel = throw IllegalStateException()

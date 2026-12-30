@@ -41,6 +41,7 @@
 		D6E4C8DD1D268294E0AF0BED /* Registrieren.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D805476A48DA2AE0C268C9C /* Registrieren.swift */; };
 		D772B688D2A8567136919E9E /* Geraetestufe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017A382AE4C23442429171E6 /* Geraetestufe.swift */; };
 		D79D02414B0FB6F24338D6C5 /* Sprache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63796A663B0686B74464C22A /* Sprache.swift */; };
+		E455A925BEB71B72ED609BC8 /* Listenprobe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEA013D95AFE0FECCED3E64 /* Listenprobe.swift */; };
 		EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F946A54432CEAC84E32F10 /* Einstellungen.swift */; };
 		EFA74F106DE81E1B1F0AC842 /* Bildschutz.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156B87000F8FF5A985402BD8 /* Bildschutz.swift */; };
 		F8F561674BE6B96B94BCE48A /* SichererChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD7995510526453052DBF80 /* SichererChatApp.swift */; };
@@ -82,6 +83,7 @@
 		9685848BC7F9C8EEFA54E359 /* Gruppen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gruppen.swift; sourceTree = "<group>"; };
 		9766DEBC1BE2B4684101B15C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		980F18FCC494EE4CF8914F9B /* Koppeln.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Koppeln.swift; sourceTree = "<group>"; };
+		9BEA013D95AFE0FECCED3E64 /* Listenprobe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Listenprobe.swift; sourceTree = "<group>"; };
 		A5235FA7669B9959DC0D0FE2 /* benachrichtigung.caf */ = {isa = PBXFileReference; path = benachrichtigung.caf; sourceTree = "<group>"; };
 		A7B3179362E90B8692FCEDE9 /* QrScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrScanner.swift; sourceTree = "<group>"; };
 		AD768B80138A4637678FCBCC /* ChatAnhang.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAnhang.swift; sourceTree = "<group>"; };
@@ -172,6 +174,7 @@
 			children = (
 				CE6F9DD7DFAB5E49ACED528C /* Geruest.swift */,
 				93C9FF9915AC537CF6570637 /* Gestaltung.swift */,
+				9BEA013D95AFE0FECCED3E64 /* Listenprobe.swift */,
 			);
 			path = Gestaltung;
 			sourceTree = "<group>";
@@ -346,6 +349,7 @@
 				BB6231D93C552999A282A6EC /* Hauptansicht.swift in Sources */,
 				5221D3FB8D737F0AF76E29FC /* Kontakte.swift in Sources */,
 				30E2E0F34C8F0B4CFAA7A139 /* Koppeln.swift in Sources */,
+				E455A925BEB71B72ED609BC8 /* Listenprobe.swift in Sources */,
 				D415BEC7842FD280602676F4 /* Melden.swift in Sources */,
 				50D8F00C0AF4FAC54CD46F66 /* Passkeydienst.swift in Sources */,
 				B42EF10078ED64A24C5E3CC6 /* QrScanner.swift in Sources */,

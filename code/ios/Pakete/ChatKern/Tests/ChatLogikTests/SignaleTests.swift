@@ -84,7 +84,15 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
         if let n = neueChats { chatzeilen = n }
     }
     private func frei() async throws { while gehalten { try await Task.sleep(nanoseconds: 1_000_000) } }
-    override func chats() async throws -> [Chatzeile] { try await frei(); return chatzeilen }
+    /// Holds `chats()` back.
+    var listensperre = false
+    var listenlesungen = 0
+    override func chats() async throws -> [Chatzeile] {
+        try await frei()
+        listenlesungen += 1
+        while listensperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        return chatzeilen
+    }
     override func stummeChats() async throws -> [String] { try await frei(); return stummgeschaltet }
     override func eingerichtet() -> Bool { true }
     override func nachrichten(gruppe: String) async throws -> [NachrichtAnsicht] { gespeichert }
@@ -372,8 +380,9 @@ final class SignaleTests: XCTestCase {
     }
 
     @MainActor private func appMit(_ k: FalscherKlient) -> AppModell {
-        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil,
-                                               verzeichnis: FileManager.default.temporaryDirectory))
+        let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("signale-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: ordner) }
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil, verzeichnis: ordner))
         a.klient = k
         return a
     }
@@ -443,6 +452,52 @@ final class SignaleTests: XCTestCase {
         await bis { !a.wirdAbgerufen }
         XCTAssertEqual(a.chatliste?.chats.count, 0)
         XCTAssertEqual(a.chatliste?.geladen, false)
+    }
+
+    /// BA-37: a lock or reset during the first read of an unlock wins: no fetch, the app stays closed.
+    @MainActor func testSperreBeimErstenLesen() async throws {
+        for vorher in [AppModell.Phase.gesperrt, .registrieren] {
+            for reset in [false, true] {
+                let k = FalscherKlient()
+                k.chatzeilen = [Self.chat("anna", "geheim", 1)]
+                let a = appMit(k)
+                a.zu(vorher)
+                k.listensperre = true
+                let oeffnen = Task { await a.entsperrt() }
+                await bis { k.listenlesungen == 1 }
+                let stand = a.sperrStand
+                if reset { a.zurueckgesetzt(hinweis: "weg") } else { a.meldenGesperrt() }
+                k.listensperre = false
+                await oeffnen.value
+                XCTAssertEqual(a.phase, reset ? .willkommen : .gesperrt)
+                if !reset { XCTAssertEqual(a.sperrStand, stand + 1, "fresh lock screen") }
+                XCTAssertEqual(k.abrufe, 0, "no fetch")
+                XCTAssertFalse(a.wirdAbgerufen)
+                XCTAssertEqual(a.chatliste?.chats.count, 0)
+                // The next unlock works.
+                if !reset {
+                    await a.entsperrt()
+                    XCTAssertEqual(a.phase, .offen)
+                    await bis { k.abrufe == 1 && !a.wirdAbgerufen }
+                }
+            }
+        }
+    }
+
+    /// BA-37: locked between „Tor is up“ and the start of the unlock that waited for it.
+    @MainActor func testSperreNachTor() async throws {
+        for gesperrt in [true, false] {
+            let k = FalscherKlient()
+            let a = appMit(k)
+            a.zu(.gesperrt)
+            a.meldenTor(TorStatus(phase: .startet, prozent: 30, text: "…", art: nil, details: ""))
+            await a.geoeffnet()
+            a.meldenTor(TorStatus(phase: .bereit, prozent: 100, text: "…", art: nil, details: ""))
+            if gesperrt { a.meldenGesperrt() }
+            if gesperrt { try await Task.sleep(nanoseconds: 50_000_000) } else { await bis { k.abrufe == 1 } }
+            XCTAssertEqual(a.phase, gesperrt ? .gesperrt : .offen)
+            XCTAssertEqual(k.abrufe, gesperrt ? 0 : 1)
+        }
     }
 
     @MainActor private func bis(_ bedingung: () -> Bool) async {
