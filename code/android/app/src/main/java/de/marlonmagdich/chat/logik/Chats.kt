@@ -22,7 +22,10 @@ import uniffi.klient.Zustellung
 import uniffi.klient.regelText
 import java.util.UUID
 
-/** Chat list. */
+/** What the chat list shows; exactly one of them (D-44). */
+enum class Listenanzeige { GERUEST, LEER, ZEILEN }
+
+/** Chat list. The app model owns it: loaded before the fetch, discarded on lock (BA-37). */
 class Chatliste(private val klient: Klient) {
     var chats: List<Chatzeile> by mutableStateOf(emptyList())
         private set
@@ -34,20 +37,33 @@ class Chatliste(private val klient: Klient) {
     var fehler: String? by mutableStateOf(null)
         private set
 
+    /** [abruf]: a full fetch runs ([AppModell.wirdAbgerufen]); without stored chats it may still bring some. */
+    fun anzeige(abruf: Boolean): Listenanzeige = when {
+        chats.isNotEmpty() -> Listenanzeige.ZEILEN
+        !geladen || abruf -> Listenanzeige.GERUEST
+        else -> Listenanzeige.LEER
+    }
+
+    /**
+     * Both reads wait for the core's state lock, so nothing is shown until both are there. The
+     * chats come last: a read held back by a fetch then returns the state after it.
+     */
     suspend fun laden() {
         try {
-            chats = klient.chats().sortedByDescending { it.aktivitaetMs }
-            stumm = versuch { klient.stummeChats().toSet() } ?: stumm
+            val s = versuch { klient.stummeChats().toSet() }
+            val c = klient.chats().sortedByDescending { it.aktivitaetMs }
+            stumm = s ?: stumm
+            chats = c
             fehler = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             fehler = Fehlertext.von(e)
-        } finally {
-            geladen = true
         }
+        geladen = true
     }
 
+    /** Pull-to-refresh: the texts stay visible meanwhile. */
     suspend fun aktualisieren() {
         versuch { klient.synchronisieren() }
         laden()
