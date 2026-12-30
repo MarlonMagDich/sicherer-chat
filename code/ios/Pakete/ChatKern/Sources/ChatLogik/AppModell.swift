@@ -24,7 +24,11 @@ public final class AppModell {
     }
 
     public internal(set) var phase: Phase = .start
-    public internal(set) var klient: Klient?
+    public internal(set) var klient: Klient? {
+        didSet { chatliste = klient.map { Chatliste(klient: $0) } }
+    }
+    /// Stored chats, read before the fetch (D-44); a new, empty one after every lock.
+    public private(set) var chatliste: Chatliste?
     /// Bumped when contacts / any chat / Tor state changed.
     public private(set) var kontakteStand = 0
     public private(set) var chatStand = 0
@@ -122,6 +126,8 @@ public final class AppModell {
     }
 
     private func sperreZeigen() {
+        // No titles or previews stay in memory; a load still running ends in the old list.
+        chatliste = klient.map { Chatliste(klient: $0) }
         // Already on the lock screen (event and return to the foreground can both report it).
         if phase == .gesperrt && !wartetAufTor { return }
         wartetAufTor = false
@@ -136,12 +142,12 @@ public final class AppModell {
         wartetAufTor = false
         selbstGesperrt = false
         let e = try? await k.einstellungen()
-        phase = (e?.einfuehrungOffen ?? false) ? .einfuehrung : .offen
+        // Before anything that fetches: a fetch holds the core's state lock until it is done.
+        await chatliste?.laden()
         let schutz = bildschirmschutz
-        Task {
-            if let schutz { try? await k.schutzstatusSetzen(bildschirmschutz: schutz) }
-            await allesAbrufen(k)
-        }
+        // Counted before the phase changes, so the list never shows the old texts for a moment.
+        abrufStarten(k) { if let schutz { try? await k.schutzstatusSetzen(bildschirmschutz: schutz) } }
+        phase = (e?.einfuehrungOffen ?? false) ? .einfuehrung : .offen
         await pushAnmelden()
     }
 
@@ -222,11 +228,11 @@ public final class AppModell {
     /// `chatGeaendert`), then fetch everything. While locked nothing: unlocking fetches.
     public func mitteilungGetippt() async {
         guard let k = klient, phase == .offen else { return }
-        if let g = sicht.offenerChat {
-            if (try? await k.chatNeuLaden(gruppe: g)) != nil { getipptGeladen = g }
-        }
+        let offen = sicht.offenerChat
         // The message may be in any chat, also when one is open.
-        await allesAbrufen(k)
+        await abrufStarten(k) {
+            if let g = offen, (try? await k.chatNeuLaden(gruppe: g)) != nil { self.getipptGeladen = g }
+        }.value
     }
 
     private var abrufe = 0
@@ -234,10 +240,17 @@ public final class AppModell {
     /// A full fetch after unlocking or a notification tap runs: the chat list shows it (FE-10).
     public var wirdAbgerufen: Bool { abrufe > 0 }
 
-    private func allesAbrufen(_ k: Klient) async {
+    /// `zuerst`, then the full fetch; the list is read again before `wirdAbgerufen` ends, also after a failed fetch.
+    @discardableResult
+    private func abrufStarten(_ k: Klient, zuerst: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let liste = chatliste
         abrufe += 1
-        defer { abrufe -= 1 }
-        try? await k.synchronisieren()
+        return Task {
+            defer { abrufe -= 1 }
+            await zuerst()
+            try? await k.synchronisieren()
+            await liste?.laden()
+        }
     }
 
     public func einfuehrungFertig() async {
