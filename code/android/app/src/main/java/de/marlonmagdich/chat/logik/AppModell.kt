@@ -149,22 +149,34 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     private fun sperreZeigen() {
         // No titles or previews stay in memory; a load still running ends in the old list.
         chatliste = klient?.let(::Chatliste)
+        val oeffnete = oeffnende != null
+        oeffnende = null
         // Already on the lock screen (event and return to the foreground can both report it).
-        if (phase == Phase.Gesperrt && !wartetAufTor) return
+        if (phase == Phase.Gesperrt && !wartetAufTor && !oeffnete) return
         wartetAufTor = false
         tippende = emptyMap()
         sperrStand++
         phase = Phase.Gesperrt
     }
 
+    /** The list of the unlock whose first reads still run. */
+    private var oeffnende: Chatliste? = null
+
     /** After a successful unlock or registration. */
-    suspend fun entsperrt() {
+    suspend fun entsperrt() = entsperrt(chatliste)
+
+    /** [liste] stands for this unlock: every lock and reset replaces it, then this unlock no longer counts. */
+    private suspend fun entsperrt(liste: Chatliste?) {
         val k = klient ?: return
+        if (liste == null || chatliste !== liste) return
+        oeffnende = liste
         wartetAufTor = false
         selbstGesperrt = false
         val e = versuch { k.einstellungen() }
         // Before anything that fetches: a fetch holds the core's state lock until it is done.
-        chatliste?.laden()
+        liste.laden()
+        if (chatliste !== liste) return
+        oeffnende = null
         val schutz = bildschirmschutz
         // Counted before the phase changes, so the list never shows the old texts for a moment.
         abrufStarten(k) { if (schutz != null) versuch { k.schutzstatusSetzen(schutz) } }
@@ -316,6 +328,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     fun zurueckgesetzt(hinweis: String?) {
         klient?.close()
         klient = null
+        oeffnende = null
         wartetAufTor = false
         selbstGesperrt = false
         tippende = emptyMap()
@@ -341,7 +354,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         val k = klient ?: return
         if (!k.eingerichtet()) {
             zurueckgesetzt("Die Daten dieses Geräts wurden gelöscht.")
-        } else if (phase != Phase.Willkommen && phase != Phase.Registrieren && phase != Phase.Koppeln) {
+        } else if (oeffnende != null || phase != Phase.Willkommen && phase != Phase.Registrieren && phase != Phase.Koppeln) {
             sperreZeigen()
         }
     }
@@ -365,7 +378,8 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         tor = s
         if (wartetAufTor && torBereit) {
             wartetAufTor = false
-            bereich.launch { entsperrt() }
+            val liste = chatliste
+            bereich.launch { entsperrt(liste) }
         }
     }
 
