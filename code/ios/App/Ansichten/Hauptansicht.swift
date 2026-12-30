@@ -34,8 +34,10 @@ struct Hauptansicht: View {
         if let k = app.klient {
             TabView(selection: $reiter) {
                 NavigationStack(path: $chatsPfad) {
-                    ChatlisteAnsicht(modell: Chatliste(klient: k)) { reiter = 1 }
-                        .navigationDestination(for: Ziel.self) { ZielAnsicht(ziel: $0, klient: k) }
+                    Group {
+                        if let liste = app.chatliste { ChatlisteAnsicht(modell: liste) { reiter = 1 } }
+                    }
+                    .navigationDestination(for: Ziel.self) { ZielAnsicht(ziel: $0, klient: k) }
                 }
                 .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
                 .tag(0)
@@ -87,27 +89,32 @@ struct ZielAnsicht: View {
 /// Chat overview (port of Chatliste.svelte).
 struct ChatlisteAnsicht: View {
     @Environment(AppModell.self) private var app
-    @State var modell: Chatliste
+    /// Owned by the app model, which replaces it on lock: no `@State`, that would keep the old one.
+    let modell: Chatliste
     var zuKontakten: () -> Void
 
     var body: some View {
         List {
-            if !modell.geladen {
-                Geruest(art: .zeilen).listRowBackground(Color.clear).listRowSeparator(.hidden)
-            } else if modell.chats.isEmpty {
+            switch modell.anzeige(abruf: app.wirdAbgerufen) {
+            case .geruest:
+                GeruestChats()
+            case .leer:
                 VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                     Text("Noch keine Chats").font(.kartentitel)
                     Text("Füge unter „Kontakte“ jemanden hinzu, dann kannst du hier schreiben.").foregroundStyle(Color.leise)
                     Button("Kontakt hinzufügen", action: zuKontakten).buttonStyle(Knopfstil(art: .haupt, breit: false))
                 }
                 .karte().listRowBackground(Color.clear).listRowSeparator(.hidden)
-            }
-            ForEach(modell.chats, id: \.gruppe) { c in
-                NavigationLink(value: Ziel.chat(c.gruppe)) { ChatZeileAnsicht(c: c, stumm: modell.stumm.contains(c.gruppe)) }
+            case .zeilen:
+                ForEach(modell.chats, id: \.gruppe) { c in
+                    NavigationLink(value: Ziel.chat(c.gruppe)) {
+                        ChatZeileAnsicht(c: c, stumm: modell.stumm.contains(c.gruppe), laedt: app.wirdAbgerufen)
+                    }
                     .listRowBackground(Color.hintergrund)
                     // Rows on screen = contacts a screenshot concerns (AE-20).
                     .onAppear { app.sicht.zeileSichtbar(gruppe: c.gruppe, liste: "Chatliste") }
                     .onDisappear { app.sicht.zeileWeg(gruppe: c.gruppe) }
+                }
             }
         }
         .listStyle(.plain)
@@ -121,7 +128,19 @@ struct ChatlisteAnsicht: View {
             }
         }
         .refreshable { await modell.aktualisieren() }
-        .task { await modell.laden() }
+        // Overlay, so the rows do not move (FE-10).
+        .overlay(alignment: .top) {
+            if app.wirdAbgerufen {
+                ProgressView()
+                    .padding(Tokens.Abstand.s)
+                    .background(.regularMaterial, in: Circle())
+                    .padding(.top, Tokens.Abstand.s)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel("Chats werden geladen")
+                    .accessibilityIdentifier("chats-laden")
+            }
+        }
+        .task(id: ObjectIdentifier(modell)) { await modell.laden() }
         .onChange(of: app.chatStand) { _, _ in Task { await modell.laden() } }
         .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
     }
@@ -130,6 +149,8 @@ struct ChatlisteAnsicht: View {
 struct ChatZeileAnsicht: View {
     let c: Chatzeile
     var stumm = false
+    /// The message line is a pulsing bar until the fetch is done (D-44).
+    var laedt = false
 
     var body: some View {
         HStack(alignment: .top, spacing: Tokens.Abstand.s) {
@@ -142,12 +163,23 @@ struct ChatZeileAnsicht: View {
                             .accessibilityLabel("Stummgeschaltet")
                     }
                 }
-                Text(Texte.vorschau(c)).font(.info).lineLimit(2)
-                    .foregroundStyle(c.ungelesen > 0 ? Color.text : Color.leise)
-                    .fontWeight(c.ungelesen > 0 ? .semibold : .regular)
+                // Bar and text lie over the same empty line: emoji would make the text itself a little higher.
+                Text(verbatim: " ").font(.info).lineLimit(1).frame(maxWidth: .infinity).hidden()
+                    .overlay(alignment: .leading) {
+                        if laedt {
+                            Geruestzeile(breite: 0.7, stil: .info).pulsieren()
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Nachricht wird geladen")
+                        } else {
+                            Text(Texte.vorschau(c)).font(.info).lineLimit(1)
+                                .foregroundStyle(c.ungelesen > 0 ? Color.text : Color.leise)
+                                .fontWeight(c.ungelesen > 0 ? .semibold : .regular)
+                        }
+                    }
             }
             Spacer(minLength: 4)
-            VStack(alignment: .trailing, spacing: 4) {
+            // Lower than title and preview together, so a new badge does not make the row higher (BA-37).
+            VStack(alignment: .trailing, spacing: 2) {
                 if let l = c.letzte { Text(Zeit.liste(ms: l.zeitMs)).font(.footnote).foregroundStyle(Color.leise) }
                 if c.gestoert && !c.beendet {
                     Marke(text: "Gestört", ton: .gefahr)
@@ -156,7 +188,7 @@ struct ChatZeileAnsicht: View {
                 } else if c.ungelesen > 0 {
                     Text(c.ungelesen > 99 ? "99+" : "\(c.ungelesen)")
                         .font(.footnote.weight(.bold)).foregroundStyle(Color.knopfText)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .padding(.horizontal, 7).padding(.vertical, 1)
                         .background(Color.knopf, in: Capsule())
                         .accessibilityLabel("\(c.ungelesen) ungelesen")
                 }

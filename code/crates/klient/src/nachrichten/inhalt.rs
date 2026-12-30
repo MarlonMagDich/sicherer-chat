@@ -211,6 +211,15 @@ pub fn datei_name(gruppe: &str, nachricht: &str) -> String {
     format!("datei:{gruppe}:{nachricht}")
 }
 
+/// Whether an encoded content is a new message for the recipient; everything else (receipts,
+/// settings, sync, …) is deposited `still`, so the server sends no push (FE-09).
+pub fn meldet(inhalt: &Value) -> bool {
+    matches!(
+        inhalt.get("art").and_then(Value::as_str),
+        Some("text" | "datei" | "sprache")
+    )
+}
+
 /// Plaintext inside the MLS application message.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Inhalt {

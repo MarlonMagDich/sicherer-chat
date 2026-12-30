@@ -2,7 +2,10 @@ import Foundation
 import Klient
 import Observation
 
-/// Chat list (port of Chatliste.svelte).
+/// What the chat list shows; exactly one of them (D-44).
+public enum Listenanzeige: Sendable { case geruest, leer, zeilen }
+
+/// Chat list. The app model owns it: loaded before the fetch, discarded on lock (BA-37).
 @MainActor
 @Observable
 public final class Chatliste {
@@ -15,10 +18,20 @@ public final class Chatliste {
 
     public init(klient: Klient) { self.klient = klient }
 
+    /// `abruf`: a full fetch runs (`AppModell.wirdAbgerufen`); without stored chats it may still bring some.
+    public func anzeige(abruf: Bool) -> Listenanzeige {
+        if !chats.isEmpty { return .zeilen }
+        return !geladen || abruf ? .geruest : .leer
+    }
+
+    /// Both reads wait for the core's state lock, so nothing is shown until both are there. The
+    /// chats come last: a read held back by a fetch then returns the state after it.
     public func laden() async {
         do {
-            chats = try await klient.chats().sorted { $0.aktivitaetMs > $1.aktivitaetMs }
-            if let s = try? await klient.stummeChats() { stumm = Set(s) }
+            let s = try? await klient.stummeChats()
+            let c = try await klient.chats().sorted { $0.aktivitaetMs > $1.aktivitaetMs }
+            if let s { stumm = Set(s) }
+            chats = c
             fehler = nil
         } catch {
             fehler = Fehlertext.von(error)
@@ -26,6 +39,7 @@ public final class Chatliste {
         geladen = true
     }
 
+    /// Pull-to-refresh: the texts stay visible meanwhile.
     public func aktualisieren() async {
         try? await klient.synchronisieren()
         await laden()

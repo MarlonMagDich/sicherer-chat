@@ -4,6 +4,7 @@ import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.ChatModell
 import de.marlonmagdich.chat.logik.Chatquittungen
 import de.marlonmagdich.chat.logik.Entsperren
+import de.marlonmagdich.chat.logik.Listenanzeige
 import de.marlonmagdich.chat.logik.Pulsieren
 import de.marlonmagdich.chat.logik.Quittungstexte
 import de.marlonmagdich.chat.logik.Sendeanzeige
@@ -292,15 +293,96 @@ class SignaleTest {
             CoroutineScope(Dispatchers.Unconfined),
         )
         val k = SignalKlient()
-        fun setzen(name: String, art: Class<*>, wert: Any) =
-            AppModell::class.java.getDeclaredMethod(name, art).apply { isAccessible = true }.invoke(a, wert)
-        setzen("setKlient", Klient::class.java, k)
+        SignalKlient.setzen(a, "setKlient", Klient::class.java, k)
         a.sicht.chatOffen("offen", "anna", false)
         a.mitteilungGetippt()
         assertTrue("locked: nothing", k.neuGeladen.isEmpty())
-        setzen("setPhase", AppModell.Phase::class.java, AppModell.Phase.Offen)
+        SignalKlient.setzen(a, "setPhase", AppModell.Phase::class.java, AppModell.Phase.Offen)
         a.mitteilungGetippt()
         assertEquals(listOf("offen"), k.neuGeladen)
         assertEquals("offen", a.getipptGeladen)
+        assertEquals("open chat: the others are fetched too", 1, k.abrufe)
+        // FE-10: the chat list shows the fetch after a tap (background) and after unlocking (closed app).
+        a.sicht.chatZu("offen")
+        assertFalse(a.wirdAbgerufen)
+        for (ausloesen in listOf<suspend () -> Unit>({ a.mitteilungGetippt() }, { a.entsperrt() })) {
+            val sperre = kotlinx.coroutines.CompletableDeferred<Unit>().also { k.abrufsperre = it }
+            ausloesen()
+            assertTrue(a.wirdAbgerufen)
+            sperre.complete(Unit)
+            while (a.wirdAbgerufen) kotlinx.coroutines.delay(5)
+        }
+        assertEquals(3, k.abrufe)
+    }
+
+    private fun appMit(k: SignalKlient) = AppModell(
+        AppModell.Konfiguration(server = "http://127.0.0.1:9", onion = null, verzeichnis = Files.createTempDirectory("signale").toFile()),
+        CoroutineScope(Dispatchers.Unconfined),
+    ).also { SignalKlient.setzen(it, "setKlient", Klient::class.java, k) }
+
+    /** BA-37: stored chats stand there while the fetch still runs; the new text comes only after it, also after a failed one. */
+    @Test
+    fun chatlisteBeimOeffnen() = begrenzt {
+        val alt = listOf(SignalKlient.chat("anna", "alt", 2uL), SignalKlient.chat("ben", "alt", 1uL))
+        for (fehler in listOf(false, true)) {
+            val k = SignalKlient().apply {
+                chatzeilen = alt
+                stummgeschaltet = listOf("ben")
+                neueChats = listOf(alt[0], SignalKlient.chat("ben", "neu", 3uL, 1u))
+                abrufFehler = fehler
+            }
+            val a = appMit(k)
+            for (ausloesen in listOf<suspend () -> Unit>({ a.entsperrt() }, { a.mitteilungGetippt() })) {
+                k.chatzeilen = alt
+                a.chatliste!!.laden()
+                val sperre = CompletableDeferred<Unit>().also { k.abrufsperre = it }
+                ausloesen()
+                val l = a.chatliste!!
+                assertTrue("message lines load", a.wirdAbgerufen)
+                assertEquals(Listenanzeige.ZEILEN, l.anzeige(a.wirdAbgerufen))
+                assertEquals(listOf("anna", "ben"), l.chats.map { it.titel })
+                assertEquals(setOf("ben"), l.stumm)
+                // What the list shows the moment the loading ends.
+                sperre.complete(Unit)
+                while (a.wirdAbgerufen) yield()
+                assertEquals(if (fehler) listOf("anna", "ben") else listOf("ben", "anna"), l.chats.map { it.titel })
+                assertEquals(if (fehler) "alt" else "neu", l.chats.first { it.titel == "ben" }.letzte?.text)
+                assertNull(l.fehler)
+            }
+        }
+    }
+
+    /** BA-37: nothing stored: skeleton until the fetch is done, then the chats or the empty card. */
+    @Test
+    fun chatlisteOhneChats() = begrenzt {
+        for (neu in listOf(emptyList(), listOf(SignalKlient.chat("anna", "neu")))) {
+            val k = SignalKlient().apply { neueChats = neu }
+            val a = appMit(k)
+            assertEquals("nothing read yet", Listenanzeige.GERUEST, a.chatliste!!.anzeige(false))
+            val sperre = CompletableDeferred<Unit>().also { k.abrufsperre = it }
+            a.entsperrt()
+            assertTrue(a.chatliste!!.geladen)
+            assertEquals(Listenanzeige.GERUEST, a.chatliste!!.anzeige(a.wirdAbgerufen))
+            sperre.complete(Unit)
+            while (a.wirdAbgerufen) yield()
+            assertEquals(if (neu.isEmpty()) Listenanzeige.LEER else Listenanzeige.ZEILEN, a.chatliste!!.anzeige(a.wirdAbgerufen))
+        }
+    }
+
+    /** BA-37: locking discards titles and previews, also when a fetch still running reads them again. */
+    @Test
+    fun chatlisteNachSperre() = begrenzt {
+        val k = SignalKlient().apply { chatzeilen = listOf(SignalKlient.chat("anna", "geheim")) }
+        val a = appMit(k)
+        val sperre = CompletableDeferred<Unit>().also { k.abrufsperre = it }
+        a.entsperrt()
+        assertEquals(1, a.chatliste!!.chats.size)
+        a.meldenGesperrt()
+        assertEquals(AppModell.Phase.Gesperrt, a.phase)
+        assertTrue(a.chatliste!!.chats.isEmpty())
+        sperre.complete(Unit)
+        while (a.wirdAbgerufen) yield()
+        assertTrue(a.chatliste!!.chats.isEmpty())
+        assertFalse(a.chatliste!!.geladen)
     }
 }

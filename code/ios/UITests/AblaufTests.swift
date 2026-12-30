@@ -54,6 +54,13 @@ final class AblaufTests: XCTestCase {
         app.launchEnvironment["CHAT_PULS"] = "1"
         app.launch()
         try pulsPruefen(reduziert: false, "normal")
+        // BA-37: a chat row is as high while its message line loads as with the text, and so is the skeleton.
+        let hoehen = ["zeile-geruest", "zeile-laedt", "zeile-geladen"].map {
+            app.descendants(matching: .any)[$0].firstMatch.frame.height
+        }
+        XCTAssertGreaterThan(hoehen[2], 20)
+        XCTAssertEqual(hoehen[1], hoehen[2], accuracy: 0.5, "row changes its height when the text comes")
+        XCTAssertEqual(hoehen[0], hoehen[2], accuracy: 0.5, "skeleton row differs from a real one")
         try Self.bewegungReduzieren(true)
         try pulsPruefen(reduziert: true, "switched on while pulsing")
         try Self.bewegungReduzieren(false)

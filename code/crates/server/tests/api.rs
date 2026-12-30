@@ -1935,6 +1935,19 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(empfangen.lock().unwrap().len(), 2);
 
+    // FE-09: nothing new to see → no push: marked `still`, or from the own account's other
+    // device (also old clients, which send no mark).
+    u.uhr.vorstellen(server::push::MINDESTABSTAND + 1);
+    let mut still = einwurf.clone();
+    still["still"] = json!(true);
+    assert_eq!(b.rufen(still).await["ok"], true);
+    {
+        let mut a1 = Ws::neu(adresse, &s1).await;
+        assert_eq!(a1.rufen(einwurf.clone()).await["ok"], true);
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(empfangen.lock().unwrap().len(), 2);
+
     // Online on a WebSocket: no push (the `neu` hint suffices).
     u.uhr.vorstellen(server::push::MINDESTABSTAND + 1);
     {
@@ -1969,6 +1982,20 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
     assert_eq!(b.rufen(einwurf.clone()).await["ok"], true);
     warten_auf(&empfangen, 3).await;
 
+    // FE-09: a commit (here: key update) wakes nobody, also without the `still` mark.
+    u.uhr.vorstellen(server::push::MINDESTABSTAND + 1);
+    let mut commit = einwurf.clone();
+    commit["commit"] = json!(true);
+    let tk2 = zufall::<32>();
+    commit["neuer_token"] = json!(b64(&tk2));
+    let r = b.rufen(commit).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let mut einwurf = einwurf;
+    einwurf["epoche"] = r["epoche"].clone();
+    einwurf["token"] = json!(b64(&tk2));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(empfangen.lock().unwrap().len(), 3);
+
     // Removed device: subscription and wake-ups are gone, nothing is sent any more.
     u.uhr.vorstellen(server::push::MINDESTABSTAND + 1);
     let (_, v) = u.json(Method::GET, "/api/geraete", Some(&s1), None).await;
@@ -1978,7 +2005,8 @@ async fn push_leer_gedrosselt_und_nicht_nach_entfernen() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(abos(&u), 0);
-    assert_eq!(b.rufen(einwurf).await["ok"], true);
+    let r = b.rufen(einwurf).await;
+    assert_eq!(r["ok"], true, "{r}");
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(empfangen.lock().unwrap().len(), 3);
     let wecker: i64 =

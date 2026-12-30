@@ -144,7 +144,7 @@ fun Hauptansicht(app: AppModell) {
                     ZielAnsicht(app, k, ziel)
                 } else {
                     when (reiter) {
-                        0 -> ChatlisteAnsicht(app, k)
+                        0 -> ChatlisteAnsicht(app)
                         1 -> KontakteAnsicht(app, k)
                         else -> EinstellungenAnsicht(app, k)
                     }

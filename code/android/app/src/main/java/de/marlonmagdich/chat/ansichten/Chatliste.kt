@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Icon
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,25 +45,25 @@ import de.marlonmagdich.chat.gestaltung.Karte
 import de.marlonmagdich.chat.gestaltung.Knopf
 import de.marlonmagdich.chat.gestaltung.Marke
 import de.marlonmagdich.chat.gestaltung.Markenton
-import de.marlonmagdich.chat.gestaltung.Geruest
+import de.marlonmagdich.chat.gestaltung.GeruestChats
+import de.marlonmagdich.chat.gestaltung.Geruestzeile
 import de.marlonmagdich.chat.gestaltung.Schrift
 import de.marlonmagdich.chat.gestaltung.Seite
 import de.marlonmagdich.chat.gestaltung.Tokens
+import de.marlonmagdich.chat.gestaltung.pulsieren
 import de.marlonmagdich.chat.logik.AppModell
-import de.marlonmagdich.chat.logik.Chatliste
-import de.marlonmagdich.chat.logik.Geruestart
+import de.marlonmagdich.chat.logik.Listenanzeige
 import de.marlonmagdich.chat.logik.Texte
 import de.marlonmagdich.chat.logik.Zeit
 import kotlinx.coroutines.launch
 import uniffi.klient.Chatart
 import uniffi.klient.Chatzeile
-import uniffi.klient.Klient
 
 /** Chat overview (port of Chatliste.svelte / iOS ChatlisteAnsicht). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatlisteAnsicht(app: AppModell, k: Klient) {
-    val modell = remember(k) { Chatliste(k) }
+fun ChatlisteAnsicht(app: AppModell) {
+    val modell = app.chatliste ?: return
     val nav = LokaleNavigation.current
     val bereich = rememberCoroutineScope()
     var aktualisiert by remember { mutableStateOf(false) }
@@ -71,7 +73,7 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
             TextKnopf("Neue Gruppe", Modifier.testTag("neue-gruppe")) { nav.zu(Ziel.NeueGruppe) }
         }
         PullToRefreshBox(
-            isRefreshing = aktualisiert,
+            isRefreshing = aktualisiert || app.wirdAbgerufen,
             onRefresh = {
                 bereich.launch {
                     aktualisiert = true
@@ -84,10 +86,9 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
             Box(Modifier.fillMaxSize()) {
                 Seite {
                     LazyColumn(Modifier.fillMaxSize().testTag("chatliste")) {
-                        if (!modell.geladen) {
-                            item { Geruest(Geruestart.ZEILEN, Modifier.padding(horizontal = Tokens.Abstand.M.dp)) }
-                        } else if (modell.chats.isEmpty()) {
-                            item {
+                        when (modell.anzeige(app.wirdAbgerufen)) {
+                            Listenanzeige.GERUEST -> item { GeruestChats() }
+                            Listenanzeige.LEER -> item {
                                 Box(Modifier.padding(Tokens.Abstand.M.dp)) {
                                     Karte {
                                         Kartentitel("Noch keine Chats")
@@ -96,15 +97,15 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
                                     }
                                 }
                             }
-                        }
-                        items(modell.chats, key = { it.gruppe }) { c ->
-                            // Composed rows = contacts a screenshot concerns (AE-20).
-                            DisposableEffect(c.gruppe) {
-                                app.sicht.zeileSichtbar(c.gruppe, "Chatliste")
-                                onDispose { app.sicht.zeileWeg(c.gruppe) }
+                            Listenanzeige.ZEILEN -> items(modell.chats, key = { it.gruppe }) { c ->
+                                // Composed rows = contacts a screenshot concerns (AE-20).
+                                DisposableEffect(c.gruppe) {
+                                    app.sicht.zeileSichtbar(c.gruppe, "Chatliste")
+                                    onDispose { app.sicht.zeileWeg(c.gruppe) }
+                                }
+                                ChatZeile(c, c.gruppe in modell.stumm, laedt = app.wirdAbgerufen) { nav.zu(Ziel.Chat(c.gruppe)) }
+                                HorizontalDivider(color = Farbe.rand)
                             }
-                            ChatZeile(c, c.gruppe in modell.stumm) { nav.zu(Ziel.Chat(c.gruppe)) }
-                            HorizontalDivider(color = Farbe.rand)
                         }
                         modell.fehler?.let { f -> item { Box(Modifier.padding(Tokens.Abstand.M.dp)) { de.marlonmagdich.chat.gestaltung.Fehlerzeile(f) } } }
                     }
@@ -114,9 +115,9 @@ fun ChatlisteAnsicht(app: AppModell, k: Klient) {
     }
 }
 
-/** One line of the chat list: title, preview, time and state/unread badge. */
+/** One line of the chat list: title, preview (a pulsing bar while [laedt]), time and state/unread badge. */
 @Composable
-fun ChatZeile(c: Chatzeile, stumm: Boolean = false, oeffnen: () -> Unit) {
+fun ChatZeile(c: Chatzeile, stumm: Boolean = false, laedt: Boolean = false, oeffnen: () -> Unit) {
     val ungelesen = c.ungelesen > 0u
     Row(
         Modifier.fillMaxWidth().clickable(onClick = oeffnen)
@@ -140,14 +141,27 @@ fun ChatZeile(c: Chatzeile, stumm: Boolean = false, oeffnen: () -> Unit) {
                     )
                 }
             }
-            Text(
-                Texte.vorschau(c),
-                style = Schrift.info.copy(fontWeight = if (ungelesen) FontWeight.SemiBold else FontWeight.Normal),
-                color = if (ungelesen) Farbe.text else Farbe.leise,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+            if (laedt) {
+                Geruestzeile(
+                    0.7f, Schrift.info,
+                    Modifier.pulsieren().testTag("vorschau-laedt").clearAndSetSemantics { contentDescription = "Nachricht wird geladen" },
+                )
+            } else {
+                Box(Modifier.fillMaxWidth()) {
+                    // The empty line sets the height (as in Geruestzeile): emoji fonts can be higher.
+                    Text("", style = Schrift.info, maxLines = 1)
+                    Text(
+                        Texte.vorschau(c),
+                        style = Schrift.info.copy(fontWeight = if (ungelesen) FontWeight.SemiBold else FontWeight.Normal),
+                        color = if (ungelesen) Farbe.text else Farbe.leise,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.matchParentSize().wrapContentHeight(unbounded = true),
+                    )
+                }
+            }
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Lower than title and preview together, so a new badge does not make the row higher (BA-37).
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             c.letzte?.let { Text(Zeit.liste(it.zeitMs), style = Schrift.info.copy(fontSize = 13.sp), color = Farbe.leise) }
             when {
                 c.gestoert && !c.beendet -> Marke("Gestört", Markenton.GEFAHR)

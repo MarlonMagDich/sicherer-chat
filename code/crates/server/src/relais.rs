@@ -24,6 +24,8 @@
 //!   deleted); any member holding a token may do it, as it could also flood the mailbox.
 //! - `einwerfen {ziel, …, daten}`; group: `epoche, commit, erwartet, neuer_token?` → `seq`
 //!   (+ new `epoche` for commits) or `epoche_veraltet` with the current `epoche`
+//!   Optional `still: true`: no new message for the recipient, so no push (FE-09); commits
+//!   never push.
 //! - `abholen {ziel, …, leser?, ab?}` → `eintraege [{seq, epoche?, commit?, daten}], mehr`;
 //!   items with `seq > ab` (default: the reader's cursor); group: + mailbox `epoche` and
 //!   `zugestellt_bis` (all items up to it are gone). Subscribes to `neu` pushes.

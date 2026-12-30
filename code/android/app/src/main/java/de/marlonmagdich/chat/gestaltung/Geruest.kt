@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.Pulsieren
@@ -83,6 +86,34 @@ fun Geruest(art: Geruestart, modifier: Modifier = Modifier, anzahl: Int = Int.MA
                     Box(Modifier.fillMaxWidth(zeilen.first()).height(40.dp).background(Farbe.rand, RoundedCornerShape(Tokens.RADIUS_KARTE.dp)))
                 }
             }
+        }
+    }
+}
+
+/** Bar in place of one text line in [stil]: as high as that line, so nothing moves when the text comes. */
+@Composable
+fun Geruestzeile(breite: Float, stil: TextStyle, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        Text("", style = stil, maxLines = 1)
+        Box(Modifier.fillMaxWidth(breite).height(12.dp).background(Farbe.rand, RoundedCornerShape(4.dp)))
+    }
+}
+
+/** Skeleton of the chat list: rows with the geometry of the real ones (`ChatZeile`, BA-37). */
+@Composable
+fun GeruestChats() {
+    Column(
+        Modifier.fillMaxWidth().testTag("geruest").clearAndSetSemantics { contentDescription = Geruestart.TEXT },
+    ) {
+        Geruestart.ZEILEN.kacheln.forEach { (titel, vorschau) ->
+            Column(
+                Modifier.fillMaxWidth().pulsieren().padding(horizontal = Tokens.Abstand.M.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Geruestzeile(titel, Schrift.text)
+                Geruestzeile(vorschau, Schrift.info)
+            }
+            HorizontalDivider(color = Farbe.rand)
         }
     }
 }
