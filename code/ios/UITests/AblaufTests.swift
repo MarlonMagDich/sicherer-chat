@@ -84,12 +84,28 @@ final class AblaufTests: XCTestCase {
             app.cells.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).count
         }
         func zeilen() -> [CGRect] { app.cells.allElementsBoundByIndex.map(\.frame).sorted { $0.minY < $1.minY } }
-        func gleich(_ a: [CGRect], _ b: [CGRect], _ fall: String) {
+        /// The row of each chat, found by its title, in the order of the fixture.
+        func chatzeilen(_ fall: String) -> [CGRect] {
+            XCTAssertEqual(app.cells.count, 3, fall)
+            return ["anna", "ben 🎉", "mia"].map { titel in
+                let zelle = app.cells.containing(NSPredicate(format: "label CONTAINS %@", titel))
+                XCTAssertEqual(zelle.count, 1, "\(titel): \(fall)")
+                return zelle.firstMatch.frame
+            }
+        }
+        /// Each chat in its own row as before, all moved by `versatz`.
+        func gleich(_ a: [CGRect], _ b: [CGRect], versatz: CGFloat = 0, _ fall: String) {
             XCTAssertEqual(a.count, b.count, fall)
             for (x, y) in zip(a, b) {
-                XCTAssertEqual(x.minY, y.minY, accuracy: 0.5, fall)
+                XCTAssertEqual(x.minY, y.minY + versatz, accuracy: 0.5, fall)
                 XCTAssertEqual(x.height, y.height, accuracy: 0.5, fall)
             }
+        }
+        let ziehen = app.buttons["probe-ziehen"]
+        func ziehenIst(_ anfang: String) {
+            ziehen.tap()
+            let da = expectation(for: NSPredicate(format: "label BEGINSWITH %@", anfang), evaluatedWith: ziehen)
+            wait(for: [da], timeout: 5)
         }
         let geruest = app.descendants(matching: .any)["geruest"].firstMatch
         let laden = app.descendants(matching: .any)["chats-laden"].firstMatch
@@ -107,8 +123,9 @@ final class AblaufTests: XCTestCase {
         XCTAssertTrue(laden.waitForNonExistence(timeout: 5))
         XCTAssertTrue(geruest.waitForNonExistence(timeout: 2), "no skeleton next to chats")
         XCTAssertGreaterThan(anzahl("Stand 1"), 0)
-        let geladen = zeilen()
-        XCTAssertEqual(geladen.count, 3)
+        let geladen = chatzeilen("loaded")
+        XCTAssertLessThan(geladen[0].minY, geladen[1].minY)
+        XCTAssertLessThan(geladen[1].minY, geladen[2].minY)
         gleich(Array(leer.prefix(1)), Array(geladen.prefix(1)), "first skeleton row and first chat")
 
         // Full fetch with stored chats: rows stay, only the message lines load.
@@ -119,14 +136,15 @@ final class AblaufTests: XCTestCase {
         XCTAssertGreaterThan(anzahl("anna"), 0)
         XCTAssertGreaterThan(anzahl("Nachricht wird geladen"), 0)
         XCTAssertEqual(anzahl("Stand"), 0)
-        gleich(zeilen(), geladen, "previews loading")
+        gleich(chatzeilen("previews loading"), geladen, "previews loading")
         frei.tap()
         warten("ruht 2")
         XCTAssertTrue(laden.waitForNonExistence(timeout: 5))
         XCTAssertGreaterThan(anzahl("Stand 2"), 0)
-        gleich(zeilen(), geladen, "texts back")
+        gleich(chatzeilen("texts back"), geladen, "texts back")
 
-        // Pull-to-refresh: the texts stay, the system indicator holds the rows down until the fetch ends.
+        // Pull-to-refresh: the texts stay, the system indicator spins above the rows until the fetch ends.
+        ziehenIst("aus")
         let oben = app.cells.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         oben.press(forDuration: 0.1, thenDragTo: oben.withOffset(CGVector(dx: 0, dy: 350)))
         warten("wartet 3")
@@ -135,12 +153,27 @@ final class AblaufTests: XCTestCase {
         XCTAssertEqual(anzahl("Nachricht wird geladen"), 0)
         XCTAssertFalse(geruest.exists)
         XCTAssertFalse(laden.exists, "one indicator only")
-        XCTAssertGreaterThan(zeilen()[0].minY, geladen[0].minY + 20, "refresh indicator above the rows")
+        let gezogen = chatzeilen("refreshing")
+        XCTAssertGreaterThan(gezogen[0].minY, geladen[0].minY + 20, "refresh indicator above the rows")
+        gleich(gezogen, geladen, versatz: gezogen[0].minY - geladen[0].minY, "refreshing")
+        // The control says it refreshes and is on screen, and its spinner is really drawn: pixels change there.
+        ziehenIst("aktiv ")
+        let r = ziehen.label.split(separator: " ").compactMap { Double($0) }
+        XCTAssertEqual(r.count, 4)
+        let rahmen = CGRect(x: r[0], y: r[1], width: r[2], height: min(r[3], gezogen[0].minY - r[1]))
+        var bilder: [XCUIScreenshot] = []
+        for _ in 0..<8 {
+            bilder.append(XCUIScreen.main.screenshot())
+            Thread.sleep(forTimeInterval: 0.13)
+        }
+        XCTAssertGreaterThan(try schwankung(bilder, rahmen), 8, "refresh indicator spins")
+        warten("wartet 3")
         frei.tap()
         warten("ruht 3")
         Thread.sleep(forTimeInterval: 1.5)
         XCTAssertGreaterThan(anzahl("Stand 3"), 0)
-        gleich(zeilen(), geladen, "after the refresh")
+        gleich(chatzeilen("after the refresh"), geladen, "after the refresh")
+        ziehenIst("aus")
     }
 
     /// Sets the real accessibility setting of the simulator (no public API; the test runner lives in the
