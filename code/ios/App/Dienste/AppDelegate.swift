@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        Ausgangsdienst.anmelden { [weak self] in self?.app }
         // Tokens can change: fetch it again at every launch when notifications are allowed.
         if !Start.uiTest {
             Task {
@@ -47,6 +48,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async
         -> UIBackgroundFetchResult {
         await app?.geweckt()
+        // The fetch sends as well: nothing left to announce.
+        if app?.nachrichtWartet == false { Ausgangsdienst.entfernen() }
         return .newData
     }
 

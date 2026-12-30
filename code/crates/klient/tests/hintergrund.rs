@@ -25,7 +25,7 @@ async fn relais_im_hintergrund_zu_im_vordergrund_wieder_offen() {
     assert!(!g.k.vordergrund().await);
     assert!(warten_bis_verbunden(&g.k, true).await);
 
-    g.k.clone().hintergrund().await;
+    g.k.clone().hintergrund(20).await;
     assert!(warten_bis_verbunden(&g.k, false).await);
 
     // Push wake-up in the background: fetches and closes the socket again.
@@ -82,7 +82,7 @@ async fn ausgang_im_hintergrund_schliesst_verbindung() {
     let bert = s.konto("bert").await;
     let qr = anna.k.eigener_kontakt_qr().await.unwrap();
     let chat = bert.k.kontakt_qr_scannen(qr, false).await.unwrap().gruppe;
-    bert.k.clone().hintergrund().await;
+    bert.k.clone().hintergrund(20).await;
     let vorher = bert.k.einwuerfe_fuer_tests();
     bert.k
         .senden_im_hintergrund(chat, "Hallo".into(), false)
@@ -121,7 +121,7 @@ async fn hintergrund_schliesst_laufenden_verbindungsaufbau() {
         "connect under way"
     );
 
-    g.k.clone().hintergrund().await;
+    g.k.clone().hintergrund(20).await;
     netz.kanal_anhalten.store(false, Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(

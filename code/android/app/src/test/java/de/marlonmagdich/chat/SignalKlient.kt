@@ -39,6 +39,18 @@ class SignalKlient : Klient(NoHandle) {
         scan.await()
     }
     override suspend fun einstellungen(): Einstellungen = throw IllegalStateException()
+    /** Set: [hintergrund] waits for it; both outbox calls answer [ausgangsende]. */
+    var ausgangsperre: CompletableDeferred<Unit>? = null
+    var ausgangsende = uniffi.klient.Ausgangsende.FERTIG
+    var nachgeholt = 0
+    override suspend fun hintergrund(hoechstensS: UInt): uniffi.klient.Ausgangsende {
+        ausgangsperre?.await()
+        return ausgangsende
+    }
+    override suspend fun ausgangNachholen(hoechstensS: UInt): uniffi.klient.Ausgangsende {
+        nachgeholt++
+        return ausgangsende
+    }
     var abrufe = 0
     /** Set: [synchronisieren] waits for it. */
     var abrufsperre: kotlinx.coroutines.CompletableDeferred<Unit>? = null

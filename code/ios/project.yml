@@ -54,6 +54,10 @@ targets:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - remote-notification
+          - fetch
+        # FE-13: outbox retry (Ausgangsdienst.swift).
+        BGTaskSchedulerPermittedIdentifiers:
+          - de.marlonmagdich.chat.ausgang
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.marlonmagdich.chat

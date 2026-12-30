@@ -108,6 +108,16 @@ impl Sperre {
         }
     }
 
+    /// Whether background phase `g` still lasts.
+    pub fn gilt(&self, g: u64) -> bool {
+        g == self.generation && self.hintergrund_seit.is_some()
+    }
+
+    /// In the background for longer than the lock time (whatever the timer did).
+    pub fn ueberfaellig(&self, jetzt: Zeitpunkt) -> bool {
+        self.faellig(self.generation, jetzt)
+    }
+
     /// Timer of generation `g` fired: true if still in that background phase and due.
     pub fn faellig(&self, g: u64, jetzt: Zeitpunkt) -> bool {
         g == self.generation

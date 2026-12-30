@@ -124,6 +124,7 @@ impl Testserver {
             gesendet: Default::default(),
             kanal_anhalten: Default::default(),
             kanal_wartet: Default::default(),
+            upload_anhalten: Default::default(),
         });
         let g = self.geraet_mit(m.clone(), Some(e.clone()));
         g.k.attestierung_setzen(Arc::new(TestAttestierung));
@@ -243,10 +244,13 @@ pub fn mit_attestierung(geheim: [u8; 64]) -> impl FnOnce(&mut Konfig) {
 pub struct Ereignisse {
     pub chats: Mutex<Vec<String>>,
     pub tippen: Mutex<Vec<String>>,
+    pub gesperrt: std::sync::atomic::AtomicU32,
 }
 
 impl Beobachter for Ereignisse {
-    fn gesperrt(&self) {}
+    fn gesperrt(&self) {
+        self.gesperrt.fetch_add(1, Ordering::SeqCst);
+    }
     fn kontakte_geaendert(&self) {}
     fn chat_geaendert(&self, gruppe: String) {
         self.chats.lock().unwrap().push(gruppe);
@@ -266,6 +270,8 @@ pub struct Mitschnitt {
     /// Holds new relay sockets back (`kanal_wartet` tells that one is held).
     pub kanal_anhalten: AtomicBool,
     pub kanal_wartet: AtomicBool,
+    /// Holds attachment uploads back (FE-13).
+    pub upload_anhalten: AtomicBool,
 }
 
 struct MitschnittKanal {
@@ -285,7 +291,13 @@ impl Transport for Mitschnitt {
             a.pfad,
             String::from_utf8_lossy(koerper)
         ));
-        self.innen.senden(a)
+        Box::pin(async move {
+            while a.pfad.starts_with("/api/dateien?") && self.upload_anhalten.load(Ordering::SeqCst)
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            self.innen.senden(a).await
+        })
     }
 
     fn kanal(&self, pfad: &str) -> Zukunft<'_, Result<Box<dyn Kanal>, KlientFehler>> {

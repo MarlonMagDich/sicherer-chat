@@ -30,14 +30,14 @@ struct SichererChatApp: App {
                 }
         }
         .onChange(of: szene) { _, neu in
-            Task {
-                switch neu {
-                case .background:
-                    Start.testMitteilungPlanen()
-                    await app.hintergrund()
-                case .active: await app.vordergrund()
-                default: break
-                }
+            switch neu {
+            case .background:
+                Start.testMitteilungPlanen()
+                Ausgangsdienst.hintergrund(app)
+            case .active:
+                Ausgangsdienst.entfernen()
+                Task { await app.vordergrund() }
+            default: break
             }
         }
     }

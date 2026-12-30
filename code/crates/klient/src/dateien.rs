@@ -472,6 +472,8 @@ async fn senden_mit(
     text: String,
     einmal: bool,
 ) -> Ergebnis<Vec<crate::nachrichten::NachrichtAnsicht>> {
+    // FE-13: the background waits for it; at its time limit the upload fails.
+    let hochladend = crate::ausgang::Zaehler::neu(&k.uploads);
     let neu = crate::nachrichten::mit_lauf!(k, l, {
         // Inner block so that a failed upload still finishes the run (queued ones are sent).
         let r: Ergebnis<Vec<crate::nachrichten::inhalt::Nachricht>> = async {
@@ -496,6 +498,7 @@ async fn senden_mit(
         let _ = crate::nachrichten::senden::ausgang(&mut l, &gruppe).await;
         r
     })?;
+    drop(hochladend);
     // BA-33 R4: a deposit of the background outbox in flight owns the queue and made the
     // drain above skip; wait for it (without the lock) and drain the rest, like `senden`.
     k.nachsenden(&gruppe).await;

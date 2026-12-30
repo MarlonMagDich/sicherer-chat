@@ -13,6 +13,8 @@ import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -41,18 +43,30 @@ class Pushdienst : FirebaseMessagingService() {
 
     /**
      * Runs on a worker thread; the process may be killed after returning, so the fetch runs
-     * blocking. The core decides whether to show (locked → always; else only for a new message
-     * from someone else in a chat that is not muted, BA-30). No answer in time → show.
+     * blocking. See [empfangen].
      */
     override fun onMessageReceived(message: RemoteMessage) {
         if (!Benachrichtigungen.an) return
         val app = (application as Anwendung).app
-        val zeigen = runBlocking { withTimeoutOrNull(WARTEZEIT_MS) { app.geweckt() } } ?: true
-        if (zeigen) zeigen(this)
+        val offenImBild = app.entsperrt &&
+            ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        runBlocking { empfangen(this@Pushdienst, offenImBild) { app.geweckt() } }
     }
 
     companion object {
         private const val WARTEZEIT_MS = 15_000L
+
+        /**
+         * Shows first, then fetches (FE-14): the fetch over Tor can take longer than Android lets the
+         * process live, and the notification was lost with it. The server pushes only for new messages
+         * in chats that are not muted (D-37, D-43). Only with the unlocked app on screen does the core
+         * still decide, after the fetch; no answer in time → show.
+         */
+        internal suspend fun empfangen(c: Context, offenImBild: Boolean, abholen: suspend () -> Boolean) {
+            if (!offenImBild) zeigen(c)
+            val neu = withTimeoutOrNull(WARTEZEIT_MS) { abholen() } ?: true
+            if (offenImBild && neu) zeigen(c)
+        }
 
         /** Firebase values are set at build time (CI from the vault); empty → push off. */
         val eingerichtet: Boolean get() = BuildConfig.FCM_APP_ID.isNotEmpty() && BuildConfig.FCM_API_KEY.isNotEmpty()
@@ -78,7 +92,10 @@ class Pushdienst : FirebaseMessagingService() {
         }
 
         /** Notification „Neue Nachricht“ (content-free, like the iOS APNs text). */
-        fun zeigen(c: Context) {
+        fun zeigen(c: Context) = mitteilen(c, 1, "Neue Nachricht")
+
+        /** Content-free notification [id] with a fixed [text]; a repeat of a visible one stays silent. */
+        internal fun mitteilen(c: Context, id: Int, text: String, wiederholt: Boolean = false) {
             if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             val nm = c.getSystemService(NotificationManager::class.java)
             val kanal = kanalAnlegen(c, nm)
@@ -89,13 +106,15 @@ class Pushdienst : FirebaseMessagingService() {
             val n = NotificationCompat.Builder(c, kanal)
                 .setSmallIcon(R.drawable.ic_benachrichtigung)
                 .setContentTitle(c.getString(R.string.app_name))
-                .setContentText("Neue Nachricht")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setOnlyAlertOnce(wiederholt)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(oeffnen)
                 .build()
             try {
-                NotificationManagerCompat.from(c).notify(1, n)
+                NotificationManagerCompat.from(c).notify(id, n)
             } catch (_: SecurityException) {
             }
         }

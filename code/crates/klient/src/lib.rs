@@ -6,6 +6,7 @@ uniffi::setup_scaffolding!();
 
 pub mod abgleich;
 pub mod api;
+pub mod ausgang;
 pub mod beziehung;
 pub mod dateien;
 pub mod eigeneswelcome;
@@ -70,7 +71,8 @@ pub async fn bereit() -> bool {
 /// Events for the UI (implemented in Swift/Kotlin; called from a background thread).
 #[uniffi::export(with_foreign)]
 pub trait Beobachter: Send + Sync {
-    /// The core locked itself (auto-lock); show the lock screen.
+    /// The core locked itself (auto-lock) or does so once the outbox is done (lock time
+    /// „sofort“, FE-13); show the lock screen.
     fn gesperrt(&self);
     /// Contacts, contact requests or groups changed.
     fn kontakte_geaendert(&self);
@@ -119,6 +121,9 @@ pub struct Klient {
     pub(crate) tippen: StdMutex<tippen::Tippzustand>,
     /// Chats with a background outbox worker running → „run again when done“ (BA-33 R).
     pub(crate) ausgang_laeuft: StdMutex<std::collections::HashMap<String, bool>>,
+    /// Background work under way and running attachment uploads (`ausgang.rs`, FE-13).
+    pub(crate) hintergrundarbeiten: std::sync::atomic::AtomicU32,
+    pub(crate) uploads: std::sync::atomic::AtomicU32,
 }
 
 impl Klient {
@@ -169,6 +174,8 @@ impl Klient {
             test_geraeteschluessel: StdMutex::new(None),
             tippen: StdMutex::new(tippen::Tippzustand::default()),
             ausgang_laeuft: StdMutex::new(Default::default()),
+            hintergrundarbeiten: Default::default(),
+            uploads: Default::default(),
         })
     }
 

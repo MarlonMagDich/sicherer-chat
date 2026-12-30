@@ -7,8 +7,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import de.marlonmagdich.chat.dienste.Ausgangsdienst
 import de.marlonmagdich.chat.dienste.Dienste
 import de.marlonmagdich.chat.logik.AppModell
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
@@ -48,9 +50,14 @@ class Anwendung : Application() {
         // Auto-lock: the core starts its timer when the app leaves the foreground.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStop(owner: LifecycleOwner) {
-                bereich.launch { app.hintergrund() }
+                val entsperrt = app.entsperrt
+                bereich.launch(Dispatchers.Main.immediate) {
+                    Ausgangsdienst.auswerten(this@Anwendung, app.hintergrund())
+                }
+                if (entsperrt) Ausgangsdienst.festhalten(this@Anwendung)
             }
             override fun onStart(owner: LifecycleOwner) {
+                Ausgangsdienst.beenden(this@Anwendung)
                 bereich.launch { app.vordergrund() }
                 if (app.pushFehler) Dienste.pushStarten(this@Anwendung)
                 if (app.pushAnmeldungFehlt) bereich.launch { app.pushAnmelden() }

@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
+use crate::ausgang::Ausgangsende;
 use crate::entsperren::{Passkeys, Plattformschluessel};
 use crate::fehler::Ergebnis;
 use crate::netz::{self, Direkt, Transport};
@@ -128,6 +130,8 @@ impl Klient {
         self.attrappe
             .store(false, std::sync::atomic::Ordering::Relaxed);
         self.hintergrund_beenden();
+        // Whoever holds the account or the relay while the network hangs gives it back now.
+        self.api.anhalten(true);
         self.relais.trennen().await;
         *self.kopplung.lock().expect("kopplung") = None;
         self.tippen
@@ -137,39 +141,42 @@ impl Klient {
         sperre::sperren(&mut *self.zustand.lock().await);
         // After closing the account: a connect that still got a token is void as well.
         self.relais.sperren().await;
+        self.api.anhalten(false);
     }
 
-    /// The app went to the background; locks after the chosen time (at once for „sofort“).
-    pub async fn hintergrund(self: Arc<Self>) {
+    /// The app went to the background: sends what is queued for at most `hoechstens_s` seconds
+    /// (FE-13, the platform keeps the process alive that long), then closes the relay and lets
+    /// Tor rest (BA-20: the OS suspends the app soon). Locks after the chosen time; „sofort“:
+    /// as soon as the outbox is done, the lock screen comes at once. Runs to its end even if the
+    /// caller goes away.
+    pub async fn hintergrund(self: Arc<Self>, hoechstens_s: u32) -> Ausgangsende {
         let (g, d) = self
             .sperre
             .lock()
             .expect("sperre")
             .hintergrund(Zeitpunkt::jetzt());
-        let k = Arc::clone(&self);
-        tokio::spawn(async move {
-            tokio::time::sleep(d).await;
-            if k.sperre
-                .lock()
-                .expect("sperre")
-                .faellig(g, Zeitpunkt::jetzt())
-                && k.ist_offen().await
-            {
-                k.sperren().await;
-                if let Some(b) = &k.beobachter {
-                    b.gesperrt();
-                }
-            }
-        });
-        if d.is_zero() {
-            self.sperren().await;
-        }
-        // BA-20: the OS suspends the app soon; close the relay (it would die silently, a dead
-        // Tor circuit even without a close) and let Arti go dormant. Pushes wake the app
-        // (`geweckt`), the foreground reconnects (`vordergrund`).
         self.vorne.store(false, Ordering::SeqCst);
-        self.relais.trennen().await;
-        self.tor_ruhen(true);
+        if !d.is_zero() {
+            let k = Arc::clone(&self);
+            tokio::spawn(async move {
+                tokio::time::sleep(d).await;
+                if k.sperre
+                    .lock()
+                    .expect("sperre")
+                    .faellig(g, Zeitpunkt::jetzt())
+                    && k.ist_offen().await
+                {
+                    k.sperren().await;
+                    if let Some(b) = &k.beobachter {
+                        b.gesperrt();
+                    }
+                }
+            });
+        }
+        let frist = Duration::from_secs(hoechstens_s.into());
+        tokio::spawn(async move { self.hintergrund_abschliessen(g, d.is_zero(), frist).await })
+            .await
+            .unwrap_or(Ausgangsende::Fertig)
     }
 
     /// The app is in the foreground again; true if it is locked now (show the lock screen).
@@ -184,6 +191,7 @@ impl Klient {
             self.sperren().await;
         }
         self.vorne.store(true, Ordering::SeqCst);
+        self.api.anhalten(false);
         self.tor_ruhen(false);
         let gesperrt = !self.ist_offen().await;
         if !gesperrt && let Some(k) = self.selbst.upgrade() {
@@ -203,12 +211,11 @@ impl Klient {
         if !self.ist_offen().await {
             return Ok(true);
         }
-        self.tor_ruhen(false);
+        let arbeit = self.hintergrundarbeit();
         let r = self.synchronisieren_mit_eingang().await;
-        if !self.im_vordergrund() {
-            self.relais.trennen().await;
-            self.tor_ruhen(true);
-        }
+        self.vermerk_auffrischen().await;
+        drop(arbeit);
+        self.ruhen(false).await;
         r.map(|neu| !neu.is_empty())
     }
 }

@@ -172,13 +172,13 @@ async fn automatische_sperre() {
     let g = s.konto("cara").await;
     let k = g.k.clone();
     // 15 min default: background + foreground right away stays open.
-    k.clone().hintergrund().await;
+    k.clone().hintergrund(20).await;
     assert!(!k.vordergrund().await);
     // Sofort: locks when going to the background.
     let mut e = k.einstellungen().await.unwrap();
     e.sperrzeit = Sperrzeit::Sofort;
     k.einstellungen_setzen(e).await.unwrap();
-    k.clone().hintergrund().await;
+    k.clone().hintergrund(20).await;
     assert!(!k.ist_offen().await);
     assert!(k.vordergrund().await);
     // The setting survives unlocking.

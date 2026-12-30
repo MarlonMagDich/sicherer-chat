@@ -14,6 +14,7 @@ import de.marlonmagdich.chat.logik.Tippdrossel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -25,6 +26,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.klient.Ausgangsende
 import uniffi.klient.Klient
 import uniffi.klient.Quittungseinstellung
 import uniffi.klient.Sendestatus
@@ -321,6 +323,26 @@ class SignaleTest {
         AppModell.Konfiguration(server = "http://127.0.0.1:9", onion = null, verzeichnis = Files.createTempDirectory("signale").toFile()),
         bereich,
     ).also { SignalKlient.setzen(it, "setKlient", Klient::class.java, k) }
+
+    /** FE-13: the job joins the running end of the app; later runs try again; without a core only the note counts. */
+    @Test
+    fun ausgangImHintergrund() = begrenzt {
+        val k = SignalKlient().apply {
+            ausgangsperre = CompletableDeferred()
+            ausgangsende = Ausgangsende.SPAETER
+        }
+        val a = appMit(k)
+        val ende = async(Dispatchers.Unconfined) { a.hintergrund() }
+        val job = async(Dispatchers.Unconfined) { a.ausgangNachholen() }
+        assertFalse(ende.isCompleted || job.isCompleted)
+        k.ausgangsperre!!.complete(Unit)
+        assertEquals(Ausgangsende.SPAETER, ende.await())
+        assertEquals(Ausgangsende.SPAETER, job.await())
+        assertEquals("joined, no second attempt", 0, k.nachgeholt)
+        k.ausgangsende = Ausgangsende.FERTIG
+        assertEquals(Ausgangsende.FERTIG, a.ausgangNachholen())
+        assertEquals(1, k.nachgeholt)
+    }
 
     /** BA-37: stored chats stand there while the fetch still runs; the new text comes only after it, also after a failed one. */
     @Test

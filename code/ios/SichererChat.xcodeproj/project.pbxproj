@@ -27,6 +27,7 @@
 		5F0ADD908C1A8800FDC6EF36 /* EinstellungenSicherheit.swift in Sources */ = {isa = PBXBuildFile; fileRef = B346F759980FCE041A6CF463 /* EinstellungenSicherheit.swift */; };
 		62E6AE7721D45E510FB9A2EB /* Klient in Frameworks */ = {isa = PBXBuildFile; productRef = 421A872054F6C0BF605327E0 /* Klient */; };
 		72B2D98D3DA4511244EBCC6B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EAB5BA4975A44DE0345A6171 /* PrivacyInfo.xcprivacy */; };
+		76A8FC327CEC826D4C885951 /* Ausgangsdienst.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF90694FB76C64D21C41CDC1 /* Ausgangsdienst.swift */; };
 		7A6278FFF879121FAB35C738 /* Gestaltung.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93C9FF9915AC537CF6570637 /* Gestaltung.swift */; };
 		7C136C0188683FDC0109754D /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823C443BE8A633D0FB97AE3A /* Chat.swift */; };
 		7D7A4F0E830A4AA0EB4A269A /* EinstellungenTor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8F2BF3AF1897CEEE1FAEB69 /* EinstellungenTor.swift */; };
@@ -99,6 +100,7 @@
 		EFCC8103DD47E6BED8427EB5 /* EinstellungenBenachrichtigungen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenBenachrichtigungen.swift; sourceTree = "<group>"; };
 		FB11A84C36548834E652F834 /* Einfuehrung.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einfuehrung.swift; sourceTree = "<group>"; };
 		FD4AD801E976DF0D38417F3D /* SichererChatUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SichererChatUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		FF90694FB76C64D21C41CDC1 /* Ausgangsdienst.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ausgangsdienst.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -162,6 +164,7 @@
 			children = (
 				108E93F7BA3F63B0FA158163 /* AppDelegate.swift */,
 				78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */,
+				FF90694FB76C64D21C41CDC1 /* Ausgangsdienst.swift */,
 				E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */,
 				056E355948193ECE189EF4DD /* Passkeydienst.swift */,
 				A7B3179362E90B8692FCEDE9 /* QrScanner.swift */,
@@ -327,6 +330,7 @@
 			files = (
 				C26C3AB30E9A4FEC36A7F818 /* AppDelegate.swift in Sources */,
 				11748BBA93DE003FE096A83D /* Attestierungsdienst.swift in Sources */,
+				76A8FC327CEC826D4C885951 /* Ausgangsdienst.swift in Sources */,
 				EFA74F106DE81E1B1F0AC842 /* Bildschutz.swift in Sources */,
 				7C136C0188683FDC0109754D /* Chat.swift in Sources */,
 				0061E8F049C7F7B414CA9D6B /* ChatAnhang.swift in Sources */,

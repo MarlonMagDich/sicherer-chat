@@ -8,6 +8,7 @@ import de.marlonmagdich.chat.dienste.Pushdienst
 import de.marlonmagdich.chat.logik.Benachrichtigungen
 import org.robolectric.Shadows
 import de.marlonmagdich.chat.logik.Benachrichtigungston
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,6 +98,24 @@ class BenachrichtigungenTest {
         assertFalse(still.shouldVibrate())
         val n = Shadows.shadowOf(nm).allNotifications.last()
         assertEquals("Neue Nachricht", n.extras.getString(Notification.EXTRA_TEXT))
+    }
+
+    /** FE-14: closed or locked app: shown before the fetch, however long that takes. App open: the core decides. */
+    @Test
+    fun mitteilungVorDemAbholen() = runBlocking {
+        Shadows.shadowOf(c).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val nm = Shadows.shadowOf(c.getSystemService(NotificationManager::class.java))
+        var beimAbholen = -1
+        Pushdienst.empfangen(c, offenImBild = false) { beimAbholen = nm.size(); false }
+        assertEquals("there before the fetch", 1, beimAbholen)
+        assertEquals(1, nm.size())
+        c.getSystemService(NotificationManager::class.java).cancelAll()
+
+        Pushdienst.empfangen(c, offenImBild = true) { beimAbholen = nm.size(); false }
+        assertEquals(0, beimAbholen)
+        assertEquals("nothing new", 0, nm.size())
+        Pushdienst.empfangen(c, offenImBild = true) { true }
+        assertEquals(1, nm.size())
     }
 
     @Test
