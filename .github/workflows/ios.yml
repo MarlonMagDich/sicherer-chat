@@ -3,18 +3,11 @@
 # and screenshots are uploaded only on manual dispatch with `eintrag: true` (never submitted for review).
 # Secrets come from the vault via code/werkzeuge/github-secrets.sh: APPLE_TEAM_ID, ASC_KEY_ID,
 # ASC_ISSUER_ID, ASC_KEY_P8. Without them the job stops after the checks with a notice.
+# No automatic start (FE-11, D-42): dispatch only after Android and Android-Tests are green for the
+# same shared code. The automatic gate (`freigabe`) comes with BA-36.
 name: iOS
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "code/ios/**"
-      - "code/crates/**"
-      - "code/Cargo.lock"
-      - "code/build/ios.sh"
-      - "code/build/bindings.sh"
-      - ".github/workflows/ios.yml"
   workflow_dispatch:
     inputs:
       eintrag:

@@ -1,19 +1,11 @@
 # iOS app (BA-22/T10): Rust core as XCFramework, Xcode build, ChatKern package tests and
 # XCUITest UI tests (registration, message, one-time view) on iPhone SE and a 6.9″ simulator
 # against a local test server (code/build/testumgebung.sh). No secrets needed.
+# No automatic start (FE-11, D-42): dispatch only after Android-Tests is green for the same shared
+# code; becomes a part of ios.yml with BA-36.
 name: iOS-Tests
 
 on:
-  push:
-    paths:
-      - "code/ios/**"
-      - "code/crates/**"
-      - "code/Cargo.lock"
-      - "code/build/ios*.sh"
-      - "code/build/bindings.sh"
-      - "code/build/testumgebung.sh"
-      - "code/build/ios_eintragsbilder.sh"
-      - ".github/workflows/ios-tests.yml"
   workflow_dispatch:
 
 permissions:
