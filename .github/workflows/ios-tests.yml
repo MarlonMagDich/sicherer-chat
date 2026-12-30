@@ -1,12 +1,17 @@
 # iOS app (BA-22/T10): Rust core as XCFramework, Xcode build, ChatKern package tests and
 # XCUITest UI tests (registration, message, one-time view) on iPhone SE and a 6.9″ simulator
 # against a local test server (code/build/testumgebung.sh). No secrets needed.
-# No automatic start (FE-11, D-42): dispatch only after Android-Tests is green for the same shared
-# code; becomes a part of ios.yml with BA-36.
+# Only called by ios.yml after its job `freigabe` (Android green, D-42); tests alone: dispatch ios.yml
+# with `nur_tests: true`.
 name: iOS-Tests
 
 on:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      commit:
+        description: "The commit checked by `freigabe`"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -24,6 +29,8 @@ jobs:
         working-directory: code
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
 
       - name: Cache cargo (restore)
         id: cargo-cache

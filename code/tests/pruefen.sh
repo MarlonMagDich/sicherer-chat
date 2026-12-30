@@ -39,6 +39,7 @@ schritt() {
 schritt "produktname" bash tests/name_pruefen.sh
 schritt "web-client aus" bash tests/web_aus_pruefen.sh
 schritt "apple erst nach android" python3 tests/apple_start_pruefen.py
+schritt "apple freigabe" python3 tests/apple_freigabe_test.py
 knotenpaket="$protokoll/pkg-node"
 schritt "cargo fmt" cargo fmt --all --check
 schritt "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings

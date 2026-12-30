@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""FE-11/D-42: no workflow may start a macOS job on its own (push, tag, schedule, ...) unless the
-job depends (directly or via others) on the Linux job `freigabe`, which checks the Android runs."""
+"""FE-11/D-42: `ios.yml` is the only Apple entry point, also by hand, and each of its macOS jobs depends
+(directly or via others) on the Linux job `freigabe`, which runs werkzeuge/apple_freigabe.py. Other
+workflows with macOS jobs may only be called."""
 import pathlib
 import sys
 
 import yaml
 
-VON_HAND = {"workflow_dispatch", "workflow_call"}
+EINSTIEG = "ios.yml"
 
 
 def ausloeser(ablauf):
@@ -21,6 +22,17 @@ def braucht_freigabe(jobs, name, gesehen=()):
                for n in needs)
 
 
+def umgeht(job):
+    """`if: always()` and the like start a job although `freigabe` failed."""
+    return any(f in str(job.get("if", "")) for f in ("always(", "failure(", "cancelled("))
+
+
+def prueft_android(job):
+    """The job runs the gate script and its failure counts."""
+    schritte = [s for s in job.get("steps", []) if "werkzeuge/apple_freigabe.py" in str(s.get("run", ""))]
+    return bool(schritte) and not any("continue-on-error" in x or "if" in x for x in (job, *schritte))
+
+
 def verstoesse(ablaeufe):
     """ablaeufe: {file name: parsed workflow} -> list of messages."""
     def apple(job):
@@ -31,12 +43,19 @@ def verstoesse(ablaeufe):
 
     funde = []
     for datei, ablauf in ablaeufe.items():
-        automatisch = ausloeser(ablauf) - VON_HAND
-        if not automatisch:
+        jobs = ablauf["jobs"]
+        mac = [name for name, job in jobs.items() if apple(job)]
+        starts = sorted(ausloeser(ablauf) - {"workflow_call"})
+        if not mac or not starts:
             continue
-        for name, job in ablauf["jobs"].items():
-            if apple(job) and not braucht_freigabe(ablauf["jobs"], name):
-                funde.append(f"{datei}: macOS job '{name}' starts on {sorted(automatisch)} without 'freigabe'")
+        if datei != EINSTIEG:
+            funde.append(f"{datei}: macOS jobs {mac} start on {starts}; only {EINSTIEG} may")
+        if not prueft_android(jobs.get("freigabe", {})):
+            funde.append(f"{datei}: no job 'freigabe' that runs apple_freigabe.py")
+        for name in mac:
+            if not braucht_freigabe(jobs, name):
+                funde.append(f"{datei}: macOS job '{name}' does not depend on 'freigabe'")
+        funde += [f"{datei}: job '{name}' runs although 'freigabe' failed" for name, j in jobs.items() if umgeht(j)]
     return funde
 
 
@@ -45,12 +64,21 @@ def selbsttest():
     ruf = {"uses": "./.github/workflows/t.yml"}
     t = {"on": "workflow_call", "jobs": {"ui": mac}}
     linux = {"runs-on": "ubuntu-24.04"}
-    assert verstoesse({"a.yml": {True: {"push": None}, "jobs": {"x": mac}}})
-    assert verstoesse({"a.yml": {True: ["push"], "jobs": {"x": ruf}}, "t.yml": t})
-    assert not verstoesse({"a.yml": {True: {"workflow_dispatch": None}, "jobs": {"x": mac}}})
-    assert not verstoesse({"a.yml": {True: {"push": None}, "jobs": {"x": linux}}})
-    assert not verstoesse({"t.yml": t, "a.yml": {True: {"workflow_run": {}}, "jobs": {
-        "freigabe": linux, "tests": {**ruf, "needs": "freigabe"}, "tf": {**mac, "needs": ["tests"]}}}})
+    frei = {**linux, "steps": [{"run": "python3 code/werkzeuge/apple_freigabe.py --commit x"}]}
+    gut = {"freigabe": frei, "tests": {**ruf, "needs": "freigabe"}, "tf": {**mac, "needs": ["tests"]}}
+
+    def rot(jobs, datei="ios.yml", an="workflow_dispatch"):
+        return verstoesse({"t.yml": t, datei: {True: {an: None}, "jobs": jobs}})
+
+    assert not rot(gut) and not rot(gut, an="workflow_run")
+    assert not rot({"x": linux}, "a.yml", "push")
+    assert rot(gut, "a.yml")  # second entry point
+    assert rot({"x": mac}) and rot({"x": ruf}, an="push")  # no gate, also by hand
+    assert rot({**gut, "x": mac})  # one job beside the gate
+    assert rot({**gut, "freigabe": linux})  # gate checks nothing
+    assert rot({**gut, "freigabe": {**frei, "continue-on-error": True}})
+    assert rot({**gut, "tf": {**gut["tf"], "if": "always()"}})
+    assert verstoesse({"t.yml": {"on": ["workflow_call", "workflow_dispatch"], "jobs": {"ui": mac}}})
 
 
 if __name__ == "__main__":
