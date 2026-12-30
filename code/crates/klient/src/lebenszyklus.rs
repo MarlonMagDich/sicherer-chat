@@ -44,6 +44,33 @@ impl Klient {
         }
         // BA-33 R4: the slow connect runs without the account lock.
         let _ = self.ohne_sperre_verbinden().await;
+        self.relais_im_hintergrund_schliessen().await;
+    }
+
+    /// FE-11: a connect that ended after the app went to the background (outbox worker,
+    /// `relais_halten`, fetch after a queued event) must not leave the socket open: the server
+    /// would count the device as online and send no push.
+    pub(crate) async fn relais_im_hintergrund_schliessen(&self) {
+        // A running outbox worker closes it when done.
+        let ausgang_laeuft = !self
+            .ausgang_laeuft
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty();
+        if self.im_vordergrund() || ausgang_laeuft || !self.relais.ist_verbunden().await {
+            return;
+        }
+        {
+            // Under the account lock: never cuts off a fetch of `geweckt`. Locked: already closed.
+            let Ok(_konto) = self.offen().await else {
+                return;
+            };
+            self.relais.trennen().await;
+        }
+        // Back in the foreground meanwhile: its own connect may just have been closed.
+        if self.im_vordergrund() {
+            let _ = self.ohne_sperre_verbinden().await;
+        }
     }
 
     pub(crate) fn tor_ruhen(&self, ruhig: bool) {

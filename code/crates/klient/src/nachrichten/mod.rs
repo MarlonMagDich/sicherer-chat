@@ -559,6 +559,8 @@ impl Klient {
                 };
                 let Some(k) = schwach.upgrade() else { return };
                 let _ = k.hintergrund_schritt(ereignis).await;
+                // An event queued before going to the background still fetches (FE-11).
+                k.relais_im_hintergrund_schliessen().await;
             }
         });
         if let Some(alt) = self
@@ -705,14 +707,20 @@ impl Klient {
                     fehlversuche += 1;
                     continue;
                 }
-                let mut laeuft = k.ausgang_laeuft.lock().unwrap_or_else(|e| e.into_inner());
-                match laeuft.get_mut(&gruppe) {
-                    Some(nochmal) if *nochmal => *nochmal = false,
-                    _ => {
-                        laeuft.remove(&gruppe);
-                        return;
+                {
+                    let mut laeuft = k.ausgang_laeuft.lock().unwrap_or_else(|e| e.into_inner());
+                    match laeuft.get_mut(&gruppe) {
+                        Some(nochmal) if *nochmal => {
+                            *nochmal = false;
+                            continue;
+                        }
+                        _ => {
+                            laeuft.remove(&gruppe);
+                        }
                     }
                 }
+                k.relais_im_hintergrund_schliessen().await;
+                return;
             }
         });
     }

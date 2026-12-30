@@ -72,3 +72,60 @@ async fn sperren_verwirft_laufenden_verbindungsaufbau() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+/// FE-11: what the outbox still sends in the background must not leave the socket open (the
+/// server would count the device as online and send no push).
+#[tokio::test(flavor = "multi_thread")]
+async fn ausgang_im_hintergrund_schliesst_verbindung() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let qr = anna.k.eigener_kontakt_qr().await.unwrap();
+    let chat = bert.k.kontakt_qr_scannen(qr, false).await.unwrap().gruppe;
+    bert.k.clone().hintergrund().await;
+    let vorher = bert.k.einwuerfe_fuer_tests();
+    bert.k
+        .senden_im_hintergrund(chat, "Hallo".into(), false)
+        .await
+        .unwrap();
+    for _ in 0..200 {
+        if bert.k.einwuerfe_fuer_tests() > vorher {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(bert.k.einwuerfe_fuer_tests() > vorher, "message sent");
+    assert!(
+        warten_bis_verbunden(&bert.k, false).await,
+        "socket left open"
+    );
+}
+
+/// FE-11: a connect under way while the app goes to the background is closed again.
+#[tokio::test(flavor = "multi_thread")]
+async fn hintergrund_schliesst_laufenden_verbindungsaufbau() {
+    let s = Testserver::starten().await;
+    let (g, _, netz) = s.konto_beobachtet("dora").await;
+    assert!(warten_bis_verbunden(&g.k, true).await);
+    netz.kanal_anhalten.store(true, Ordering::SeqCst);
+    g.k.relais_trennen_fuer_tests().await;
+    assert!(!g.k.vordergrund().await);
+    for _ in 0..200 {
+        if netz.kanal_wartet.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        netz.kanal_wartet.load(Ordering::SeqCst),
+        "connect under way"
+    );
+
+    g.k.clone().hintergrund().await;
+    netz.kanal_anhalten.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        warten_bis_verbunden(&g.k, false).await,
+        "open in background"
+    );
+}
