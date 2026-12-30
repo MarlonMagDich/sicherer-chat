@@ -17,9 +17,9 @@ def lauf(sha, conclusion="success", status="completed"):
     return {"id": 1, "head_sha": sha, "status": status, "conclusion": conclusion}
 
 
-def frei(tests, release, nur_tests=False, gleich=lambda sha: sha == "neu"):
+def frei(tests, release, nebenzweig=False, gleich=lambda sha: sha == "neu"):
     laeufe = {af.TESTS: tests, af.RELEASE: release}
-    return all(ok for _, ok, _ in af.entscheide(nur_tests, laeufe.get, gleich))
+    return all(ok for _, ok, _ in af.entscheide(nebenzweig, laeufe.get, gleich))
 
 
 gruen = [lauf("neu")]
@@ -29,9 +29,16 @@ for schlecht in ([lauf("neu", "failure")], [lauf("neu", "cancelled")], [lauf("ne
                  [lauf("neu", "failure"), lauf("neu")]):  # the newest run decides
     assert not frei(schlecht, gruen), schlecht
     assert not frei(gruen, schlecht), schlecht
-    assert not frei(schlecht, gruen, nur_tests=True), schlecht
+    assert not frei(schlecht, gruen, nebenzweig=True), schlecht
+    # Outside main only a missing release run is accepted (D-42), never a red or unfinished one.
+    assert frei(gruen, schlecht, nebenzweig=True) == (schlecht in ([], [lauf("alt")])), schlecht
 assert frei([lauf("alt", "failure"), lauf("neu")], gruen)  # red for other inputs does not count
-assert frei(gruen, [], nur_tests=True)
+
+# `nur_tests` must not relax the gate: on main tests alone need the Android build as well.
+schritt = next(s for s in yaml.safe_load((WURZEL / ".github/workflows/ios.yml").read_text())["jobs"]["freigabe"]["steps"]
+               if "apple_freigabe.py" in s.get("run", ""))
+assert "nur_tests" not in str(schritt)
+assert schritt["env"]["NEBENZWEIG"] == "${{ github.ref != 'refs/heads/main' }}"
 
 # Which commits count as the same state: iOS-only change yes, shared or vendored code no, unknown no.
 with tempfile.TemporaryDirectory() as ordner:

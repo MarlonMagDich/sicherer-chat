@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 TESTS, RELEASE = "android-tests.yml", "android.yml"
+KEIN_LAUF = "kein Lauf mit diesem Android-Stand, bitte zuerst starten"
 # Everything the Android builds read; must contain the `paths` of both workflows (apple_freigabe_test.py).
 ANDROID_EINGABEN = [
     "code/android", "code/crates", "code/vendor", "code/Cargo.toml", "code/Cargo.lock",
@@ -28,12 +29,18 @@ def urteil(laeufe, gleich):
             if lauf["status"] != "completed":
                 return False, f"{ort} läuft noch"
             return lauf["conclusion"] == "success", f"{ort}: {lauf['conclusion']}"
-    return False, "kein Lauf mit diesem Android-Stand, bitte zuerst starten"
+    return False, KEIN_LAUF
 
 
-def entscheide(nur_tests, laeufe_von, gleich):
-    """-> [(workflow, ok, text)]; TestFlight needs both workflows, tests only Android-Tests."""
-    return [(w, *urteil(laeufe_von(w), gleich)) for w in ([TESTS] if nur_tests else [TESTS, RELEASE])]
+def entscheide(nebenzweig, laeufe_von, gleich):
+    """-> [(workflow, ok, text)]; both workflows must be green, also for tests only.
+
+    Outside main `android.yml` (the Play release) does not run, and Android-Tests builds the app there
+    (D-42): only a missing release run is accepted, a red or unfinished one still refuses."""
+    ergebnis = [(w, *urteil(laeufe_von(w), gleich)) for w in (TESTS, RELEASE)]
+    if nebenzweig and ergebnis[1][2] == KEIN_LAUF:
+        ergebnis[1] = (RELEASE, True, "kein Lauf, außerhalb von main nicht nötig (D-42)")
+    return ergebnis
 
 
 def git(*args):
@@ -60,14 +67,14 @@ def laeufe_von(workflow):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--commit", required=True)
-    p.add_argument("--nur-tests", action="store_true", help="no TestFlight: Android-Tests is enough")
+    p.add_argument("--nebenzweig", action="store_true", help="not main: a missing android.yml run is accepted")
     a = p.parse_args()
     wurzel = git("rev-parse", "--show-toplevel").stdout.strip()
     if git("-C", wurzel, "cat-file", "-e", f"{a.commit}^{{commit}}").returncode:
         sys.exit(f"Commit {a.commit} unbekannt")
-    ergebnis = entscheide(a.nur_tests, laeufe_von, gleiche_eingaben(a.commit, wurzel))
+    ergebnis = entscheide(a.nebenzweig, laeufe_von, gleiche_eingaben(a.commit, wurzel))
     for w, ok, text in ergebnis:
-        print(f"{'grün' if ok else 'NICHT grün'} – {w}: {text}")
+        print(f"{'ok' if ok else 'NICHT ok'} – {w}: {text}")
     frei = all(ok for _, ok, _ in ergebnis)
     print("Freigabe für Apple" if frei else "Keine Freigabe: erst Android fehlerfrei, dann Apple")
     sys.exit(not frei)

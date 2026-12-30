@@ -43,11 +43,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ github.sha }}
-          NUR_TESTS: ${{ inputs.nur_tests || github.ref != 'refs/heads/main' }}
+          NEBENZWEIG: ${{ github.ref != 'refs/heads/main' }}
         run: |
           set -o pipefail
-          if [ "$NUR_TESTS" = true ]; then nur=(--nur-tests); else nur=(); fi
-          python3 code/werkzeuge/apple_freigabe.py --commit "$COMMIT" "${nur[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$NEBENZWEIG" = true ]; then zweig=(--nebenzweig); else zweig=(); fi
+          python3 code/werkzeuge/apple_freigabe.py --commit "$COMMIT" "${zweig[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   tests:
     needs: freigabe
