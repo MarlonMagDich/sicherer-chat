@@ -52,7 +52,15 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
 
     var phase: Phase by mutableStateOf(Phase.Start)
         private set
-    var klient: Klient? by mutableStateOf(null)
+    private val klientZustand = mutableStateOf<Klient?>(null)
+    var klient: Klient?
+        get() = klientZustand.value
+        private set(k) {
+            klientZustand.value = k
+            chatliste = k?.let(::Chatliste)
+        }
+    /** Stored chats, read before the fetch (D-44); a new, empty one after every lock. */
+    var chatliste: Chatliste? by mutableStateOf(null)
         private set
     /** Bumped when contacts / any chat changed. */
     var kontakteStand by mutableIntStateOf(0)
@@ -139,6 +147,8 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     }
 
     private fun sperreZeigen() {
+        // No titles or previews stay in memory; a load still running ends in the old list.
+        chatliste = klient?.let(::Chatliste)
         // Already on the lock screen (event and return to the foreground can both report it).
         if (phase == Phase.Gesperrt && !wartetAufTor) return
         wartetAufTor = false
@@ -153,12 +163,12 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         wartetAufTor = false
         selbstGesperrt = false
         val e = versuch { k.einstellungen() }
-        phase = if (e?.einfuehrungOffen == true) Phase.Einfuehrung else Phase.Offen
+        // Before anything that fetches: a fetch holds the core's state lock until it is done.
+        chatliste?.laden()
         val schutz = bildschirmschutz
-        bereich.launch {
-            if (schutz != null) versuch { k.schutzstatusSetzen(schutz) }
-            allesAbrufen(k)
-        }
+        // Counted before the phase changes, so the list never shows the old texts for a moment.
+        abrufStarten(k) { if (schutz != null) versuch { k.schutzstatusSetzen(schutz) } }
+        phase = if (e?.einfuehrungOffen == true) Phase.Einfuehrung else Phase.Offen
         pushAnmelden()
     }
 
@@ -241,15 +251,14 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         val k = klient ?: return
         if (phase != Phase.Offen) return
         val offen = sicht.offenerChat
-        bereich.launch {
+        // The message may be in any chat, also when one is open.
+        abrufStarten(k) {
             versuch {
                 if (offen != null) {
                     k.chatNeuLaden(offen)
                     getipptGeladen = offen
                 }
             }
-            // The message may be in any chat, also when one is open.
-            allesAbrufen(k)
         }
     }
 
@@ -258,12 +267,18 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     /** A full fetch after unlocking or a notification tap runs: the chat list shows it (FE-10). */
     val wirdAbgerufen: Boolean get() = abrufe > 0
 
-    private suspend fun allesAbrufen(k: Klient) {
+    /** [zuerst], then the full fetch; the list is read again before [wirdAbgerufen] ends, also after a failed fetch. */
+    private fun abrufStarten(k: Klient, zuerst: suspend () -> Unit) {
+        val liste = chatliste
         abrufe++
-        try {
-            versuch { k.synchronisieren() }
-        } finally {
-            abrufe--
+        bereich.launch {
+            try {
+                zuerst()
+                versuch { k.synchronisieren() }
+                liste?.laden()
+            } finally {
+                abrufe--
+            }
         }
     }
 
