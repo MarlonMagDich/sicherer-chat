@@ -45,10 +45,21 @@ struct Pulsprobe: View {
             Text(verbatim: "·").accessibilityIdentifier(reduziert ? "bewegung-reduziert" : "bewegung-normal")
             Geruest(art: .zeilen)
             Blase(n: nachricht, gruppe: false, modell: modell).accessibilityIdentifier("sendende-blase")
+            // Chat list row: skeleton, preview loading, loaded; the UI test compares their heights (BA-37).
+            GeruestChatzeile(breiten: [0.4, 0.7]).accessibilityIdentifier("zeile-geruest")
+            ChatZeileAnsicht(c: zeile, laedt: true).accessibilityIdentifier("zeile-laedt")
+            ChatZeileAnsicht(c: zeile).accessibilityIdentifier("zeile-geladen")
             Spacer()
         }
         .padding()
         .background(Color.hintergrund)
+    }
+
+    private var zeile: Chatzeile {
+        var n = nachricht
+        n.text = "Bis morgen 👋🏽, und das ist länger als eine einzige Zeile auf jedem Telefon"
+        return Chatzeile(gruppe: "probe", titel: "anna", art: .kontakt, letzte: n, ungelesen: 1, aktivitaetMs: 1,
+                         pausiert: false, beendet: false, gestoert: false, ohneBildschirmschutz: [])
     }
 }
 #endif
@@ -85,6 +96,52 @@ struct Geruest: View {
             }
             .frame(height: 40)
         }
+    }
+}
+
+/// Bar in place of one text line in `stil`: as high as that line, so nothing moves when the text comes.
+struct Geruestzeile: View {
+    let breite: Double
+    let stil: Font
+
+    var body: some View {
+        Text(verbatim: " ").font(stil).lineLimit(1).hidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay {
+                GeometryReader { g in
+                    RoundedRectangle(cornerRadius: 4).fill(Color.rand)
+                        .frame(width: g.size.width * breite, height: 12)
+                        .frame(maxHeight: .infinity, alignment: .center)
+                }
+            }
+    }
+}
+
+/// Skeleton of the chat list: separate list rows with the geometry of the real ones
+/// (`ChatZeileAnsicht`, BA-37). VoiceOver reads the first one only.
+struct GeruestChats: View {
+    var body: some View {
+        ForEach(Array(Geruestart.zeilen.kacheln.enumerated()), id: \.offset) { i, breiten in
+            GeruestChatzeile(breiten: breiten)
+                .listRowBackground(Color.hintergrund)
+                .accessibilityIdentifier("geruest")
+                .accessibilityHidden(i > 0)
+        }
+    }
+}
+
+struct GeruestChatzeile: View {
+    let breiten: [Double]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Geruestzeile(breite: breiten[0], stil: .body.weight(.semibold))
+            Geruestzeile(breite: breiten[1], stil: .info)
+        }
+        .padding(.vertical, 4)
+        .pulsieren()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Geruestart.text)
     }
 }
 
