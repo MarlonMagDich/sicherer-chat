@@ -7,11 +7,13 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import de.marlonmagdich.chat.ansichten.Blase
+import de.marlonmagdich.chat.ansichten.Hauptansicht
 import de.marlonmagdich.chat.ansichten.EntsperrenAnsicht
 import de.marlonmagdich.chat.ansichten.QuittungKarte
 import de.marlonmagdich.chat.ansichten.QuittungenGlobal
@@ -22,6 +24,7 @@ import de.marlonmagdich.chat.logik.ChatModell
 import de.marlonmagdich.chat.logik.Geruestart
 import de.marlonmagdich.chat.logik.Quittungstexte
 import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +33,8 @@ import org.junit.Before
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import uniffi.klient.Chatart
+import uniffi.klient.Klient
 import uniffi.klient.Sendestatus
 import uniffi.klient.TorPhase
 import uniffi.klient.TorStatus
@@ -73,6 +78,55 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
             }
         }
         assertEquals(3, regel.onAllNodes(hasContentDescription("Wird geladen")).fetchSemanticsNodes().size)
+    }
+
+    private fun textDa(text: String) = regel.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    private fun lage(tag: String) = regel.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+    /** BA-37: skeleton, preview loading, loaded: never two at once, and no row moves or changes height. */
+    @Test
+    fun chatlisteLaden() {
+        val alt = listOf(
+            SignalKlient.chat("Familie", "Bis morgen 👋🏽", 5uL, art = Chatart.GRUPPE),
+            SignalKlient.chat("anna", "Eine längere Nachricht, die auf keinem Telefon in eine einzige Zeile passt, auch nicht quer", 4uL),
+            SignalKlient.chat("ben 🎉", "Hallo", 3uL, 2u),
+            SignalKlient.chat("mia", null, 2uL),
+        )
+        val sperre = CompletableDeferred<Unit>()
+        SignalKlient.setzen(app, "setKlient", Klient::class.java, k)
+        k.abrufsperre = sperre
+        runBlocking { app.entsperrt() }
+        bild("chatliste-geruest") { Hauptansicht(app) }
+        assertTrue(da("geruest"))
+        assertFalse(textDa("Noch keine Chats"))
+        val geruest = lage("geruest")
+        k.neueChats = alt
+        sperre.complete(Unit)
+        regel.waitUntil(5_000) { da("chat-mia") }
+        assertFalse(da("geruest"))
+        val zeilen = alt.map { "chat-${it.titel}" }
+        val abstand = lage(zeilen[1]).top - lage(zeilen[0]).top
+        assertEquals("skeleton as high as the four rows", geruest.height, 4 * abstand, 1f)
+        assertEquals(geruest.top, lage(zeilen[0]).top, 0f)
+
+        // Next opening: rows with loading message lines, then the texts; the second chat got a message.
+        val offen = CompletableDeferred<Unit>()
+        k.abrufsperre = offen
+        k.neueChats = alt.map { if (it.titel == "anna") it.copy(ungelesen = 1u) else it }
+        app.mitteilungGetippt()
+        regel.waitForIdle()
+        speichern("chatliste-vorschau-laedt")
+        assertFalse(da("geruest"))
+        assertFalse(textDa("Hallo"))
+        assertTrue(textDa("ben 🎉"))
+        assertEquals(4, regel.onAllNodes(hasContentDescription("Nachricht wird geladen")).fetchSemanticsNodes().size)
+        val vorher = zeilen.map(::lage)
+        offen.complete(Unit)
+        regel.waitUntil(5_000) { textDa("Hallo") }
+        speichern("chatliste-geladen")
+        assertEquals(0, regel.onAllNodes(hasContentDescription("Nachricht wird geladen")).fetchSemanticsNodes().size)
+        assertEquals(vorher, zeilen.map(::lage))
+        vorher.zipWithNext { a, b -> assertEquals("equal row heights", abstand, b.top - a.top, 1f) }
     }
 
     /** The motion setting changes both ways while the screen stays composed. */
