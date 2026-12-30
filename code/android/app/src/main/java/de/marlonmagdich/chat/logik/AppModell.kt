@@ -5,16 +5,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import uniffi.klient.Attestierung
+import uniffi.klient.Ausgangsende
 import uniffi.klient.Beobachter
 import uniffi.klient.Klient
 import uniffi.klient.Passkeys
 import uniffi.klient.Plattformschluessel
 import uniffi.klient.TorPhase
 import uniffi.klient.TorStatus
+import uniffi.klient.ausgangOffen
 import java.io.File
 
 /**
@@ -23,6 +27,11 @@ import java.io.File
  * callbacks) to reload. All state is Compose snapshot state and is changed on the main thread.
  */
 class AppModell(val konfiguration: Konfiguration, private val bereich: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) {
+
+    companion object {
+        /** Time limit for the outbox in the background; an expedited job runs at least 1 minute. */
+        private const val AUSGANG_S = 45u
+    }
 
     sealed interface Phase {
         /** Core is being opened, Tor bootstraps. */
@@ -308,10 +317,30 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     }
 
     /** App went to the background (auto-lock timer runs in the core). */
-    suspend fun hintergrund() {
+    suspend fun hintergrund(): Ausgangsende {
         selbstGesperrt = false
-        versuch { klient?.hintergrund() }
+        val k = klient ?: return Ausgangsende.FERTIG
+        val lauf = bereich.async { versuch { k.hintergrund(AUSGANG_S) } ?: Ausgangsende.FERTIG }
+        hintergrundlauf = lauf
+        return lauf.await()
     }
+
+    /** The core finishing the outbox after [hintergrund] (FE-13). */
+    private var hintergrundlauf: Deferred<Ausgangsende>? = null
+
+    /**
+     * For the job that keeps the process alive: joins the running [hintergrund], else tries the
+     * outbox again. New process (keys gone): only whether a message still waits.
+     */
+    suspend fun ausgangNachholen(): Ausgangsende {
+        hintergrundlauf?.let { if (it.isActive) return it.await() }
+        val k = klient
+            ?: return if (versuch { ausgangOffen(konfiguration.verzeichnis.path) } == true) Ausgangsende.MELDEN else Ausgangsende.FERTIG
+        return versuch { k.ausgangNachholen(AUSGANG_S) } ?: Ausgangsende.FERTIG
+    }
+
+    /** Unlocked as far as the user sees (also while Tor is still starting). */
+    val entsperrt: Boolean get() = phase == Phase.Offen || phase == Phase.Einfuehrung || wartetAufTor
 
     /**
      * App visible again: lock screen if the auto-lock time passed. On the lock screen the core

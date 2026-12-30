@@ -78,7 +78,10 @@ class Pushdienst : FirebaseMessagingService() {
         }
 
         /** Notification „Neue Nachricht“ (content-free, like the iOS APNs text). */
-        fun zeigen(c: Context) {
+        fun zeigen(c: Context) = mitteilen(c, 1, "Neue Nachricht")
+
+        /** Content-free notification [id] with a fixed [text]; a repeat of a visible one stays silent. */
+        internal fun mitteilen(c: Context, id: Int, text: String, wiederholt: Boolean = false) {
             if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             val nm = c.getSystemService(NotificationManager::class.java)
             val kanal = kanalAnlegen(c, nm)
@@ -89,13 +92,15 @@ class Pushdienst : FirebaseMessagingService() {
             val n = NotificationCompat.Builder(c, kanal)
                 .setSmallIcon(R.drawable.ic_benachrichtigung)
                 .setContentTitle(c.getString(R.string.app_name))
-                .setContentText("Neue Nachricht")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setOnlyAlertOnce(wiederholt)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(oeffnen)
                 .build()
             try {
-                NotificationManagerCompat.from(c).notify(1, n)
+                NotificationManagerCompat.from(c).notify(id, n)
             } catch (_: SecurityException) {
             }
         }
