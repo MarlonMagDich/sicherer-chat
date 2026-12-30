@@ -35,6 +35,7 @@ extension View {
 struct Pulsprobe: View {
     @Environment(\.accessibilityReduceMotion) private var reduziert
     @State private var modell = ChatModell(klient: Klient(noHandle: .init()), gruppe: "probe")
+    @State private var hoehen: [CGFloat] = [0, 0, 0]
     private let nachricht = NachrichtAnsicht(
         id: "probe", eigen: true, text: "Wird gerade gesendet", zeitMs: 1, zustand: nil, sendestatus: .sendet,
         absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false, geoeffnet: false,
@@ -46,13 +47,20 @@ struct Pulsprobe: View {
             Geruest(art: .zeilen)
             Blase(n: nachricht, gruppe: false, modell: modell).accessibilityIdentifier("sendende-blase")
             // Chat list row: skeleton, preview loading, loaded; the UI test compares their heights (BA-37).
-            GeruestChatzeile(breiten: [0.4, 0.7]).accessibilityIdentifier("zeile-geruest")
-            ChatZeileAnsicht(c: zeile(ungelesen: 0), laedt: true).accessibilityIdentifier("zeile-laedt")
-            ChatZeileAnsicht(c: zeile(ungelesen: 1)).accessibilityIdentifier("zeile-geladen")
+            // Layout heights: accessibility frames only span the visible parts, a bar is lower than its line.
+            gemessen(0, GeruestChatzeile(breiten: [0.4, 0.7]))
+            gemessen(1, ChatZeileAnsicht(c: zeile(ungelesen: 0), laedt: true))
+            gemessen(2, ChatZeileAnsicht(c: zeile(ungelesen: 1)))
+            Text(verbatim: hoehen.map { String(format: "%.2f", Double($0)) }.joined(separator: " "))
+                .accessibilityIdentifier("zeilenhoehen")
             Spacer()
         }
         .padding()
         .background(Color.hintergrund)
+    }
+
+    private func gemessen(_ i: Int, _ ansicht: some View) -> some View {
+        ansicht.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hoehen[i] = $0 }
     }
 
     private func zeile(ungelesen: UInt32) -> Chatzeile {
