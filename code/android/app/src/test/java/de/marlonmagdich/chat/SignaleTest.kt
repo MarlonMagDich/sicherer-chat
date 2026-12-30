@@ -399,10 +399,10 @@ class SignaleTest {
             val oeffnen = launch(Dispatchers.Unconfined) { a.entsperrt() }
             assertTrue("held in the first read", oeffnen.isActive)
             val stand = a.sperrStand
-            if (reset) SignalKlient.setzen(a, "setKlient", Klient::class.java, SignalKlient()) else a.meldenGesperrt()
+            if (reset) a.zurueckgesetzt("weg") else a.meldenGesperrt()
             sperre.complete(Unit)
             oeffnen.join()
-            assertEquals(if (reset) vorher else AppModell.Phase.Gesperrt, a.phase)
+            assertEquals(if (reset) AppModell.Phase.Willkommen else AppModell.Phase.Gesperrt, a.phase)
             if (!reset) assertEquals("fresh lock screen", stand + 1, a.sperrStand)
             assertEquals("no fetch", 0, k.abrufe)
             assertFalse(a.wirdAbgerufen)
@@ -413,6 +413,7 @@ class SignaleTest {
                 assertEquals(AppModell.Phase.Offen, a.phase)
                 assertEquals(1, k.abrufe)
             }
+            if (reset) a.klient?.close()
         }
     }
 

@@ -380,8 +380,9 @@ final class SignaleTests: XCTestCase {
     }
 
     @MainActor private func appMit(_ k: FalscherKlient) -> AppModell {
-        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil,
-                                               verzeichnis: FileManager.default.temporaryDirectory))
+        let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("signale-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: ordner) }
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil, verzeichnis: ordner))
         a.klient = k
         return a
     }
@@ -465,10 +466,10 @@ final class SignaleTests: XCTestCase {
                 let oeffnen = Task { await a.entsperrt() }
                 await bis { k.listenlesungen == 1 }
                 let stand = a.sperrStand
-                if reset { a.klient = FalscherKlient() } else { a.meldenGesperrt() }
+                if reset { a.zurueckgesetzt(hinweis: "weg") } else { a.meldenGesperrt() }
                 k.listensperre = false
                 await oeffnen.value
-                XCTAssertEqual(a.phase, reset ? vorher : .gesperrt)
+                XCTAssertEqual(a.phase, reset ? .willkommen : .gesperrt)
                 if !reset { XCTAssertEqual(a.sperrStand, stand + 1, "fresh lock screen") }
                 XCTAssertEqual(k.abrufe, 0, "no fetch")
                 XCTAssertFalse(a.wirdAbgerufen)
