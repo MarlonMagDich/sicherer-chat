@@ -112,6 +112,11 @@ public final class AppModell {
 
     public func zu(_ p: Phase) { phase = p }
 
+    #if DEBUG
+    /// UI test of the chat list (`Listenprobe`): a fake core instead of `starten`.
+    public func probe(_ k: Klient) { klient = k }
+    #endif
+
     /// Unlocked before Tor is up (AE-23): the lock screen shows „Entsperrt – Tor wird aufgebaut…“
     /// until `meldenTor` opens the app.
     public private(set) var wartetAufTor = false

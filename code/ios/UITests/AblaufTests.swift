@@ -70,6 +70,79 @@ final class AblaufTests: XCTestCase {
         try pulsPruefen(reduziert: true, "on from the start")
     }
 
+    /// BA-37: the production list while a fetch is held: skeleton or chats, never both, and no row moves;
+    /// pull-to-refresh keeps the texts.
+    func testChatlisteBeimAbruf() throws {
+        app.launchEnvironment["CHAT_LISTE"] = "1"
+        app.launch()
+        let stand = app.staticTexts["probe-stand"]
+        func warten(_ text: String) {
+            let da = expectation(for: NSPredicate(format: "label == %@", text), evaluatedWith: stand)
+            wait(for: [da], timeout: 15)
+        }
+        func anzahl(_ text: String) -> Int {
+            app.cells.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).count
+        }
+        func zeilen() -> [CGRect] { app.cells.allElementsBoundByIndex.map(\.frame).sorted { $0.minY < $1.minY } }
+        func gleich(_ a: [CGRect], _ b: [CGRect], _ fall: String) {
+            XCTAssertEqual(a.count, b.count, fall)
+            for (x, y) in zip(a, b) {
+                XCTAssertEqual(x.minY, y.minY, accuracy: 0.5, fall)
+                XCTAssertEqual(x.height, y.height, accuracy: 0.5, fall)
+            }
+        }
+        let geruest = app.descendants(matching: .any)["geruest"].firstMatch
+        let laden = app.descendants(matching: .any)["chats-laden"].firstMatch
+        let frei = app.buttons["probe-frei"]
+
+        // Nothing stored, first fetch held: only the skeleton.
+        warten("wartet 1")
+        XCTAssertTrue(geruest.waitForExistence(timeout: 5))
+        XCTAssertTrue(laden.exists, "FE-10 indicator during the full fetch")
+        XCTAssertEqual(anzahl("anna"), 0)
+        XCTAssertFalse(app.staticTexts["Noch keine Chats"].exists)
+        let leer = zeilen()
+        frei.tap()
+        warten("ruht 1")
+        XCTAssertTrue(laden.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(geruest.exists, "no skeleton next to chats")
+        XCTAssertGreaterThan(anzahl("Stand 1"), 0)
+        let geladen = zeilen()
+        XCTAssertEqual(geladen.count, 3)
+        gleich(Array(leer.prefix(1)), Array(geladen.prefix(1)), "first skeleton row and first chat")
+
+        // Full fetch with stored chats: rows stay, only the message lines load.
+        app.buttons["probe-voll"].tap()
+        warten("wartet 2")
+        XCTAssertTrue(laden.waitForExistence(timeout: 5), "FE-10 indicator")
+        XCTAssertFalse(geruest.exists, "no skeleton next to chats")
+        XCTAssertGreaterThan(anzahl("anna"), 0)
+        XCTAssertGreaterThan(anzahl("Nachricht wird geladen"), 0)
+        XCTAssertEqual(anzahl("Stand"), 0)
+        gleich(zeilen(), geladen, "previews loading")
+        frei.tap()
+        warten("ruht 2")
+        XCTAssertTrue(laden.waitForNonExistence(timeout: 5))
+        XCTAssertGreaterThan(anzahl("Stand 2"), 0)
+        gleich(zeilen(), geladen, "texts back")
+
+        // Pull-to-refresh: the texts stay, the system indicator holds the rows down until the fetch ends.
+        let oben = app.cells.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        oben.press(forDuration: 0.1, thenDragTo: oben.withOffset(CGVector(dx: 0, dy: 350)))
+        warten("wartet 3")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertGreaterThan(anzahl("Stand 2"), 0, "texts stay visible")
+        XCTAssertEqual(anzahl("Nachricht wird geladen"), 0)
+        XCTAssertFalse(geruest.exists)
+        XCTAssertFalse(laden.exists, "one indicator only")
+        XCTAssertGreaterThan(zeilen()[0].minY, geladen[0].minY + 20, "refresh indicator above the rows")
+        frei.tap()
+        warten("ruht 3")
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertGreaterThan(anzahl("Stand 3"), 0)
+        gleich(zeilen(), geladen, "after the refresh")
+    }
+
     /// Sets the real accessibility setting of the simulator (no public API; the test runner lives in the
     /// same simulator as the app).
     private static func bewegungReduzieren(_ an: Bool) throws {
