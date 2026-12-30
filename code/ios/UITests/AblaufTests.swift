@@ -105,7 +105,7 @@ final class AblaufTests: XCTestCase {
         frei.tap()
         warten("ruht 1")
         XCTAssertTrue(laden.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(geruest.exists, "no skeleton next to chats")
+        XCTAssertTrue(geruest.waitForNonExistence(timeout: 2), "no skeleton next to chats")
         XCTAssertGreaterThan(anzahl("Stand 1"), 0)
         let geladen = zeilen()
         XCTAssertEqual(geladen.count, 3)

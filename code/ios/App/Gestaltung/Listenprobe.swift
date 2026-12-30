@@ -6,15 +6,18 @@ import SwiftUI
 /// UI test of the chat list during a fetch (`CHAT_LISTE=1`, BA-37): the production `ChatlisteAnsicht`
 /// over a fake core whose fetches wait for „frei“; „voll“ starts a full fetch as a notification tap does.
 struct Listenprobe: View {
+    // Both as state: SwiftUI may build this view again, they belong together.
     @State private var app: AppModell
-    private let ablauf: Listenablauf
+    @State private var ablauf: Listenablauf
 
     init() {
-        let a = AppModell(konfiguration: Start.konfiguration())
+        let a = AppModell(konfiguration: .init(
+            server: "http://127.0.0.1:9", onion: nil,
+            verzeichnis: FileManager.default.temporaryDirectory.appendingPathComponent("listenprobe")))
         let s = Listenablauf()
         a.probe(Listenklient(s))
         _app = State(initialValue: a)
-        ablauf = s
+        _ablauf = State(initialValue: s)
     }
 
     var body: some View {
