@@ -131,6 +131,10 @@ async fn sofort_gesperrt_an_der_obergrenze() {
     assert!(f.vermerkt());
     // Locked: a later attempt only repeats that something waits.
     assert_eq!(f.bert.k.ausgang_nachholen(1).await, Ausgangsende::Melden);
+    // So does opening and closing the app without unlocking.
+    assert!(f.bert.k.vordergrund().await);
+    let ende = f.bert.k.clone().hintergrund(1).await;
+    assert_eq!(ende, Ausgangsende::Melden);
     // The connect that was under way must not become an open socket.
     f.netz.kanal_anhalten.store(false, Ordering::SeqCst);
     f.bleibt_getrennt().await;
@@ -150,6 +154,28 @@ async fn obergrenze_entsperrt_spaeter_nachholen() {
     f.bleibt_getrennt().await;
     assert!(!f.vermerkt());
     assert!(f.bei_anna().await.contains(&"spaeter".into()));
+}
+
+/// A push sends what waits as well; the note for the notification follows.
+#[tokio::test(flavor = "multi_thread")]
+async fn push_sendet_und_raeumt_den_vermerk() {
+    let f = fall(false).await;
+    f.verbindung_anhalten().await;
+    f.senden("push").await;
+    let ende = f.bert.k.clone().hintergrund(1).await;
+    assert_eq!(ende, Ausgangsende::Spaeter);
+    f.netz.kanal_anhalten.store(false, Ordering::SeqCst);
+    // The reconnect delay after the failed connect applies to the fetch too.
+    for _ in 0..100 {
+        let _ = f.bert.k.geweckt().await;
+        if !f.vermerkt() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(!f.vermerkt());
+    f.bleibt_getrennt().await;
+    assert!(f.bei_anna().await.contains(&"push".into()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

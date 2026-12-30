@@ -198,6 +198,27 @@ impl Klient {
         (Rest::Leer, true)
     }
 
+    fn vermerkt(&self) -> bool {
+        self.verzeichnis.join(VERMERK).exists()
+    }
+
+    fn ende_gesperrt(&self) -> Ausgangsende {
+        if !self.ist_attrappe() && self.vermerkt() {
+            Ausgangsende::Melden
+        } else {
+            Ausgangsende::Fertig
+        }
+    }
+
+    /// After a fetch, which sends too: the note may be out of date.
+    pub(crate) async fn vermerk_auffrischen(&self) {
+        if self.vermerkt()
+            && let Ok((rest, _)) = self.ausgang_lesen().await
+        {
+            self.vermerken(rest == Rest::Nachrichten);
+        }
+    }
+
     async fn ausgangsende(&self, rest: Rest, upload_abgebrochen: bool) -> Ausgangsende {
         if upload_abgebrochen {
             // Not in the queue: no retry can send it.
@@ -228,7 +249,8 @@ impl Klient {
                 self.sperren().await;
             }
             self.ruhen(false).await;
-            return Ausgangsende::Fertig;
+            // Opened and closed without unlocking: the message still waits.
+            return self.ende_gesperrt();
         }
         if sofort && let Some(b) = &self.beobachter {
             // The lock screen comes at once, the keys go when the outbox is done.
@@ -270,11 +292,7 @@ impl Klient {
             return Ausgangsende::Fertig;
         }
         if !self.ist_offen().await {
-            return if self.verzeichnis.join(VERMERK).exists() {
-                Ausgangsende::Melden
-            } else {
-                Ausgangsende::Fertig
-            };
+            return self.ende_gesperrt();
         }
         if self.im_vordergrund() {
             return Ausgangsende::Fertig;

@@ -213,6 +213,7 @@ impl Klient {
         }
         let arbeit = self.hintergrundarbeit();
         let r = self.synchronisieren_mit_eingang().await;
+        self.vermerk_auffrischen().await;
         drop(arbeit);
         self.ruhen(false).await;
         r.map(|neu| !neu.is_empty())
