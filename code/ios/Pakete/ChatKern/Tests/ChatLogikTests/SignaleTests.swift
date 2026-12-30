@@ -67,11 +67,26 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
     override func chatNeuLaden(gruppe: String) async throws { neuGeladen.append(gruppe) }
     var abrufe = 0
     var abrufsperre = false
+    /// The next fetch fails (offline).
+    var abrufFehler = false
+    /// Stored chats; `neueChats` replace them when a fetch is done.
+    var chatzeilen: [Chatzeile] = []
+    var neueChats: [Chatzeile]?
+    var stummgeschaltet: [String] = []
+    /// Like the core's state lock: a fetch holds it, every read waits for it.
+    private var gehalten = false
     override func synchronisieren() async throws {
         abrufe += 1
+        gehalten = true
+        defer { gehalten = false }
         while abrufsperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        if abrufFehler { throw CancellationError() }
+        if let n = neueChats { chatzeilen = n }
     }
-    override func chats() async throws -> [Chatzeile] { [] }
+    private func frei() async throws { while gehalten { try await Task.sleep(nanoseconds: 1_000_000) } }
+    override func chats() async throws -> [Chatzeile] { try await frei(); return chatzeilen }
+    override func stummeChats() async throws -> [String] { try await frei(); return stummgeschaltet }
+    override func eingerichtet() -> Bool { true }
     override func nachrichten(gruppe: String) async throws -> [NachrichtAnsicht] { gespeichert }
     override func chatRegel(gruppe: String) async throws -> Regel { throw CancellationError() }
     override func sendenImHintergrund(gruppe: String, text: String, einmal: Bool) async throws -> NachrichtAnsicht {
@@ -348,6 +363,86 @@ final class SignaleTests: XCTestCase {
         k.abrufsperre = false
         await bis { !a.wirdAbgerufen }
         XCTAssertEqual(k.abrufe, 3)
+    }
+
+    private static func chat(_ titel: String, _ text: String, _ zeit: UInt64, ungelesen: UInt32 = 0) -> Chatzeile {
+        Chatzeile(gruppe: titel, titel: titel, art: .kontakt, letzte: nachricht(text: text, status: nil),
+                  ungelesen: ungelesen, aktivitaetMs: zeit, pausiert: false, beendet: false, gestoert: false,
+                  ohneBildschirmschutz: [])
+    }
+
+    @MainActor private func appMit(_ k: FalscherKlient) -> AppModell {
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil,
+                                               verzeichnis: FileManager.default.temporaryDirectory))
+        a.klient = k
+        return a
+    }
+
+    /// BA-37: stored chats stand there while the fetch still runs; the new text comes only after it,
+    /// also after a failed one.
+    @MainActor func testChatlisteBeimOeffnen() async throws {
+        let alt = [Self.chat("anna", "alt", 2), Self.chat("ben", "alt", 1)]
+        for fehler in [false, true] {
+            let k = FalscherKlient()
+            k.stummgeschaltet = ["ben"]
+            k.neueChats = [alt[0], Self.chat("ben", "neu", 3, ungelesen: 1)]
+            k.abrufFehler = fehler
+            let a = appMit(k)
+            for getippt in [false, true] {
+                k.chatzeilen = alt
+                await a.chatliste?.laden()
+                k.abrufsperre = true
+                let tippen = getippt ? Task { await a.mitteilungGetippt() } : nil
+                if !getippt { await a.entsperrt() }
+                await bis { a.wirdAbgerufen }
+                let l = try XCTUnwrap(a.chatliste)
+                XCTAssertEqual(l.anzeige(abruf: a.wirdAbgerufen), .zeilen)
+                XCTAssertEqual(l.chats.map(\.titel), ["anna", "ben"])
+                XCTAssertEqual(l.stumm, ["ben"])
+                k.abrufsperre = false
+                await bis { !a.wirdAbgerufen }
+                await tippen?.value
+                XCTAssertEqual(l.chats.map(\.titel), fehler ? ["anna", "ben"] : ["ben", "anna"])
+                XCTAssertEqual(l.chats.first { $0.titel == "ben" }?.letzte?.text, fehler ? "alt" : "neu")
+                XCTAssertNil(l.fehler)
+            }
+        }
+    }
+
+    /// BA-37: nothing stored: skeleton until the fetch is done, then the chats or the empty card.
+    @MainActor func testChatlisteOhneChats() async throws {
+        for neu in [[], [Self.chat("anna", "neu", 1)]] {
+            let k = FalscherKlient()
+            k.neueChats = neu
+            let a = appMit(k)
+            let l = try XCTUnwrap(a.chatliste)
+            XCTAssertEqual(l.anzeige(abruf: false), .geruest, "nothing read yet")
+            k.abrufsperre = true
+            await a.entsperrt()
+            XCTAssertTrue(l.geladen)
+            XCTAssertTrue(a.wirdAbgerufen)
+            XCTAssertEqual(l.anzeige(abruf: a.wirdAbgerufen), .geruest)
+            k.abrufsperre = false
+            await bis { !a.wirdAbgerufen }
+            XCTAssertEqual(l.anzeige(abruf: a.wirdAbgerufen), neu.isEmpty ? .leer : .zeilen)
+        }
+    }
+
+    /// BA-37: locking discards titles and previews, also when a fetch still running reads them again.
+    @MainActor func testChatlisteNachSperre() async throws {
+        let k = FalscherKlient()
+        k.chatzeilen = [Self.chat("anna", "geheim", 1)]
+        let a = appMit(k)
+        k.abrufsperre = true
+        await a.entsperrt()
+        XCTAssertEqual(a.chatliste?.chats.count, 1)
+        a.meldenGesperrt()
+        XCTAssertEqual(a.phase, .gesperrt)
+        XCTAssertEqual(a.chatliste?.chats.count, 0)
+        k.abrufsperre = false
+        await bis { !a.wirdAbgerufen }
+        XCTAssertEqual(a.chatliste?.chats.count, 0)
+        XCTAssertEqual(a.chatliste?.geladen, false)
     }
 
     @MainActor private func bis(_ bedingung: () -> Bool) async {

@@ -1,7 +1,10 @@
 package de.marlonmagdich.chat
 
+import de.marlonmagdich.chat.logik.AppModell
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.withLock
+import uniffi.klient.Chatart
 import uniffi.klient.Chatzeile
 import uniffi.klient.Einstellungen
 import uniffi.klient.Entsperrart
@@ -28,6 +31,7 @@ class SignalKlient : Klient(NoHandle) {
     var wahl: Boolean? = null
     var partnerAus = false
 
+    override fun eingerichtet() = true
     override fun entsperrwege() = wege
     override fun fehlversuche() = FehlversucheAnsicht(0u, 0uL, null, "")
     override suspend fun entsperrenMitGeraet() {
@@ -38,11 +42,23 @@ class SignalKlient : Klient(NoHandle) {
     var abrufe = 0
     /** Set: [synchronisieren] waits for it. */
     var abrufsperre: kotlinx.coroutines.CompletableDeferred<Unit>? = null
-    override suspend fun synchronisieren() {
+    /** The next fetch fails (offline). */
+    var abrufFehler = false
+    /** Stored chats; [neueChats] replace them when a fetch is done. */
+    var chatzeilen: List<Chatzeile> = emptyList()
+    var neueChats: List<Chatzeile>? = null
+    var stummgeschaltet: List<String> = emptyList()
+    /** Like the core's state lock: held for the whole fetch, every read waits for it. */
+    private val zustand = kotlinx.coroutines.sync.Mutex()
+    override suspend fun synchronisieren() = zustand.withLock {
         abrufe++
         abrufsperre?.await()
+        check(!abrufFehler)
+        neueChats?.let { chatzeilen = it }
+        Unit
     }
-    override suspend fun chats(): List<Chatzeile> = emptyList()
+    override suspend fun chats(): List<Chatzeile> = zustand.withLock { chatzeilen }
+    override suspend fun stummeChats(): List<String> = zustand.withLock { stummgeschaltet }
     override suspend fun nachrichten(gruppe: String) = gespeichert
     override suspend fun chatRegel(gruppe: String): Regel = throw IllegalStateException()
     override suspend fun sendenImHintergrund(gruppe: String, text: String, einmal: Boolean): NachrichtAnsicht {
@@ -97,6 +113,16 @@ class SignalKlient : Klient(NoHandle) {
             absender = null, absenderMarke = "", absenderWarnung = null, datei = null, einmal = false,
             geoeffnet = false, geoeffnetVon = emptyList(), unbekannt = false, loeschtInMs = 0uL, system = false,
         )
+
+        fun chat(titel: String, text: String?, zeit: ULong = 1uL, ungelesen: UInt = 0u, art: Chatart = Chatart.KONTAKT) = Chatzeile(
+            gruppe = titel, titel = titel, art = art, letzte = text?.let { nachricht("n", it, null) }, ungelesen = ungelesen,
+            aktivitaetMs = zeit, pausiert = false, beendet = false, gestoert = false, ohneBildschirmschutz = emptyList(),
+        )
+
+        /** Sets a value of the app model that only the model itself may change. */
+        fun setzen(a: AppModell, name: String, art: Class<*>, wert: Any) {
+            AppModell::class.java.getDeclaredMethod(name, art).apply { isAccessible = true }.invoke(a, wert)
+        }
 
         fun geraeteweg() = Entsperrweg("1", Entsperrart.PLATTFORM, "")
     }
