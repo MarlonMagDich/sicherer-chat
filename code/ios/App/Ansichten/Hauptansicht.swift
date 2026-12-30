@@ -178,7 +178,8 @@ struct ChatZeileAnsicht: View {
                     }
             }
             Spacer(minLength: 4)
-            VStack(alignment: .trailing, spacing: 4) {
+            // Lower than title and preview together, so a new badge does not make the row higher (BA-37).
+            VStack(alignment: .trailing, spacing: 2) {
                 if let l = c.letzte { Text(Zeit.liste(ms: l.zeitMs)).font(.footnote).foregroundStyle(Color.leise) }
                 if c.gestoert && !c.beendet {
                     Marke(text: "Gestört", ton: .gefahr)
@@ -187,7 +188,7 @@ struct ChatZeileAnsicht: View {
                 } else if c.ungelesen > 0 {
                     Text(c.ungelesen > 99 ? "99+" : "\(c.ungelesen)")
                         .font(.footnote.weight(.bold)).foregroundStyle(Color.knopfText)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .padding(.horizontal, 7).padding(.vertical, 1)
                         .background(Color.knopf, in: Capsule())
                         .accessibilityLabel("\(c.ungelesen) ungelesen")
                 }

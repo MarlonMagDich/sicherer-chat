@@ -47,18 +47,18 @@ struct Pulsprobe: View {
             Blase(n: nachricht, gruppe: false, modell: modell).accessibilityIdentifier("sendende-blase")
             // Chat list row: skeleton, preview loading, loaded; the UI test compares their heights (BA-37).
             GeruestChatzeile(breiten: [0.4, 0.7]).accessibilityIdentifier("zeile-geruest")
-            ChatZeileAnsicht(c: zeile, laedt: true).accessibilityIdentifier("zeile-laedt")
-            ChatZeileAnsicht(c: zeile).accessibilityIdentifier("zeile-geladen")
+            ChatZeileAnsicht(c: zeile(ungelesen: 0), laedt: true).accessibilityIdentifier("zeile-laedt")
+            ChatZeileAnsicht(c: zeile(ungelesen: 1)).accessibilityIdentifier("zeile-geladen")
             Spacer()
         }
         .padding()
         .background(Color.hintergrund)
     }
 
-    private var zeile: Chatzeile {
+    private func zeile(ungelesen: UInt32) -> Chatzeile {
         var n = nachricht
         n.text = "Bis morgen 👋🏽, und das ist länger als eine einzige Zeile auf jedem Telefon"
-        return Chatzeile(gruppe: "probe", titel: "anna", art: .kontakt, letzte: n, ungelesen: 1, aktivitaetMs: 1,
+        return Chatzeile(gruppe: "probe", titel: "anna", art: .kontakt, letzte: n, ungelesen: ungelesen, aktivitaetMs: 1,
                          pausiert: false, beendet: false, gestoert: false, ohneBildschirmschutz: [])
     }
 }
