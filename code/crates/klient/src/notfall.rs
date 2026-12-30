@@ -59,6 +59,7 @@ impl Klient {
     fn schluessel_vernichten(&self) {
         let _ = crate::entsperren::loeschen(&self.verzeichnis, self.plattform.as_ref());
         crate::fehlversuche::loeschen(&self.verzeichnis);
+        crate::ausgang::vermerk_loeschen(&self.verzeichnis);
     }
 
     /// Deletes every file of the account on this device.

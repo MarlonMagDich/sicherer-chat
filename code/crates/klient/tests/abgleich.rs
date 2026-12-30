@@ -124,7 +124,7 @@ async fn stummschalten_wird_abgeglichen() {
 
     // After a wake-up: a message in the muted chat raises no notification (BA-30 T09).
     // In the background the relay is closed: only the wake-up fetches.
-    a.clone().hintergrund().await;
+    a.clone().hintergrund(20).await;
     b.senden(chat.clone(), "leise".into(), false).await.unwrap();
     assert!(!a.geweckt().await.unwrap());
     let m = a.nachrichten(chat.clone()).await.unwrap();
@@ -143,7 +143,7 @@ async fn stummschalten_wird_abgeglichen() {
     // Bert first takes in the commit that added Anna's second device.
     b.synchronisieren().await.unwrap();
     // In the background the relay is closed: only the wake-up fetches.
-    a.clone().hintergrund().await;
+    a.clone().hintergrund(20).await;
     b.senden(chat.clone(), "laut".into(), false).await.unwrap();
     assert!(a.geweckt().await.unwrap());
     let m = a.nachrichten(chat.clone()).await.unwrap();

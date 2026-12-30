@@ -110,7 +110,7 @@ pub fn regel_einreihen(l: &mut Lauf<'_>, gruppe: &str, regel: Option<Regel>) -> 
 }
 
 /// An own message still to send (not given up, AE-23).
-fn wartet(n: &Nachricht) -> bool {
+pub fn wartet(n: &Nachricht) -> bool {
     n.zustand == Some(Zustellung::WirdGesendet) && !n.fehler
 }
 

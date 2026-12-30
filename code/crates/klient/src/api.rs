@@ -10,7 +10,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use serde_json::{Value, json};
 
 use crate::fehler::{Ergebnis, KlientFehler};
-use crate::netz::{Anfrage, Antwort, Methode, Transport};
+use crate::netz::{Anfrage, Antwort, Kanal, Methode, Transport, Zukunft};
 use crate::sperre::Entsperrt;
 
 pub fn b64(b: &[u8]) -> String {
@@ -77,6 +77,37 @@ pub struct FremdesGeraet {
 pub struct Api {
     t: Arc<dyn Transport>,
     loeschbefehl: Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    halt: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+/// Transport that can be halted (FE-13): requests and connects under way fail with a network
+/// error, so whoever holds the account lock gives it back; nothing is cut off mid-encryption.
+struct Haltbar {
+    innen: Arc<dyn Transport>,
+    halt: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+async fn bis_halt<T>(
+    halt: &tokio::sync::watch::Sender<bool>,
+    f: impl Future<Output = Ergebnis<T>>,
+) -> Ergebnis<T> {
+    let mut h = halt.subscribe();
+    tokio::select! {
+        biased;
+        _ = h.wait_for(|an| *an) => Err(KlientFehler::netzwerk()),
+        r = f => r,
+    }
+}
+
+impl Transport for Haltbar {
+    fn senden(&self, a: Anfrage) -> Zukunft<'_, Ergebnis<Antwort>> {
+        Box::pin(bis_halt(&self.halt, self.innen.senden(a)))
+    }
+
+    fn kanal(&self, pfad: &str) -> Zukunft<'_, Ergebnis<Box<dyn Kanal>>> {
+        let pfad = pfad.to_owned();
+        Box::pin(async move { bis_halt(&self.halt, self.innen.kanal(&pfad)).await })
+    }
 }
 
 fn fehler_aus(a: &Antwort) -> KlientFehler {
@@ -93,10 +124,25 @@ fn fehler_aus(a: &Antwort) -> KlientFehler {
 
 impl Api {
     pub fn neu(t: Arc<dyn Transport>) -> Self {
+        let halt = Arc::new(tokio::sync::watch::Sender::new(false));
         Self {
-            t,
+            t: Arc::new(Haltbar {
+                innen: t,
+                halt: Arc::clone(&halt),
+            }),
             loeschbefehl: Default::default(),
+            halt,
         }
+    }
+
+    /// Halts all network calls (`true`: they fail at once, new ones too) or allows them again.
+    pub(crate) fn anhalten(&self, an: bool) {
+        self.halt.send_replace(an);
+    }
+
+    /// Runs `f` until the network is halted.
+    pub(crate) async fn bis_halt<T>(&self, f: impl Future<Output = Ergebnis<T>>) -> Ergebnis<T> {
+        bis_halt(&self.halt, f).await
     }
 
     /// The wipe command of the last `410 geraet_entfernt` login answer (taken once).

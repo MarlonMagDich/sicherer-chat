@@ -376,7 +376,7 @@ impl Relais {
         if z.nicht_vor.is_some_and(|t| Instant::now() < t) {
             return Err(KlientFehler::netzwerk());
         }
-        match self.oeffnen(api, e).await {
+        match api.bis_halt(self.oeffnen(api, e)).await {
             Ok(v) => {
                 z.versuch = 0;
                 z.nicht_vor = None;

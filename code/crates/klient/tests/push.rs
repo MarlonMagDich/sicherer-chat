@@ -74,7 +74,7 @@ async fn lesebestaetigung_weckt_nicht_nachricht_schon() {
         .unwrap();
     // Registers the wake-up for the chat, then the app is in the background.
     anna.k.synchronisieren().await.unwrap();
-    anna.k.clone().hintergrund().await;
+    anna.k.clone().hintergrund(20).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let eintraege = || -> i64 {
