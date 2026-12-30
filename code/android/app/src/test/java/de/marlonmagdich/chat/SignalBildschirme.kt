@@ -2,16 +2,20 @@ package de.marlonmagdich.chat
 
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import de.marlonmagdich.chat.ansichten.Blase
 import de.marlonmagdich.chat.ansichten.Hauptansicht
 import de.marlonmagdich.chat.ansichten.EntsperrenAnsicht
@@ -127,6 +131,38 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
         assertEquals(0, regel.onAllNodes(hasContentDescription("Nachricht wird geladen")).fetchSemanticsNodes().size)
         assertEquals(vorher, zeilen.map(::lage))
         vorher.zipWithNext { a, b -> assertEquals("equal row heights", abstand, b.top - a.top, 1f) }
+    }
+
+    /** BA-37: pull-to-refresh keeps the texts and shows its indicator; a full fetch shows the same one (FE-10). */
+    @Test
+    fun chatlisteZiehen() {
+        k.chatzeilen = listOf(SignalKlient.chat("anna", "Hallo", 2uL), SignalKlient.chat("ben", "Bis morgen", 1uL))
+        SignalKlient.setzen(app, "setKlient", Klient::class.java, k)
+        runBlocking { app.entsperrt() }
+        bild(null) { Hauptansicht(app) }
+        fun indikator() = regel.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).fetchSemanticsNodes().size
+        fun laedt() = regel.onAllNodes(hasContentDescription("Nachricht wird geladen")).fetchSemanticsNodes().size
+        regel.waitUntil(5_000) { textDa("Hallo") && indikator() == 0 }
+
+        val ziehen = CompletableDeferred<Unit>().also { k.abrufsperre = it }
+        val vorher = k.abrufe
+        regel.onNodeWithTag("chatliste").performTouchInput { swipeDown() }
+        regel.waitUntil(5_000) { k.abrufe == vorher + 1 }
+        regel.waitForIdle()
+        assertFalse("not a full fetch", app.wirdAbgerufen)
+        assertEquals("refresh indicator", 1, indikator())
+        assertTrue(textDa("Hallo") && textDa("Bis morgen"))
+        assertEquals(0, laedt())
+        ziehen.complete(Unit)
+        regel.waitUntil(5_000) { indikator() == 0 }
+
+        val voll = CompletableDeferred<Unit>().also { k.abrufsperre = it }
+        app.mitteilungGetippt()
+        regel.waitUntil(5_000) { laedt() == 2 }
+        assertEquals("FE-10 indicator", 1, indikator())
+        assertFalse(textDa("Hallo"))
+        voll.complete(Unit)
+        regel.waitUntil(5_000) { textDa("Hallo") && indikator() == 0 }
     }
 
     /** The motion setting changes both ways while the screen stays composed. */
