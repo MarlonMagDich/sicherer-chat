@@ -40,7 +40,7 @@ schritt = next(s for s in yaml.safe_load((WURZEL / ".github/workflows/ios.yml").
 assert "nur_tests" not in str(schritt)
 assert schritt["env"]["NEBENZWEIG"] == "${{ github.ref != 'refs/heads/main' }}"
 
-# Which commits count as the same state: iOS-only change yes, shared or vendored code no, unknown no.
+# Which commits count as the same state: only iOS files or project notes differ.
 with tempfile.TemporaryDirectory() as ordner:
     def git(*args):
         return subprocess.run(["git", "-C", ordner, "-c", "user.name=t", "-c", "user.email=t@localhost",
@@ -58,15 +58,16 @@ with tempfile.TemporaryDirectory() as ordner:
     git("init", "-q")
     basis = commit("code/crates/a.rs")
     ios = commit("code/ios/a.swift")
-    vendor = commit("code/vendor/a.rs")
-    crates = commit("code/crates/b.rs")
-    assert af.gleiche_eingaben(ios, ordner)(basis)
-    assert not af.gleiche_eingaben(vendor, ordner)(ios)
-    assert not af.gleiche_eingaben(crates, ordner)(vendor)
-    assert not af.gleiche_eingaben(ios, ordner)("0" * 40)
-
-for datei in (af.TESTS, af.RELEASE):
-    ablauf = yaml.safe_load((WURZEL / ".github" / "workflows" / datei).read_text())
-    pfade = {p.removesuffix("/**") for p in ablauf[True]["push"]["paths"]}  # YAML 1.1: `on` is true
-    assert pfade <= set(af.ANDROID_EINGABEN), pfade - set(af.ANDROID_EINGABEN)
+    notiz = commit("fehler/FE-01.md")
+    assert af.gleicher_stand(ios, ordner)(basis) and af.gleicher_stand(notiz, ordner)(basis)
+    assert not af.gleicher_stand(ios, ordner)("0" * 40)
+    vorher = notiz
+    for datei in ("code/tests/pruefen.sh", "code/crates/b.rs", "code/vendor/a.rs", "code/build/neu.sh",
+                  "code/werkzeuge/apple_freigabe.py", "projekt.yaml", ".github/workflows/android.yml"):
+        neu = commit(datei)
+        assert not af.gleicher_stand(neu, ordner)(vorher), datei
+        vorher = neu
+    git("mv", "code/crates/b.rs", "code/ios/b.rs")
+    git("commit", "-q", "-m", "moved")
+    assert not af.gleicher_stand("HEAD", ordner)(vorher)
 print("ok")

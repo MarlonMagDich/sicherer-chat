@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Gate before every macOS job (D-42, FE-11): exit 0 only if Android is green for the commit.
 
-For each required workflow the newest run whose Android inputs are identical to the commit's decides,
-so an iOS-only change reuses the last run. Red, cancelled, running or missing -> exit 1.
+For each required workflow the newest run for the commit decides; the run of another commit counts only
+if nothing but iOS files or project notes differ (NUR_IOS, NOTIZEN). Red, cancelled, running or missing -> exit 1.
 Needs `gh` (GH_TOKEN with actions: read) and a full git history."""
 import argparse
 import json
@@ -11,18 +11,14 @@ import sys
 
 TESTS, RELEASE = "android-tests.yml", "android.yml"
 KEIN_LAUF = "kein Lauf mit diesem Android-Stand, bitte zuerst starten"
-# Everything the Android builds read; must contain the `paths` of both workflows (apple_freigabe_test.py).
-ANDROID_EINGABEN = [
-    "code/android", "code/crates", "code/vendor", "code/Cargo.toml", "code/Cargo.lock",
-    "code/rust-toolchain.toml", "code/build/android.sh", "code/build/android_release.sh",
-    "code/build/gradle_wiederholen.sh", "code/build/bindings.sh", "code/build/testumgebung.sh",
-    "code/build/Dockerfile.android", "code/web/src/stil/tokens.css",
-    ".github/workflows/android.yml", ".github/workflows/android-tests.yml",
-]
+# Only these changes may reuse the run of another commit; anything else needs its own Android run.
+NUR_IOS = ("code/ios/", "code/build/ios", ".github/workflows/ios.yml", ".github/workflows/ios-tests.yml")
+# Project notes: neither built nor checked (the Werkstatt commits a status after every run).
+NOTIZEN = ("docs/", "bauabschnitte/", "fehler/", "aenderungen/", "aufgaben/", "ideen/")
 
 
 def urteil(laeufe, gleich):
-    """laeufe: runs of one workflow, newest first; gleich(sha) -> same Android inputs? -> (ok, text)"""
+    """laeufe: runs of one workflow, newest first; gleich(sha) -> same state for Android? -> (ok, text)"""
     for lauf in laeufe:
         if gleich(lauf["head_sha"]):
             ort = f"Lauf {lauf['id']} ({lauf['head_sha'][:7]})"
@@ -47,12 +43,14 @@ def git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True)
 
 
-def gleiche_eingaben(commit, wurzel):
+def gleicher_stand(commit, wurzel):
     def gleich(sha):
         if git("-C", wurzel, "cat-file", "-e", f"{sha}^{{commit}}").returncode:
             git("-C", wurzel, "fetch", "--quiet", "origin", sha)  # e.g. a deleted branch
-        rc = git("-C", wurzel, "diff", "--quiet", sha, commit, "--", *ANDROID_EINGABEN).returncode
-        return rc == 0  # 1 = different, 128 = commit unknown: neither proves anything
+        # --no-renames: a file moved from shared code to iOS shows up with its old path too.
+        aus = git("-C", wurzel, "diff", "--name-only", "--no-renames", "-z", sha, commit)
+        dateien = aus.stdout.split("\0")[:-1]
+        return aus.returncode == 0 and all(d.startswith(NUR_IOS + NOTIZEN) for d in dateien)
     return gleich
 
 
@@ -72,7 +70,7 @@ if __name__ == "__main__":
     wurzel = git("rev-parse", "--show-toplevel").stdout.strip()
     if git("-C", wurzel, "cat-file", "-e", f"{a.commit}^{{commit}}").returncode:
         sys.exit(f"Commit {a.commit} unbekannt")
-    ergebnis = entscheide(a.nebenzweig, laeufe_von, gleiche_eingaben(a.commit, wurzel))
+    ergebnis = entscheide(a.nebenzweig, laeufe_von, gleicher_stand(a.commit, wurzel))
     for w, ok, text in ergebnis:
         print(f"{'ok' if ok else 'NICHT ok'} – {w}: {text}")
     frei = all(ok for _, ok, _ in ergebnis)
