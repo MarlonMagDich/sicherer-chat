@@ -30,6 +30,8 @@ cat "$rest_ausgabe" "$ausgabe"
 # pruefen.sh shows only the last 60 lines: name the failures of both lanes at the very end.
 if [ "$rc" != 0 ]; then
   echo "== failed Rust tests =="
+  # FE-12: first SQLCipher errors (page number) and the verdict on the store file.
+  grep -hE "hmac check failed|error decrypting|TRESOR-DIAGNOSE" "$rest_ausgabe" "$ausgabe" | grep -v 'pgno=1$\|page 1 data' | head -n 6 | cut -c 1-400
   grep -hE -A3 "panicked at|^error|^test result: FAILED" "$rest_ausgabe" "$ausgabe" | tail -n 50
 fi
 exit "$rc"

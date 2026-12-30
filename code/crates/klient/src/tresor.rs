@@ -71,6 +71,11 @@ impl std::fmt::Debug for Speicherschluessel {
 /// `cipher_memory_security`, freed pages).
 pub struct Tresor {
     conn: Connection,
+    /// FE-12: only for [`Self::diagnose`], never in release builds.
+    #[cfg(debug_assertions)]
+    schluessel: Speicherschluessel,
+    #[cfg(debug_assertions)]
+    gemeldet: std::cell::Cell<bool>,
 }
 
 /// Path of the store in `verzeichnis`.
@@ -127,24 +132,80 @@ impl Tresor {
         conn.pragma_update(None, "journal_mode", "DELETE")?;
         conn.pragma_update(None, "secure_delete", "ON")?;
         conn.pragma_update(None, "temp_store", "MEMORY")?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            #[cfg(debug_assertions)]
+            schluessel: schluessel.clone(),
+            #[cfg(debug_assertions)]
+            gemeldet: std::cell::Cell::new(false),
+        })
+    }
+
+    /// Debug builds with `TRESOR_DIAGNOSE=<folder>` (tests/pruefen.sh): the first failure of a
+    /// store whose file still exists is documented there (FE-12).
+    fn pruefen<T>(&self, r: rusqlite::Result<T>) -> rusqlite::Result<T> {
+        #[cfg(debug_assertions)]
+        if let Err(e) = &r
+            && !matches!(e, rusqlite::Error::QueryReturnedNoRows)
+            && let Some(ziel) = std::env::var_os("TRESOR_DIAGNOSE")
+            && !self.gemeldet.replace(true)
+            && let Some(text) = self.diagnose(Path::new(&ziel))
+        {
+            eprintln!("TRESOR-DIAGNOSE: {e}; {text}");
+        }
+        r
+    }
+
+    /// Keeps a copy of the store (and its journal) in `ziel` and checks every page of the copy
+    /// with a fresh connection: damaged pages mean the file is broken, none that only the state
+    /// in memory (key, buffer) was. `None`: the store file is gone (test already over).
+    #[cfg(debug_assertions)]
+    fn diagnose(&self, ziel: &Path) -> Option<String> {
+        let quelle = self.conn.path()?;
+        let nr = std::time::UNIX_EPOCH.elapsed().ok()?.as_nanos();
+        let kopie = ziel.join(format!("{nr}.db"));
+        let _ = std::fs::create_dir_all(ziel);
+        let groesse = std::fs::copy(quelle, &kopie).ok()?;
+        // Not named `<copy>-journal`: SQLite would roll the copy back.
+        let journal = std::fs::copy(
+            format!("{quelle}-journal"),
+            ziel.join(format!("{nr}.journal")),
+        )
+        .ok();
+        let seiten = Connection::open(&kopie).and_then(|c| {
+            c.pragma_update(None, "key", self.schluessel.pragma().as_str())?;
+            c.prepare("PRAGMA cipher_integrity_check")?
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()
+        });
+        let befund = match seiten {
+            Ok(v) if v.is_empty() => "file intact, state in memory broken".to_owned(),
+            Ok(v) => format!("file damaged: {v:?}"),
+            Err(e) => format!("check failed: {e}"),
+        };
+        Some(format!(
+            "{befund} ({groesse} bytes, journal {journal:?}, copy {})",
+            kopie.display()
+        ))
     }
 
     pub fn schreiben(&self, name: &str, daten: &[u8]) -> Ergebnis<()> {
-        self.conn.execute(
+        self.pruefen(self.conn.execute(
             "INSERT INTO daten (name, wert) VALUES (?1, ?2) \
              ON CONFLICT (name) DO UPDATE SET wert = excluded.wert",
             params![name, daten],
-        )?;
+        ))?;
         Ok(())
     }
 
     pub fn lesen(&self, name: &str) -> Ergebnis<Option<Zeroizing<Vec<u8>>>> {
         Ok(self
-            .conn
-            .query_row("SELECT wert FROM daten WHERE name = ?1", [name], |r| {
-                r.get::<_, Vec<u8>>(0)
-            })
+            .pruefen(
+                self.conn
+                    .query_row("SELECT wert FROM daten WHERE name = ?1", [name], |r| {
+                        r.get::<_, Vec<u8>>(0)
+                    }),
+            )
             .optional()?
             .map(Zeroizing::new))
     }
@@ -187,7 +248,7 @@ impl Tresor {
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
         match f(self) {
             Ok(r) => {
-                self.conn.execute_batch("COMMIT")?;
+                self.pruefen(self.conn.execute_batch("COMMIT"))?;
                 Ok(r)
             }
             Err(e) => {
@@ -254,6 +315,29 @@ mod tests {
         ));
         loeschen(dir.path()).unwrap();
         assert!(!vorhanden(dir.path()));
+    }
+
+    /// FE-12: the diagnosis tells a damaged file from an intact one and names the page.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn diagnose_erkennt_beschaedigte_seite() {
+        let dir = tempfile::tempdir().unwrap();
+        let ziel = tempfile::tempdir().unwrap();
+        let t = Tresor::anlegen(dir.path(), &Speicherschluessel::neu().unwrap()).unwrap();
+        t.schreiben("kern", &[7; 40_000]).unwrap();
+        let heil = t.diagnose(ziel.path()).unwrap();
+        assert!(heil.starts_with("file intact"), "{heil}");
+
+        let p = pfad(dir.path());
+        let mut roh = std::fs::read(&p).unwrap();
+        roh[4 * 4096 + 100] ^= 1;
+        std::fs::write(&p, &roh).unwrap();
+        let kaputt = t.diagnose(ziel.path()).unwrap();
+        assert!(kaputt.starts_with("file damaged"), "{kaputt}");
+        assert!(kaputt.contains("page 5"), "{kaputt}");
+
+        loeschen(dir.path()).unwrap();
+        assert!(t.diagnose(ziel.path()).is_none());
     }
 
     /// Stores created before FE-07 keep their `WITHOUT ROWID` table and stay fully usable.

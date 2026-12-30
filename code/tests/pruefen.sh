@@ -7,6 +7,9 @@ cd "$(dirname "$0")/.."
 export TMPDIR="${TMPDIR_PRUEFEN:-$PWD/target/tmp}"
 mkdir -p "$TMPDIR"
 
+# FE-12: a store read error in the tests leaves a copy and a verdict here (kept after the run).
+export TRESOR_DIAGNOSE="$PWD/target/tresor-diagnose"
+
 protokoll="$(mktemp -d)"
 # BA-35: the Rust tests mostly wait for fsync on the shared disk (2.5x the time, gate limit 20 min);
 # run them on tmpfs while it has room (server needs 1 GiB free), otherwise on disk as before.
