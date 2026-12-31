@@ -163,6 +163,83 @@ mod tests {
         );
     }
 
+    fn zustand() -> Zustand {
+        let conn = server::db::im_speicher().unwrap();
+        Zustand::neu(Konfig::default(), conn, Arc::new(SystemUhr))
+    }
+
+    /// Status and body of the health check; the headers are the same in every case.
+    async fn gesundheit(z: &Zustand) -> (StatusCode, String) {
+        let anfrage = Request::get("/api/gesundheit").body(Body::empty()).unwrap();
+        let antwort = server::app(z.clone()).oneshot(anfrage).await.unwrap();
+        let kopf = antwort.headers();
+        assert_eq!(kopf["content-security-policy"], server::statisch::CSP);
+        assert_eq!(kopf["cache-control"], server::statisch::CACHE_API);
+        assert_eq!(kopf["content-type"], "application/json");
+        let status = antwort.status();
+        let body = antwort.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    fn gesund() -> (StatusCode, String) {
+        (StatusCode::OK, r#"{"ok":true}"#.into())
+    }
+
+    fn krank() -> (StatusCode, String) {
+        (StatusCode::SERVICE_UNAVAILABLE, r#"{"ok":false}"#.into())
+    }
+
+    #[tokio::test]
+    async fn gesundheit_liest_die_datenbank() {
+        let z = zustand();
+        z.db().execute_batch("DELETE FROM einstellungen").unwrap();
+        assert_eq!(gesundheit(&z).await, gesund());
+        z.db().execute_batch("DROP TABLE einstellungen").unwrap();
+        assert_eq!(gesundheit(&z).await, krank());
+    }
+
+    #[tokio::test]
+    async fn gesundheit_trotz_vergifteter_sperre() {
+        let z = zustand();
+        let z2 = z.clone();
+        let panik = std::thread::spawn(move || {
+            let _sperre = z2.db();
+            panic!("poisons the lock on purpose");
+        });
+        assert!(panik.join().is_err());
+        assert_eq!(gesundheit(&z).await, gesund());
+    }
+
+    /// Single-threaded runtime: a blocking wait would also stop the timer task.
+    #[tokio::test]
+    async fn gesundheit_wartet_begrenzt_auf_die_sperre() {
+        use std::time::{Duration, Instant};
+        let z = zustand();
+        let (gesperrt, warten) = tokio::sync::oneshot::channel();
+        let (freigeben, frei) = std::sync::mpsc::channel::<()>();
+        let z2 = z.clone();
+        let halter = std::thread::spawn(move || {
+            let _sperre = z2.db();
+            gesperrt.send(()).unwrap();
+            let _ = frei.recv();
+        });
+        warten.await.unwrap();
+        let start = Instant::now();
+        let nebenher = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            start.elapsed()
+        };
+        let (antwort, nebenher) = tokio::join!(gesundheit(&z), nebenher);
+        let dauer = start.elapsed();
+        assert_eq!(antwort, krank());
+        assert!(dauer >= Duration::from_secs(2), "{dauer:?}");
+        assert!(dauer < Duration::from_millis(2900), "{dauer:?}");
+        assert!(nebenher < Duration::from_secs(1), "{nebenher:?}");
+        freigeben.send(()).unwrap();
+        halter.join().unwrap();
+        assert_eq!(gesundheit(&z).await, gesund());
+    }
+
     #[tokio::test]
     async fn keine_tor_vorgabe_mehr() {
         // D-34: Tor is always on in the apps; the BA-20 flag endpoint is gone (old builds
