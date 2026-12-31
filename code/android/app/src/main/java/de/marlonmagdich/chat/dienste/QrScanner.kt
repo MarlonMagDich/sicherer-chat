@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -95,6 +96,9 @@ object QrBild {
     }
 }
 
+/** Reads the QR code of a chosen photo; replaced in screen tests (ML Kit needs a device). */
+val LokalerFotoleser = staticCompositionLocalOf<suspend (Context, Uri) -> String?> { QrBild::lesen }
+
 /** QR code image with a description for screen readers. */
 @Composable
 fun QrCodeBild(text: String, beschriftung: String, modifier: Modifier = Modifier) {
@@ -114,6 +118,7 @@ fun QrCodeBild(text: String, beschriftung: String, modifier: Modifier = Modifier
 @Composable
 fun QrScanner(gelesen: suspend (String, QrQuelle) -> Boolean) {
     val c = LocalContext.current
+    val fotoLesen = LokalerFotoleser.current
     val bereich = rememberCoroutineScope()
     var laeuft by remember { mutableStateOf(false) }
     var fehler by remember { mutableStateOf<String?>(null) }
@@ -128,7 +133,7 @@ fun QrScanner(gelesen: suspend (String, QrQuelle) -> Boolean) {
         if (uri == null) return@rememberLauncherForActivityResult
         bereich.launch {
             fehler = null
-            val text = QrBild.lesen(c, uri)
+            val text = fotoLesen(c, uri)
             if (text == null) fehler = "Auf dem Bild wurde kein QR-Code erkannt." else gelesen(text, QrQuelle.FOTO)
         }
     }

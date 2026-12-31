@@ -405,8 +405,6 @@ fun KontaktCodeAnsicht(app: AppModell, k: Klient, vorgabe: String = "") {
     val bereich = rememberCoroutineScope()
     var eingabe by remember(vorgabe) { mutableStateOf(vorgabe) }
     var kopiert by remember { mutableStateOf<String?>(null) }
-    /** The last action was creating a code: its error belongs in the lower card. */
-    var erstellt by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Per Einladungscode")
         Blatt(Modifier.testTag("kontakt-code")) {
@@ -421,12 +419,9 @@ fun KontaktCodeAnsicht(app: AppModell, k: Klient, vorgabe: String = "") {
                 Knopf(
                     if (modell.laeuft) "Wird eingelöst …" else "Einlösen", Modifier.testTag("einloesen"),
                     aktiv = eingabe.isNotEmpty(), laeuft = modell.laeuft,
-                ) {
-                    erstellt = false
-                    bereich.launch { modell.codeEinloesen(eingabe) }
-                }
+                ) { bereich.launch { modell.codeEinloesen(eingabe) } }
                 KontaktScanner(modell)
-                if (!erstellt) {
+                if (!modell.erstellt) {
                     Meldungszeile(modell.meldung)
                     Fehlerzeile(modell.fehler)
                 }
@@ -464,11 +459,8 @@ fun KontaktCodeAnsicht(app: AppModell, k: Klient, vorgabe: String = "") {
                     },
                     Modifier.testTag("code-erstellen"),
                     art = Knopfart.ZWEIT, aktiv = !modell.laeuft,
-                ) {
-                    erstellt = true
-                    bereich.launch { modell.codeErstellen() }
-                }
-                if (erstellt) Fehlerzeile(modell.fehler)
+                ) { bereich.launch { modell.codeErstellen() } }
+                if (modell.erstellt) Fehlerzeile(modell.fehler)
             }
         }
     }

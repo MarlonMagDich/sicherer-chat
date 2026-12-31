@@ -109,9 +109,13 @@ class KontaktHinzufuegen(private val klient: Klient) {
         private set
     var fehler: String? by mutableStateOf(null)
         private set
+    /** [fehler] is from creating a code, not from adding a contact: it belongs to that card. */
+    var erstellt by mutableStateOf(false)
+        private set
 
-    private inline fun <T> lauf(block: () -> T): T {
+    private inline fun <T> lauf(erstellen: Boolean = false, block: () -> T): T {
         laeuft = true
+        erstellt = erstellen
         meldung = null
         fehler = null
         try {
@@ -175,6 +179,7 @@ class KontaktHinzufuegen(private val klient: Klient) {
     suspend fun gescannt(text: String, ausFoto: Boolean, jetztMs: Long = System.currentTimeMillis()): Boolean {
         if (laeuft) return false
         val l = einladungslinkLesen(text) ?: return qrGescannt(text, ausFoto)
+        erstellt = false
         meldung = null
         fehler = null
         when {
@@ -209,7 +214,7 @@ class KontaktHinzufuegen(private val klient: Klient) {
 
     suspend fun codeErstellen() {
         if (laeuft) return
-        lauf {
+        lauf(erstellen = true) {
             try {
                 code = klient.kontaktcodeErstellen()
                 codeGueltigBisMs = System.currentTimeMillis() + 24 * 3600 * 1000

@@ -12,6 +12,7 @@ private final class ScanKlient: Klient, @unchecked Sendable {
     private func kontakt(_ z: Kontaktzustand, _ w: Weg) -> KontaktAnsicht {
         KontaktAnsicht(name: "lena", gruppe: "g", zustand: z, weg: w, angelegtMs: 0, pausiert: false, geraete: 1, neuesGeraet: false)
     }
+    override func kontaktcodeErstellen() async throws -> String { "eigener-code" }
     override func kontaktcodeEinloesen(code: String) async throws -> KontaktAnsicht {
         codes.append(code)
         return kontakt(.unverifiziert, .code)
@@ -47,6 +48,22 @@ final class KontaktScanTests: XCTestCase {
         XCTAssertFalse(konto)
         XCTAssertTrue(m.fehler!.contains("neues Konto"))
         XCTAssertTrue(k.codes.isEmpty && k.qrs.isEmpty)
+    }
+
+    /// The screen shows the result in the card of the last action (`erstellt`).
+    @MainActor func testScanNachDemErstellenZeigtSeinErgebnis() async {
+        let k = ScanKlient(), m = KontaktHinzufuegen(klient: k)
+        let vorher = ablauf.addingTimeInterval(-1)
+        for (text, ok) in [("\(seite)#kontakt=\(code)", true), ("\(seite)#einladung=\(code)", false), ("persoenlich", true)] {
+            await m.codeErstellen()
+            XCTAssertNotNil(m.code)
+            XCTAssertTrue(m.erstellt)
+            let ergebnis = await m.gescannt(text, ausFoto: false, jetzt: vorher)
+            XCTAssertEqual(ergebnis, ok)
+            XCTAssertFalse(m.erstellt, text)
+            XCTAssertEqual(m.meldung != nil, ok)
+            XCTAssertEqual(m.fehler == nil, ok)
+        }
     }
 
     @MainActor func testPersoenlicherQrBehaeltDieQuelle() async {

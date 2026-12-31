@@ -287,8 +287,6 @@ struct KontaktCodeAnsicht: View {
     @State var modell: KontaktHinzufuegen
     @State var eingabe = ""
     @State private var kopiert: String?
-    /// The last action was creating a code: its error belongs in the lower card.
-    @State private var erstellt = false
 
     var body: some View {
         Blatt {
@@ -302,13 +300,12 @@ struct KontaktCodeAnsicht: View {
                         .accessibilityIdentifier("kontaktcode")
                 }
                 Button(modell.laeuft ? "Wird eingelöst …" : "Einlösen") {
-                    erstellt = false
                     Task { _ = await modell.codeEinloesen(eingabe) }
                 }
                 .buttonStyle(.haupt).disabled(modell.laeuft || eingabe.isEmpty)
                 .accessibilityIdentifier("einloesen")
                 KontaktScanner(modell: modell)
-                if !erstellt {
+                if !modell.erstellt {
                     if let m = modell.meldung { Text(m).foregroundStyle(Color.gut).accessibilityIdentifier("meldung") }
                     Fehlerzeile(text: modell.fehler)
                 }
@@ -332,11 +329,10 @@ struct KontaktCodeAnsicht: View {
                     if let kopiert { Text(kopiert).font(.info).foregroundStyle(Color.gut) }
                 }
                 Button(modell.laeuft ? "Wird erstellt …" : (modell.code == nil ? "Code erstellen" : "Neuen Code erstellen")) {
-                    erstellt = true
                     Task { await modell.codeErstellen() }
                 }
                 .buttonStyle(.zweit).disabled(modell.laeuft)
-                if erstellt { Fehlerzeile(text: modell.fehler) }
+                if modell.erstellt { Fehlerzeile(text: modell.fehler) }
             }
             .karte()
         }

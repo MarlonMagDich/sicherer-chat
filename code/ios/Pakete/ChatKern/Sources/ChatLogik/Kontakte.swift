@@ -81,13 +81,16 @@ public final class KontaktHinzufuegen {
     public private(set) var laeuft = false
     public private(set) var meldung: String?
     public private(set) var fehler: String?
+    /// `fehler` is from creating a code, not from adding a contact: it belongs to that card.
+    public private(set) var erstellt = false
 
     private let klient: Klient
 
     public init(klient: Klient) { self.klient = klient }
 
-    private func start() {
+    private func start(erstellen: Bool = false) {
         laeuft = true
+        erstellt = erstellen
         meldung = nil
         fehler = nil
     }
@@ -136,6 +139,7 @@ public final class KontaktHinzufuegen {
     public func gescannt(_ text: String, ausFoto: Bool, jetzt: Date = Date()) async -> Bool {
         guard !laeuft else { return false }
         guard let l = einladungslinkLesen(text: text) else { return await qrGescannt(text, ausFoto: ausFoto) }
+        erstellt = false
         meldung = nil
         fehler = nil
         if l.art == .konto {
@@ -167,7 +171,7 @@ public final class KontaktHinzufuegen {
 
     public func codeErstellen() async {
         guard !laeuft else { return }
-        start()
+        start(erstellen: true)
         defer { laeuft = false }
         do {
             code = try await klient.kontaktcodeErstellen()
