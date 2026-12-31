@@ -203,7 +203,8 @@ entry `pruefkontakt`); check with `… status`; after the review decision `… s
   - By hand (`gh workflow run ios.yml --ref main -f …`), same check: `nur_tests=true` stops after the tests (always so
     on other branches, where green Android-Tests are enough); `eintrag=true` skips only the once-per-state check;
     `uebergehen="<reason, at least 10 characters>"` skips the whole check; `trocken=true` only shows the decision.
-    Without GitHub: `python3 code/werkzeuge/apple_freigabe.py --commit <sha> --trocken`.
+    Local dry run (reads the runs from the GitHub API, needs an authenticated `gh`):
+    `python3 code/werkzeuge/apple_freigabe.py --commit <sha> --trocken`.
   - TestFlight job: builds a signed archive and uploads it to
   TestFlight (`fastlane testflight_hochladen`, build number = workflow run number). Manual dispatch with
   `eintrag: true` also uploads `code/ios/fastlane/metadata` + screenshots (`fastlane eintrag_hochladen`), never submits.
