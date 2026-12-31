@@ -506,3 +506,85 @@ async fn mitglied_anfragen_falscher_schluessel() {
     cara.k.eingang_abholen().await.unwrap();
     assert_eq!(cara.k.anfragen().await.unwrap().len(), 1);
 }
+
+/// Next sequence number of the group mailbox of chat `gruppe`: grows with every deposit.
+async fn einwuerfe(s: &Testserver, g: &Geraet, gruppe: &str) -> i64 {
+    let id = {
+        let o = g.k.offen_fuer_tests().await;
+        let t = klient::nachrichten::teilnahme::teilnahme(&o, gruppe).unwrap();
+        klient::api::aus_b64(&t.postfach.id).unwrap()
+    };
+    s.z.db()
+        .query_row(
+            "SELECT naechste_seq FROM gruppen_postfaecher WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// Ids and texts of chat `gruppe`.
+async fn zeilen(g: &Geraet, gruppe: &str) -> Vec<(String, String)> {
+    let n = g.k.nachrichten(gruppe.to_owned()).await.unwrap();
+    n.into_iter().map(|n| (n.id, n.text)).collect()
+}
+
+/// Blocked without ever accepting: the one who asks stays at „Angefragt“ and gets no signal;
+/// the group they share carries nothing of it, an uninvolved member sees no request.
+#[tokio::test(flavor = "multi_thread")]
+async fn mitglied_anfrage_an_blockierende() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let dora = s.konto("dora").await;
+    let g = runde(&anna, &[&bert, &dora]).await;
+    // Dora blocks Bert; the app offers that only for a contact, so they were one before.
+    let qr = bert.k.eigener_kontakt_qr().await.unwrap();
+    let alt = dora.k.kontakt_qr_scannen(qr, false).await.unwrap().gruppe;
+    bert.k.eingang_abholen().await.unwrap();
+    dora.k.kontakt_blockieren(alt.clone()).await.unwrap();
+    bert.k.kontakt_loeschen(alt).await.unwrap();
+    let alle = [&anna, &bert, &dora];
+    for _ in 0..2 {
+        for x in alle {
+            x.k.synchronisieren().await.unwrap();
+        }
+    }
+    let vorher = einwuerfe(&s, &anna, &g).await;
+    let mut verlaeufe = Vec::new();
+    for x in alle {
+        verlaeufe.push(zeilen(x, &g).await);
+    }
+
+    let (id, st) = stand(&bert, &g, "dora").await;
+    assert_eq!(st, Mitgliedsstand::Keiner);
+    let k = bert.k.mitglied_anfragen(g.clone(), id).await.unwrap();
+    bert.k.synchronisieren().await.unwrap();
+    let anfrage = einwuerfe(&s, &bert, &k.gruppe).await;
+    for _ in 0..2 {
+        for x in [&dora, &anna, &bert] {
+            x.k.eingang_abholen().await.unwrap();
+            x.k.synchronisieren().await.unwrap();
+        }
+    }
+    assert_eq!(
+        stand(&bert, &g, "dora").await.1,
+        Mitgliedsstand::Angefragt {
+            chat: k.gruppe.clone()
+        }
+    );
+    assert_eq!(
+        einwuerfe(&s, &bert, &k.gruppe).await,
+        anfrage,
+        "no signal from Dora"
+    );
+    assert!(bert.k.nachrichten(k.gruppe).await.unwrap().is_empty());
+    assert_eq!(stand(&dora, &g, "bert").await.1, Mitgliedsstand::Blockiert);
+    for x in [&dora, &anna] {
+        assert!(x.k.anfragen().await.unwrap().is_empty());
+    }
+    assert_eq!(einwuerfe(&s, &anna, &g).await, vorher, "group untouched");
+    for (x, v) in alle.iter().zip(verlaeufe) {
+        assert_eq!(zeilen(x, &g).await, v);
+    }
+}
