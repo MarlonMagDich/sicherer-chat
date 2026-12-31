@@ -2,6 +2,7 @@
 # and Compose UI tests on an emulator (registration, message, one-time view) against a local
 # test server (code/build/testumgebung.sh). The emulator reaches it on its own 127.0.0.1 through
 # `adb reverse` (the core accepts a direct server only on loopback, D-34). No secrets needed.
+# Green runs of this workflow and android.yml let Apple start (D-42); path lists: code/werkzeuge/apple_freigabe.py.
 name: Android-Tests
 
 on:

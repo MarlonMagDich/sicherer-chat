@@ -34,7 +34,7 @@ NOTIZEN = ("docs/**", "bauabschnitte/**", "fehler/**", "aenderungen/**", "aufgab
 LOS, WARTET, ROT, FEHLT, GESTARTET = "los", "wartet", "rot", "fehlt", "gestartet"
 MELDUNG = {
     LOS: "Freigabe für Apple",
-    WARTET: "Noch keine Freigabe: Android läuft noch, danach wird neu geprüft",
+    WARTET: "Noch keine Freigabe: Android läuft noch. Automatische Starts prüfen danach neu, von Hand bitte erneut starten",
     ROT: "Keine Freigabe: Android ist nicht grün. Erst Android fehlerfrei, dann Apple",
     FEHLT: "Keine Freigabe: Android-Lauf fehlt. Erst Android starten, dann Apple",
     GESTARTET: "Kein neuer Start: Apple lief für diesen iOS-Stand schon an (wiederholen: gh run rerun <Lauf>)",

@@ -194,7 +194,18 @@ entry `pruefkontakt`); check with `… status`; after the review decision `… s
   expiry: revoke the certificate, delete both entries and the profile, rerun the script, then `github-secrets.sh`.
   The team now has three distribution certificates (two belong to other apps).
 - An App Store Connect app record cannot be created with the API key; it was created by hand (AU-04).
-- `.github/workflows/ios.yml` (macos-15): the only Apple entry point, started by hand; its job `freigabe` stops it unless Android and Android-Tests are green for the commit, or for one that differs only in iOS files or project notes (FE-11, D-42; other branches: tests only, Android-Tests is enough; automatic starts: BA-36), then runs the iOS tests (`nur_tests: true` stops there), builds a signed archive and uploads it to
+- `.github/workflows/ios.yml` (macos-15): the only Apple entry point (D-42, BA-36). Order: job `freigabe` (Linux) → iOS tests → TestFlight.
+  - Starts by itself on main when `Android` or `Android-Tests` finishes and on pushes with iOS files, always for the tip
+    of main. `freigabe` lets it through only if both are green for the commit, or for one whose differences that workflow
+    does not build (iOS files, project notes); any other file, also under `code/tests/` or `code/werkzeuge/`, needs a new
+    Android run. Android still running: nothing starts, the check repeats when it finishes. Red or missing: run is red.
+  - Once per state: the commit status `apple` (`apple-tests` for tests alone) marks the start; no second start until an
+    iOS input changes. Repeat a failed or unassigned macOS job with `gh run rerun <id> --failed`, not with a new start.
+  - By hand (`gh workflow run ios.yml --ref main -f …`), same check: `nur_tests=true` stops after the tests (always so
+    on other branches, where green Android-Tests are enough); `eintrag=true` skips only the once-per-state check;
+    `uebergehen="<reason, at least 10 characters>"` skips the whole check; `trocken=true` only shows the decision.
+    Without GitHub: `python3 code/werkzeuge/apple_freigabe.py --commit <sha> --trocken`.
+  - TestFlight job: builds a signed archive and uploads it to
   TestFlight (`fastlane testflight_hochladen`, build number = workflow run number). Manual dispatch with
   `eintrag: true` also uploads `code/ios/fastlane/metadata` + screenshots (`fastlane eintrag_hochladen`), never submits.
 - Listing (T09): texts in `code/ios/fastlane/metadata/de-DE/`; screenshots (6.9″, 1320×2868) are committed in
