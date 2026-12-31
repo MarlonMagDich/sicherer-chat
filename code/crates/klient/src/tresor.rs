@@ -71,6 +71,10 @@ impl std::fmt::Debug for Speicherschluessel {
 /// `cipher_memory_security`, freed pages).
 pub struct Tresor {
     conn: Connection,
+    /// Core and chat in memory are ahead of the store and could not be put back
+    /// (`nachrichten::oder_zurueck`): nothing is written until that worked
+    /// (`konto::wiederherstellen`).
+    blockiert: std::cell::Cell<bool>,
     /// FE-12: only for [`Self::diagnose`], never in release builds.
     #[cfg(debug_assertions)]
     schluessel: Speicherschluessel,
@@ -79,6 +83,9 @@ pub struct Tresor {
     /// Test hook [`Self::absturz_vor`]: record name and how many writes of it still succeed.
     #[cfg(debug_assertions)]
     absturz: std::cell::RefCell<Option<(String, u32)>>,
+    /// Test hook [`Self::lesefehler_nach_absturz`].
+    #[cfg(debug_assertions)]
+    lesefehler: std::cell::Cell<bool>,
 }
 
 /// Path of the store in `verzeichnis`.
@@ -137,13 +144,33 @@ impl Tresor {
         conn.pragma_update(None, "temp_store", "MEMORY")?;
         Ok(Self {
             conn,
+            blockiert: std::cell::Cell::new(false),
             #[cfg(debug_assertions)]
             schluessel: schluessel.clone(),
             #[cfg(debug_assertions)]
             gemeldet: std::cell::Cell::new(false),
             #[cfg(debug_assertions)]
             absturz: std::cell::RefCell::new(None),
+            #[cfg(debug_assertions)]
+            lesefehler: std::cell::Cell::new(false),
         })
+    }
+
+    /// Refuses every write from now on, or allows them again.
+    pub fn blockieren(&self, an: bool) {
+        self.blockiert.set(an);
+    }
+
+    pub fn ist_blockiert(&self) -> bool {
+        self.blockiert.get()
+    }
+
+    /// Error while [`Self::blockieren`] is in force.
+    pub fn frei(&self) -> Ergebnis<()> {
+        if self.ist_blockiert() {
+            return Err(KlientFehler::intern("speicher"));
+        }
+        Ok(())
     }
 
     /// Tests: the app „dies“ at the write of record `name` after `noch` more successful ones;
@@ -162,11 +189,20 @@ impl Tresor {
         a.as_ref().is_some_and(|(ziel, _)| ziel.is_empty())
     }
 
+    /// Tests: instead of dying, the write of [`Self::absturz_vor`] fails only once, and from
+    /// then on every read fails until [`Self::absturz_vorbei`].
+    #[cfg(debug_assertions)]
+    #[doc(hidden)]
+    pub fn lesefehler_nach_absturz(&self) {
+        self.lesefehler.set(true);
+    }
+
     /// Tests: writes succeed again (a passing fault, the app stays open).
     #[cfg(debug_assertions)]
     #[doc(hidden)]
     pub fn absturz_vorbei(&self) {
         *self.absturz.borrow_mut() = None;
+        self.lesefehler.set(false);
     }
 
     #[cfg(debug_assertions)]
@@ -180,6 +216,9 @@ impl Tresor {
         }
         if *noch > 0 {
             *noch -= 1;
+            return false;
+        }
+        if ziel.is_empty() && self.lesefehler.get() {
             return false;
         }
         // Empty name: every write fails from here on.
@@ -236,6 +275,7 @@ impl Tresor {
     }
 
     pub fn schreiben(&self, name: &str, daten: &[u8]) -> Ergebnis<()> {
+        self.frei()?;
         #[cfg(debug_assertions)]
         if self.abgestuerzt(name) {
             return Err(KlientFehler::intern("absturz"));
@@ -249,6 +289,10 @@ impl Tresor {
     }
 
     pub fn lesen(&self, name: &str) -> Ergebnis<Option<Zeroizing<Vec<u8>>>> {
+        #[cfg(debug_assertions)]
+        if self.lesefehler.get() && self.absturz_eingetreten() {
+            return Err(KlientFehler::intern("lesefehler"));
+        }
         Ok(self
             .pruefen(
                 self.conn
@@ -261,6 +305,7 @@ impl Tresor {
     }
 
     pub fn entfernen(&self, name: &str) -> Ergebnis<()> {
+        self.frei()?;
         self.conn
             .execute("DELETE FROM daten WHERE name = ?1", [name])?;
         Ok(())
@@ -296,16 +341,16 @@ impl Tresor {
     /// Several writes as one transaction (all or nothing).
     pub fn transaktion<R>(&mut self, f: impl FnOnce(&Tresor) -> Ergebnis<R>) -> Ergebnis<R> {
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        match f(self) {
-            Ok(r) => {
-                self.pruefen(self.conn.execute_batch("COMMIT"))?;
-                Ok(r)
-            }
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                Err(e)
-            }
+        let r = f(self).and_then(|r| {
+            self.pruefen(self.conn.execute_batch("COMMIT"))?;
+            Ok(r)
+        });
+        if r.is_err() {
+            // Also after a failed COMMIT: it can leave the transaction open, and reads would
+            // see what was never stored.
+            let _ = self.conn.execute_batch("ROLLBACK");
         }
+        r
     }
 }
 

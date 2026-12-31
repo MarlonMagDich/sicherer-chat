@@ -653,34 +653,66 @@ async fn neustart(g: &Geraet) {
 /// once – foreign commit, own commit (at each of its writes) and Welcome.
 #[tokio::test(flavor = "multi_thread")]
 async fn gruppenzeilen_nach_absturz() {
-    gruppenzeilen_nach_fehler(true).await;
+    gruppenzeilen_nach_fehler(Fehler::Absturz).await;
 }
 
 /// The same with a write that fails while the app stays open: core and chat in memory go back
 /// to the stored state, the retry without a restart brings every line exactly once.
 #[tokio::test(flavor = "multi_thread")]
 async fn gruppenzeilen_nach_schreibfehler() {
-    gruppenzeilen_nach_fehler(false).await;
+    gruppenzeilen_nach_fehler(Fehler::Schreiben).await;
+}
+
+/// The same if the rollback cannot read the store either: nothing is written until the stored
+/// state is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppenzeilen_nach_schreib_und_lesefehler() {
+    gruppenzeilen_nach_fehler(Fehler::SchreibenUndLesen).await;
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Fehler {
+    /// The app dies at the write and starts again.
+    Absturz,
+    /// Writes fail for a while, the app stays open.
+    Schreiben,
+    /// One write fails, then every read for a while; the app stays open.
+    SchreibenUndLesen,
+}
+
+/// [`absturz`], for [`Fehler::SchreibenUndLesen`] with the reads failing afterwards.
+async fn fehler_setzen(g: &Geraet, gruppe: &str, noch: u32, fehler: Fehler) {
+    absturz(g, gruppe, noch).await;
+    if fehler == Fehler::SchreibenUndLesen {
+        let o = g.k.offen_fuer_tests().await;
+        o.tresor.lesefehler_nach_absturz();
+    }
 }
 
 /// Ends the fault set by [`absturz`], by a restart or with the app staying open; returns
 /// whether the intended write was reached and failed.
-async fn fehler_beenden(g: &Geraet, neu_starten: bool) -> bool {
+async fn fehler_beenden(g: &Geraet, fehler: Fehler) -> bool {
     let eingetreten = {
         let o = g.k.offen_fuer_tests().await;
         let e = o.tresor.absturz_eingetreten();
-        if !neu_starten {
+        if fehler != Fehler::Absturz {
             o.tresor.absturz_vorbei();
         }
         e
     };
-    if neu_starten {
-        neustart(g).await;
+    match fehler {
+        Fehler::Absturz => neustart(g).await,
+        Fehler::Schreiben => {}
+        // An unrelated account save comes first: it must not keep the advanced core.
+        Fehler::SchreibenUndLesen => {
+            let e = g.k.einstellungen().await.unwrap();
+            g.k.einstellungen_setzen(e).await.unwrap();
+        }
     }
     eingetreten
 }
 
-async fn gruppenzeilen_nach_fehler(neu_starten: bool) {
+async fn gruppenzeilen_nach_fehler(fehler: Fehler) {
     let s = Testserver::starten().await;
     let anna = s.konto("anna").await;
     let bert = s.konto("bert").await;
@@ -694,9 +726,9 @@ async fn gruppenzeilen_nach_fehler(neu_starten: bool) {
         .unwrap()
         .gruppe;
     // Welcome: the chat of the group does not exist before.
-    absturz(&bert, &g, 0).await;
+    fehler_setzen(&bert, &g, 0, fehler).await;
     let _ = bert.k.synchronisieren().await;
-    assert!(fehler_beenden(&bert, neu_starten).await, "fault fired");
+    assert!(fehler_beenden(&bert, fehler).await, "fault fired");
     let mut soll = vec!["[anna hat dich hinzugefügt]".to_owned()];
     assert_eq!(verlauf(&bert, &g).await, soll);
 
@@ -705,9 +737,9 @@ async fn gruppenzeilen_nach_fehler(neu_starten: bool) {
         .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ad.clone()])
         .await
         .unwrap();
-    absturz(&bert, &g, 0).await;
+    fehler_setzen(&bert, &g, 0, fehler).await;
     let _ = bert.k.synchronisieren().await;
-    assert!(fehler_beenden(&bert, neu_starten).await, "fault fired");
+    assert!(fehler_beenden(&bert, fehler).await, "fault fired");
     soll.push("[anna hat dora hinzugefügt]".into());
     assert_eq!(verlauf(&bert, &g).await, soll);
     assert_eq!(verlauf(&bert, &g).await, soll);
@@ -719,12 +751,12 @@ async fn gruppenzeilen_nach_fehler(neu_starten: bool) {
     let mut angekommen = 0;
     let mut noch = 0;
     loop {
-        absturz(&anna, &g, noch).await;
+        fehler_setzen(&anna, &g, noch, fehler).await;
         let _ = anna
             .k
             .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ad.clone()])
             .await;
-        let eingetreten = fehler_beenden(&anna, neu_starten).await;
+        let eingetreten = fehler_beenden(&anna, fehler).await;
         anna.k.synchronisieren().await.unwrap();
         let da = anna.k.gruppe(g.clone()).await.unwrap().mitglieder;
         if da.iter().any(|m| m.name == "dora") {

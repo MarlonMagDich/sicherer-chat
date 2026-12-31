@@ -110,6 +110,21 @@ pub fn gespeichert(
     )))
 }
 
+/// Puts core and account data back to the stored state after a rollback that failed, and allows
+/// writes again. Only between two runs: no chat of the failed run may still be in memory.
+pub fn wiederherstellen(e: &mut Entsperrt) -> Ergebnis<()> {
+    if !e.tresor.ist_blockiert() {
+        return Ok(());
+    }
+    let Some((kern, daten)) = gespeichert(&e.tresor)? else {
+        return e.tresor.frei();
+    };
+    e.kern = kern;
+    e.daten = daten;
+    e.tresor.blockieren(false);
+    Ok(())
+}
+
 /// New device keys for the server: random inbox token, its hash as public inbox address.
 pub struct Geraetedaten {
     pub token: Zeroizing<[u8; 32]>,

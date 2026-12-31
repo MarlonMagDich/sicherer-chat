@@ -182,15 +182,19 @@ pub fn kern_und_chat_sichern(
 /// After a failure between a change of the crypto state and its save, core and chat in memory
 /// go back to what is stored: a later save must not keep a commit without its group line, and
 /// the retry applies the item again. Safe for the sender ratchet: nothing encrypted leaves
-/// before it is stored.
+/// before it is stored. If the stored state cannot be read, nothing is written or processed any
+/// more until the next call has restored it (`konto::wiederherstellen`).
 pub fn oder_zurueck<R>(l: &mut Lauf<'_>, c: &mut Chat, r: Ergebnis<R>) -> Ergebnis<R> {
-    if r.is_err()
-        && let Ok(Some((kern, daten))) = crate::konto::gespeichert(&l.e.tresor)
-        && let Ok(chat) = chat_laden(l, &c.gruppe)
-    {
-        l.e.kern = kern;
-        l.e.daten = daten;
-        *c = chat;
+    if r.is_err() {
+        if let Ok(Some((kern, daten))) = crate::konto::gespeichert(&l.e.tresor)
+            && let Ok(chat) = chat_laden(l, &c.gruppe)
+        {
+            l.e.kern = kern;
+            l.e.daten = daten;
+            *c = chat;
+        } else {
+            l.e.tresor.blockieren(true);
+        }
     }
     r
 }

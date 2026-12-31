@@ -104,6 +104,7 @@ async fn eintraege_anwenden(
     c: &mut Chat,
     a: &Value,
 ) -> Ergebnis<(Option<Value>, bool)> {
+    l.e.tresor.frei()?;
     // The ack uses the token of the fetch: its epoch window covers exactly the items read.
     let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
     let eintraege = a

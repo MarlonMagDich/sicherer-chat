@@ -200,13 +200,20 @@ impl Klient {
             crate::fernloeschen::ausfuehren(self).await;
             return Err(KlientFehler::gesperrt());
         }
-        tokio::sync::MutexGuard::try_map(g, Option::as_mut).map_err(|_| KlientFehler::gesperrt())
+        let mut g = tokio::sync::MutexGuard::try_map(g, Option::as_mut)
+            .map_err(|_| KlientFehler::gesperrt())?;
+        konto::wiederherstellen(&mut g)?;
+        Ok(g)
     }
 
-    /// Unlocked state (integration tests; panics when locked).
+    /// Unlocked state as it is, without [`konto::wiederherstellen`] (integration tests; panics
+    /// when locked).
     #[doc(hidden)]
     pub async fn offen_fuer_tests(&self) -> tokio::sync::MappedMutexGuard<'_, Entsperrt> {
-        self.offen().await.expect("entsperrt")
+        let g = self.zustand.lock().await;
+        tokio::sync::MutexGuard::try_map(g, Option::as_mut)
+            .ok()
+            .expect("entsperrt")
     }
 
     #[doc(hidden)]

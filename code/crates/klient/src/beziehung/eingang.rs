@@ -52,6 +52,7 @@ pub async fn eingang_abholen(l: &mut Lauf<'_>) -> Ergebnis<Vec<Kontakt>> {
 /// One envelope: joins the group if it is addressed to this device. Envelopes for other devices
 /// of this account fail to open and are skipped silently.
 pub async fn umschlag_verarbeiten(l: &mut Lauf<'_>, umschlag: &[u8]) -> Ergebnis<Option<Kontakt>> {
+    l.e.tresor.frei()?;
     let api = l.api;
     let Ok((art, nutzlast)) = l.e.kern.oeffnen(umschlag) else {
         return Ok(None);

@@ -599,6 +599,7 @@ pub async fn commit_jetzt<F>(
 where
     F: FnOnce(&mut crate::sperre::Entsperrt) -> Ergebnis<Option<Erzeugt>> + Send,
 {
+    l.e.tresor.frei()?;
     if c.gestoert {
         return Err(KlientFehler::eingabe("Dieser Chat ist gestört."));
     }
