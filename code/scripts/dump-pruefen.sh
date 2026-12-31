@@ -21,7 +21,13 @@ pruefe() { if "$2"; then echo "ok    $1"; else echo "FAIL  $1"; rc=1; fi; }
 # Each check returns non-zero when a command in it fails, not only on a wrong value.
 timer_weg() { local e; e="$(systemctl list-unit-files --no-legend --no-pager)" && [[ -n "$e" && "$e" != *sicherer-chat-backup.* ]]; }
 regel_da() { grep -qE '^d /var/backups/sicherer-chat .* m:5d$' "$REGEL"; }
-aufraeumen_aktiv() { systemctl is-active --quiet systemd-tmpfiles-clean.timer && ! systemctl is-failed --quiet systemd-tmpfiles-clean.service; }
+aufraeumen_aktiv() {
+	local e
+	systemctl is-active --quiet systemd-tmpfiles-clean.timer || return 1
+	# show also exits 0 for a missing unit, hence LoadState
+	e="$(systemctl show -p LoadState -p ActiveState -p Result systemd-tmpfiles-clean.service)" || return 1
+	[[ "$e" == *LoadState=loaded* && "$e" == *Result=success* && "$e" == *ActiveState=* && "$e" != *ActiveState=failed* ]]
+}
 ein_dump() {
 	local e ok
 	e="$(find "$ZIEL" -mindepth 1)" || return 1

@@ -10,7 +10,11 @@ cat >"$T/bin/systemctl" <<'S'
 case "$1" in
 list-unit-files) [[ -z "${LISTE_KAPUTT:-}" ]] || exit 1; echo "${UNITS:-ssh.service enabled}" ;;
 is-active) exit 0 ;;
-is-failed) [[ -n "${CLEAN_KAPUTT:-}" ]] ;;
+show)
+	[[ -z "${SHOW_KAPUTT:-}" ]] || exit 1
+	printf 'Result=%s\nLoadState=%s\nActiveState=%s\n' "${CLEAN_RESULT:-success}" "${CLEAN_LOAD:-loaded}" "${CLEAN_STATE:-inactive}"
+	;;
+*) exit 1 ;;
 esac
 S
 cat >"$T/bin/docker" <<'S'
@@ -41,7 +45,9 @@ soll 0 "dump" bash backup.sh
 soll 0 "check passes" p
 soll 1 "timer left" env UNITS="sicherer-chat-backup.timer enabled" bash dump-pruefen.sh --lokal
 soll 1 "systemctl fails" env LISTE_KAPUTT=1 bash dump-pruefen.sh --lokal
-soll 1 "cleanup failed" env CLEAN_KAPUTT=1 bash dump-pruefen.sh --lokal
+soll 1 "cleanup failed" env CLEAN_RESULT=exit-code CLEAN_STATE=failed bash dump-pruefen.sh --lokal
+soll 1 "cleanup query fails" env SHOW_KAPUTT=1 bash dump-pruefen.sh --lokal
+soll 1 "cleanup unit missing" env CLEAN_LOAD=not-found bash dump-pruefen.sh --lokal
 soll 1 "unhealthy" env GESUND=unhealthy bash dump-pruefen.sh --lokal
 dump="$(ls "$T"/z/chat-*.db)"
 touch "$T/z/chat-2.db"; soll 1 "two files" p; rm "$T/z/chat-2.db"
