@@ -1,5 +1,12 @@
 package de.marlonmagdich.chat.ansichten
 
+import de.marlonmagdich.chat.logik.MitgliedModell
+import de.marlonmagdich.chat.logik.Mitgliedsaktion
+import de.marlonmagdich.chat.gestaltung.Meldungszeile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,7 +75,9 @@ fun GruppeInfoAnsicht(app: AppModell, k: Klient, gruppe: String) {
     var neuerName by remember { mutableStateOf("") }
     var verlassenFragen by remember { mutableStateOf(false) }
     var offenesMitglied by remember { mutableStateOf<String?>(null) }
+    var kontaktMitglied by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(modell, app.kontakteStand) { modell.laden() }
+    kontaktMitglied?.let { MitgliedDialog(app, k, gruppe, it) { kontaktMitglied = null } }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile(modell.gruppe?.name ?: "Gruppe")
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -118,7 +127,7 @@ fun GruppeInfoAnsicht(app: AppModell, k: Klient, gruppe: String) {
                         g.mitglieder.forEach { m ->
                             Mitglied(k, m, g, offenesMitglied == m.identitaet, modell.laeuft, {
                                 offenesMitglied = if (offenesMitglied == m.identitaet) null else m.identitaet
-                            }) { arbeit -> bereich.launch { modell.aktion(arbeit) } }
+                            }, { kontaktMitglied = m.identitaet }) { arbeit -> bereich.launch { modell.aktion(arbeit) } }
                             HorizontalDivider(color = Farbe.rand)
                         }
                     }
@@ -156,9 +165,15 @@ private fun Mitglied(
     offen: Boolean,
     laeuft: Boolean,
     umschalten: () -> Unit,
+    antippen: () -> Unit,
     aktion: (suspend (Klient, String) -> Unit) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // The whole row offers the contact action (AE-28); „Ändern“ keeps its own touch area.
+    val angebot = Mitgliedsaktion.von(m.stand)
+    val zeile = if (angebot == null) Modifier else {
+        Modifier.clickable(onClickLabel = angebot.text, onClick = antippen).testTag("mitglied-${m.name}")
+    }
+    Column(zeile.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (m.eigen) "${m.name} (du)" else m.name,
@@ -181,6 +196,50 @@ private fun Mitglied(
             }
         }
     }
+}
+
+/**
+ * A group member as a possible contact (AE-28): one dialog for the member list and the sender
+ * name. Offers what the member's state allows and stays open with the result.
+ */
+@Composable
+fun MitgliedDialog(app: AppModell, k: Klient, gruppe: String, identitaet: String, onSchliessen: () -> Unit) {
+    val modell = remember(k, gruppe, identitaet) { MitgliedModell(k, gruppe, identitaet) }
+    val nav = LokaleNavigation.current
+    val bereich = rememberCoroutineScope()
+    LaunchedEffect(modell, app.kontakteStand) { modell.laden() }
+    val m = modell.mitglied
+    if (m == null && modell.fehler == null) return
+    AlertDialog(
+        onDismissRequest = onSchliessen,
+        modifier = Modifier.testTag("mitglied-dialog"),
+        title = { Text(m?.name ?: "Mitglied") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp)) {
+                m?.warnung?.let { Marke(it, Markenton.GEFAHR) }
+                if (modell.warnung) Marke("Warnung", Markenton.GEFAHR)
+                Fehlerzeile(modell.fehler)
+                Meldungszeile(modell.meldung)
+                modell.aktion?.let { a ->
+                    Knopf(
+                        a.text, Modifier.testTag("mitglied-aktion"),
+                        aktiv = a != Mitgliedsaktion.ANGEFRAGT && !modell.laeuft, laeuft = modell.laeuft,
+                    ) {
+                        bereich.launch {
+                            modell.ausfuehren()?.let { chat ->
+                                onSchliessen()
+                                nav.zu(Ziel.Chat(chat))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextKnopf("Schließen", onClick = onSchliessen) },
+        containerColor = Farbe.flaeche,
+        titleContentColor = Farbe.text,
+        textContentColor = Farbe.text,
+    )
 }
 
 /** Device type badge of a group member (T08), loaded lazily. */

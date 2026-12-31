@@ -1,5 +1,9 @@
 package de.marlonmagdich.chat.logik
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import uniffi.klient.Mitgliedsstand
+import uniffi.klient.MitgliedAnsicht
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -406,5 +410,80 @@ class GruppeWahl(private val klient: Klient, val bestehend: GruppeAnsicht? = nul
         } finally {
             laeuft = false
         }
+    }
+}
+
+/** What tapping a group member offers (AE-28), in the member list and at the sender name. */
+enum class Mitgliedsaktion(val text: String) {
+    HINZUFUEGEN("Als Kontakt hinzufügen"),
+    ANGEFRAGT("Angefragt"),
+    ANNEHMEN("Anfrage annehmen"),
+    OEFFNEN("Chat öffnen"),
+    ;
+
+    companion object {
+        /** null = nothing to offer: self, blocked, or another account named like a contact. */
+        fun von(stand: Mitgliedsstand): Mitgliedsaktion? = when (stand) {
+            is Mitgliedsstand.Keiner -> HINZUFUEGEN
+            is Mitgliedsstand.Angefragt -> ANGEFRAGT
+            is Mitgliedsstand.FragtAn -> ANNEHMEN
+            is Mitgliedsstand.Kontakt -> OEFFNEN
+            is Mitgliedsstand.Selbst, is Mitgliedsstand.Blockiert, is Mitgliedsstand.Namensgleich -> null
+        }
+    }
+}
+
+/** One group member as a possible contact (AE-28). */
+class MitgliedModell(private val klient: Klient, private val gruppe: String, private val identitaet: String) {
+    var mitglied: MitgliedAnsicht? by mutableStateOf(null)
+        private set
+    var laeuft by mutableStateOf(false)
+        private set
+    var meldung: String? by mutableStateOf(null)
+        private set
+    var fehler: String? by mutableStateOf(null)
+        private set
+
+    val aktion: Mitgliedsaktion? get() = mitglied?.let { Mitgliedsaktion.von(it.stand) }
+
+    /** The server named another key than the group: shown as a warning, nothing was sent. */
+    val warnung: Boolean get() = fehler?.startsWith(WARNBEGINN) == true
+
+    suspend fun laden() {
+        fehlerVon {
+            mitglied = klient.gruppe(gruppe).mitglieder.firstOrNull { it.identitaet == identitaet }
+            if (mitglied == null) fehler = "Diese Person ist nicht mehr in der Gruppe."
+        }?.let { fehler = it }
+    }
+
+    /** Runs the offered action; returns the chat to open, if that was it. */
+    suspend fun ausfuehren(): String? {
+        val m = mitglied ?: return null
+        when (val s = m.stand) {
+            is Mitgliedsstand.Kontakt -> return s.chat
+            is Mitgliedsstand.Keiner -> lauf("Anfrage an ${m.name} gesendet.") { klient.mitgliedAnfragen(gruppe, identitaet) }
+            is Mitgliedsstand.FragtAn -> lauf("${m.name} ist jetzt dein Kontakt.") { klient.anfrageAnnehmen(s.anfrage) }
+            else -> Unit
+        }
+        return null
+    }
+
+    private suspend fun lauf(erfolg: String, arbeit: suspend () -> Unit) {
+        if (laeuft) return
+        laeuft = true
+        meldung = null
+        fehler = null
+        // Closing the dialog must not stop a request on its way.
+        withContext(NonCancellable) {
+            val f = fehlerVon { arbeit() }
+            laden()
+            if (f == null) meldung = erfolg else fehler = f
+            laeuft = false
+        }
+    }
+
+    private companion object {
+        /** Start of the core's text for a key mismatch (`beziehung/aufbau.rs`). */
+        const val WARNBEGINN = "Achtung:"
     }
 }

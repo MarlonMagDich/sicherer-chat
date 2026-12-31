@@ -238,7 +238,7 @@ object Vorschaubild {
 
 /** Message bubble. */
 @Composable
-fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell) {
+fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell, onAbsender: (String) -> Unit = {}) {
     val bereich = rememberCoroutineScope()
     val vordergrund = if (n.eigen) Farbe.knopfText else Farbe.text
     val form = RoundedCornerShape(Tokens.RADIUS_KARTE.dp)
@@ -249,7 +249,15 @@ fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (gruppe && !n.eigen) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Tapping the name offers the contact action (AE-28); not for blocked or former members.
+            val angebot = modell.absenderAktion(n)
+            Row(
+                if (angebot == null) Modifier else {
+                    Modifier.clickable(onClickLabel = angebot.text) { n.absenderIdentitaet?.let(onAbsender) }
+                        .heightIn(min = 32.dp).testTag("absender")
+                },
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(n.absender ?: "Unbekannt", style = Schrift.info.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Farbe.text)
                 if (n.absenderMarke.isNotEmpty()) Marke(n.absenderMarke)
                 n.absenderWarnung?.let { Marke(it, Markenton.GEFAHR) }

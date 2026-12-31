@@ -69,6 +69,7 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
     val modell = remember(k, gruppe) { ChatModell(k, gruppe) }
     val nav = LokaleNavigation.current
     val bereich = rememberCoroutineScope()
+    var absender by remember { mutableStateOf<String?>(null) }
     var regelOffen by remember { mutableStateOf(false) }
     val stand = app.chatStaende[gruppe] ?: 0
     val startStand = remember(gruppe) { stand }
@@ -102,6 +103,7 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
         AnhangVorschau(modell)
         return
     }
+    absender?.let { MitgliedDialog(app, k, gruppe, it) { absender = null } }
     val nachrichten = modell.anzeige
     AmEndeBleiben(liste, modell)
 
@@ -165,7 +167,7 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                                     modifier = Modifier.fillMaxWidth().padding(vertical = Tokens.Abstand.XS.dp),
                                 )
                             }
-                            if (n.system) Systemzeile(n.text) else Blase(n, modell.istGruppe, modell)
+                            if (n.system) Systemzeile(n.text) else Blase(n, modell.istGruppe, modell) { absender = it }
                         }
                     }
                     // Always there: while empty it only takes the spacing the bottom padding leaves out.

@@ -108,6 +108,12 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
     val titel: String get() = zeile?.titel ?: kontakt?.name ?: gruppeInfo?.name ?: ""
     val schluesselGeaendert: Boolean get() = kontakt?.zustand == Kontaktzustand.SCHLUESSEL_GEAENDERT
 
+    /** Group: what tapping the sender of [n] offers; null = nothing, also for former members. */
+    fun absenderAktion(n: NachrichtAnsicht): Mitgliedsaktion? {
+        val id = n.absenderIdentitaet ?: return null
+        return gruppeInfo?.mitglieder?.firstOrNull { it.identitaet == id }?.let { Mitgliedsaktion.von(it.stand) }
+    }
+
     /** 1:1: device level of the contact (loaded once per chat screen). */
     var geraetestufe: Geraetestufe? by mutableStateOf(null)
         private set

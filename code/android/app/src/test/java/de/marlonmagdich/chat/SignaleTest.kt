@@ -1,5 +1,8 @@
 package de.marlonmagdich.chat
 
+import uniffi.klient.KlientFehler
+import de.marlonmagdich.chat.logik.MitgliedModell
+import de.marlonmagdich.chat.logik.Mitgliedsaktion
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.ChatModell
 import de.marlonmagdich.chat.logik.Chatquittungen
@@ -479,5 +482,45 @@ class SignaleTest {
             assertEquals(if (gesperrt) AppModell.Phase.Gesperrt else AppModell.Phase.Offen, a.phase)
             assertEquals(if (gesperrt) 0 else 1, k.abrufe)
         }
+    }
+
+    /** AE-28: every member state, the calls behind it, no second request while one runs, warning on another key. */
+    @Test
+    fun mitgliedAlsKontakt() = begrenzt {
+        assertEquals(
+            listOf(null, "Als Kontakt hinzufügen", "Angefragt", "Anfrage annehmen", "Chat öffnen", null, null),
+            SignalKlient.alleStaende.map { Mitgliedsaktion.von(it.stand)?.text },
+        )
+        val k = SignalKlient().apply { mitglieder = SignalKlient.alleStaende }
+        val m = MitgliedModell(k, "g", "neu").apply { laden() }
+        k.kontaktFehler = KlientFehler.Eingabe("Achtung: Der Server nennt für neu andere Schlüssel als die Gruppe.")
+        assertNull(m.ausfuehren())
+        assertTrue(m.warnung)
+        assertEquals(Mitgliedsaktion.HINZUFUEGEN, m.aktion)
+        k.kontaktFehler = KlientFehler.Netzwerk("Keine Verbindung.")
+        m.ausfuehren()
+        assertEquals("Keine Verbindung.", m.fehler)
+        assertFalse(m.warnung)
+
+        k.kontaktFehler = null
+        k.kontaktAufrufe.clear()
+        k.kontaktsperre = CompletableDeferred()
+        val erste = launch { m.ausfuehren() }
+        while (k.kontaktAufrufe.isEmpty()) yield()
+        m.ausfuehren()
+        k.kontaktsperre?.complete(Unit)
+        erste.join()
+        assertEquals(listOf("anfragen g neu"), k.kontaktAufrufe)
+        assertEquals("Anfrage an neu gesendet.", m.meldung)
+        assertNull(m.fehler)
+        assertEquals(Mitgliedsaktion.ANGEFRAGT, m.aktion)
+        m.ausfuehren()
+        assertEquals("„Angefragt“ sends nothing", 1, k.kontaktAufrufe.size)
+
+        val f = MitgliedModell(k, "g", "fragt").apply { laden() }
+        assertNull(f.ausfuehren())
+        assertEquals("annehmen anfrage-fragt", k.kontaktAufrufe.last())
+        assertEquals("fragt ist jetzt dein Kontakt.", f.meldung)
+        assertEquals("chat-fragt", f.ausfuehren())
     }
 }

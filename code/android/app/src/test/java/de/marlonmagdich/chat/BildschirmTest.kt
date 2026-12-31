@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.captureToImage
 import de.marlonmagdich.chat.gestaltung.SichererChatThema
@@ -126,11 +127,11 @@ abstract class BildschirmTest(private val geraet: String, private val qualifier:
         if (name != null) speichern(name)
     }
 
-    /** Stores the current screen. */
-    fun speichern(name: String) {
+    /** Stores the current screen, or only the open dialog (a window of its own). */
+    fun speichern(name: String, dialog: Boolean = false) {
         regel.waitForIdle()
         val ziel = File(System.getProperty("bildschirme") ?: "build/bildschirme").apply { mkdirs() }
-        val b = regel.onRoot().captureToImage().asAndroidBitmap()
+        val b = (if (dialog) regel.onNode(isDialog()) else regel.onRoot()).captureToImage().asAndroidBitmap()
         File(ziel, "$name-$geraet.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

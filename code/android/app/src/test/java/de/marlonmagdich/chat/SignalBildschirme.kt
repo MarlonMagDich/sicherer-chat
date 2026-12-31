@@ -1,5 +1,21 @@
 package de.marlonmagdich.chat
 
+import de.marlonmagdich.chat.ansichten.Ziel
+import de.marlonmagdich.chat.ansichten.Navigation
+import de.marlonmagdich.chat.ansichten.LokaleNavigation
+import de.marlonmagdich.chat.ansichten.GruppeInfoAnsicht
+import de.marlonmagdich.chat.ansichten.ChatAnsicht
+import uniffi.klient.Systemart
+import uniffi.klient.NachrichtAnsicht
+import uniffi.klient.KlientFehler
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Composable
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -243,5 +259,151 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
         regel.onNodeWithTag("entsperren").assertIsNotEnabled()
         regel.onNodeWithTag("passphrase-eingabe").performTextInput("eins zwei")
         regel.onNodeWithTag("entsperren").assertIsEnabled()
+    }
+
+    private val ziele = mutableStateListOf<Ziel>()
+
+    /** Chat „g“ with [nachrichten], as group „Runde“ or 1:1 with anna. */
+    private fun chat(name: String?, gruppe: Boolean, nachrichten: List<NachrichtAnsicht>, schrift: Float = 1f) {
+        SignalKlient.setzen(app, "setKlient", Klient::class.java, k)
+        k.chatzeilen = listOf(SignalKlient.chat("g", null, art = if (gruppe) Chatart.GRUPPE else Chatart.KONTAKT).copy(titel = if (gruppe) "Runde" else "anna"))
+        k.gespeichert = nachrichten
+        bild(name) { MitNavigation(schrift) { ChatAnsicht(app, k, "g") } }
+    }
+
+    @Composable
+    private fun MitNavigation(schrift: Float, inhalt: @Composable () -> Unit) {
+        val dichte = LocalDensity.current
+        CompositionLocalProvider(
+            LokaleNavigation provides Navigation(listOf(ziele), {}, { 0 }),
+            LocalDensity provides Density(dichte.density, schrift),
+        ) { inhalt() }
+    }
+
+    private fun tippen(vararg namen: String) {
+        k.tippende = namen.toList()
+        regel.runOnUiThread { app.meldenTippen("g") }
+        regel.waitForIdle()
+    }
+
+    private fun ankommen(n: NachrichtAnsicht) {
+        k.gespeichert = k.gespeichert + n
+        regel.runOnUiThread { app.meldenChat("g") }
+        regel.waitForIdle()
+    }
+
+    private val verlauf = (1..30).map { SignalKlient.nachricht("n$it", "Nachricht Nummer $it", null) }
+
+    /** AE-27: at the end the bubble and the message come into view; the message takes the bubble's place. */
+    @Test
+    fun tippblaseAmEnde() {
+        chat(null, false, verlauf)
+        assertTrue("opening shows the end", textDa("Nummer 30"))
+        assertFalse(da("tippblase"))
+        tippen("anna")
+        speichern("tippblase")
+        assertEquals(1, regel.onAllNodes(hasContentDescription("anna tippt…")).fetchSemanticsNodes().size)
+        assertTrue("header text stays", textDa("tippt…"))
+        regel.onNodeWithTag("tippblase").assertIsDisplayed()
+        tippen()
+        assertFalse(da("tippblase"))
+        tippen("anna")
+        ankommen(SignalKlient.nachricht("n31", "Da ist sie", null))
+        assertTrue(textDa("Da ist sie"))
+        tippen()
+        regel.onNodeWithText("Da ist sie").assertIsDisplayed()
+    }
+
+    /** AE-27: reading further up, neither bubble nor message moves the history; an own message does. */
+    @Test
+    fun obenLesenBleibt() {
+        chat(null, false, verlauf)
+        regel.onNodeWithTag("nachrichten").performTouchInput { swipeDown() }
+        regel.waitForIdle()
+        assertFalse(textDa("Nummer 30"))
+        val sichtbar = (1..30).first { textDa("Nummer $it") }
+        fun ort() = regel.onNodeWithText("Nachricht Nummer $sichtbar").fetchSemanticsNode().boundsInRoot
+        val vorher = ort()
+        tippen("anna")
+        assertEquals(vorher, ort())
+        ankommen(SignalKlient.nachricht("n31", "Da ist sie", null))
+        tippen()
+        assertEquals(vorher, ort())
+        k.freigabe.trySend(Unit)
+        regel.onNodeWithTag("eingabe").performTextInput("Meine Antwort")
+        regel.onNodeWithTag("senden").performClick()
+        regel.waitUntil(5_000) { textDa("Meine Antwort") && !textDa("Nummer $sichtbar") }
+        regel.onNodeWithText("Meine Antwort").assertIsDisplayed()
+    }
+
+    private val gruppenverlauf = listOf(
+        SignalKlient.systemzeile("s1", "ben hat dich hinzugefügt", Systemart.GRUPPE),
+        SignalKlient.von("neu", "1", "Hallo zusammen"),
+        SignalKlient.systemzeile("s2", "ein-sehr-langer-benutzername hat noch-ein-langer-benutzername, mia und udo hinzugefügt", Systemart.GRUPPE),
+        SignalKlient.von("blockiert", "2", "Hi"),
+        SignalKlient.systemzeile("s3", "kim hat die Gruppe verlassen", Systemart.GRUPPE),
+        SignalKlient.systemzeile("s4", "mia hat einen Screenshot gemacht", Systemart.BILDSCHIRMFOTO),
+    )
+
+    /** AE-27, AE-29: group lines and one bubble for two people, also with a large font. */
+    @Test
+    fun gruppenchat() {
+        k.mitglieder = SignalKlient.alleStaende
+        k.tippende = listOf("jonas", "mia")
+        chat(null, true, gruppenverlauf)
+        tippen("jonas", "mia")
+        speichern("gruppenchat")
+        assertEquals(4, regel.onAllNodes(hasTestTag("systemzeile")).fetchSemanticsNodes().size)
+        assertEquals(1, regel.onAllNodes(hasTestTag("tippblase")).fetchSemanticsNodes().size)
+        assertEquals(1, regel.onAllNodes(hasContentDescription("jonas und mia tippen…")).fetchSemanticsNodes().size)
+        // Only the sender that can be added is tappable, not the blocked one.
+        assertEquals(1, regel.onAllNodes(hasTestTag("absender")).fetchSemanticsNodes().size)
+        regel.onNodeWithTag("absender").performClick()
+        regel.waitForIdle()
+        regel.onNodeWithTag("mitglied-aktion").assertTextContains("Als Kontakt hinzufügen").performClick()
+        regel.waitForIdle()
+        assertEquals(listOf("anfragen g neu"), k.kontaktAufrufe)
+        regel.onNodeWithTag("mitglied-aktion").assertTextContains("Angefragt").assertIsNotEnabled()
+    }
+
+    @Test
+    fun gruppenchatGrosseSchrift() {
+        k.mitglieder = SignalKlient.alleStaende
+        chat(null, true, gruppenverlauf, schrift = 2f)
+        tippen("jonas", "mia")
+        speichern("gruppenchat-gross")
+        regel.onNodeWithTag("tippblase").assertIsDisplayed()
+    }
+
+    /** AE-28: the member list offers what each state allows; admin actions stay. */
+    @Test
+    fun mitgliederAlsKontakte() {
+        k.mitglieder = SignalKlient.alleStaende
+        k.admin = true
+        bild(null) { MitNavigation(1f) { GruppeInfoAnsicht(app, k, "g") } }
+        for (name in listOf("ich", "blockiert", "doppelt")) assertFalse(name, da("mitglied-$name"))
+        val erwartet = mapOf("neu" to "Als Kontakt hinzufügen", "offen" to "Angefragt", "fragt" to "Anfrage annehmen", "kontakt" to "Chat öffnen")
+        for ((name, text) in erwartet) {
+            regel.onNodeWithTag("mitglied-$name").performScrollTo().performClick()
+            regel.waitForIdle()
+            regel.onNodeWithTag("mitglied-aktion").assertTextContains(text)
+            speichern("mitglied-$name", dialog = true)
+            if (name != "kontakt") regel.onNodeWithText("Schließen").performClick()
+            regel.waitForIdle()
+        }
+        speichern("mitglieder")
+        regel.onNodeWithTag("mitglied-aktion").performClick()
+        regel.waitForIdle()
+        assertEquals(listOf<Ziel>(Ziel.Chat("chat-kontakt")), ziele.toList())
+        assertFalse(da("mitglied-dialog"))
+        assertEquals(6, regel.onAllNodes(hasText("Ändern")).fetchSemanticsNodes().size)
+
+        k.kontaktFehler = KlientFehler.Eingabe("Achtung: Der Server nennt für neu andere Schlüssel als die Gruppe. Die Anfrage wurde nicht gesendet.")
+        regel.onNodeWithTag("mitglied-neu").performScrollTo().performClick()
+        regel.waitForIdle()
+        regel.onNodeWithTag("mitglied-aktion").performClick()
+        regel.waitForIdle()
+        regel.onNodeWithText("Warnung").assertIsDisplayed()
+        speichern("mitglied-warnung", dialog = true)
     }
 }
