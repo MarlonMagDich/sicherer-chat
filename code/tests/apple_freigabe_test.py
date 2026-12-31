@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Tests of the Apple gate (code/werkzeuge/apple_freigabe.py) with stub runs and a throwaway git repo."""
+"""Tests of the Apple gate (code/werkzeuge/apple_freigabe.py) with stub runs, a stub `gh`, a throwaway git
+repo and the real gate step of ios.yml. No network."""
+import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -9,7 +12,8 @@ import yaml
 
 sys.dont_write_bytecode = True
 WURZEL = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(WURZEL / "code" / "werkzeuge"))
+SKRIPT = WURZEL / "code" / "werkzeuge" / "apple_freigabe.py"
+sys.path.insert(0, str(SKRIPT.parent))
 import apple_freigabe as af  # noqa: E402
 
 
@@ -17,57 +21,225 @@ def lauf(sha, conclusion="success", status="completed"):
     return {"id": 1, "head_sha": sha, "status": status, "conclusion": conclusion}
 
 
-def frei(tests, release, nebenzweig=False, gleich=lambda sha: sha == "neu"):
+# --- Decision: commit "neu"; "gleich" has the same Android state, "alt" another one ---
+def stand(tests, release, nebenzweig=False, marken=()):
     laeufe = {af.TESTS: tests, af.RELEASE: release}
-    return all(ok for _, ok, _ in af.entscheide(nebenzweig, laeufe.get, gleich))
+    return af.entscheide(nebenzweig, lambda w: ([x for x in laeufe[w] if x["head_sha"] == "neu"], laeufe[w]),
+                         lambda w, sha: sha == "gleich", marken)[0]
 
 
 gruen = [lauf("neu")]
-assert frei(gruen, gruen)
-for schlecht in ([lauf("neu", "failure")], [lauf("neu", "cancelled")], [lauf("neu", None, "in_progress")],
-                 [lauf("neu", None, "queued")], [], [lauf("alt")],  # missing; green only for other inputs
-                 [lauf("neu", "failure"), lauf("neu")]):  # the newest run decides
-    assert not frei(schlecht, gruen), schlecht
-    assert not frei(gruen, schlecht), schlecht
-    assert not frei(schlecht, gruen, nebenzweig=True), schlecht
+assert stand(gruen, gruen) == af.LOS
+for erwartet, schlecht in (
+        (af.ROT, [lauf("neu", "failure")]), (af.ROT, [lauf("neu", "cancelled")]),
+        (af.WARTET, [lauf("neu", None, "in_progress")]), (af.WARTET, [lauf("neu", None, "queued")]),
+        (af.FEHLT, []), (af.FEHLT, [lauf("alt")]),  # missing; green only for other inputs
+        (af.ROT, [lauf("neu", "failure"), lauf("neu")]),  # the newest run decides
+        (af.ROT, [lauf("gleich"), lauf("neu", "failure")]),  # the commit's own run beats an equivalent one
+        (af.WARTET, [lauf("gleich"), lauf("neu", None, "in_progress")]),
+        (af.ROT, [lauf("gleich", "failure"), lauf("gleich")])):
+    assert stand(schlecht, gruen) == erwartet, schlecht
+    assert stand(gruen, schlecht) == erwartet, schlecht
+    assert stand(schlecht, gruen, nebenzweig=True) == erwartet, schlecht
     # Outside main only a missing release run is accepted (D-42), never a red or unfinished one.
-    assert frei(gruen, schlecht, nebenzweig=True) == (schlecht in ([], [lauf("alt")])), schlecht
-assert frei([lauf("alt", "failure"), lauf("neu")], gruen)  # red for other inputs does not count
+    assert stand(gruen, schlecht, nebenzweig=True) == (af.LOS if erwartet == af.FEHLT else erwartet), schlecht
+assert stand([lauf("alt", "failure"), lauf("gleich")], gruen) == af.LOS  # red for other inputs does not count
+assert stand([lauf("neu", None, "queued")], [lauf("neu", "failure")]) == af.ROT  # red beats waiting
 
-# `nur_tests` must not relax the gate: on main tests alone need the Android build as well.
-schritt = next(s for s in yaml.safe_load((WURZEL / ".github/workflows/ios.yml").read_text())["jobs"]["freigabe"]["steps"]
-               if "apple_freigabe.py" in s.get("run", ""))
-assert "nur_tests" not in str(schritt)
+# Start marks: once per state; red stays red.
+assert stand(gruen, gruen, marken={af.MARKE}) == af.GESTARTET
+assert stand([lauf("neu", "failure")], gruen, marken={af.MARKE}) == af.ROT
+assert af.MARKE_TESTS not in af.sperrende_marken(nur_tests=False)  # tests alone do not block TestFlight
+assert af.sperrende_marken(nur_tests=True) == {af.MARKE, af.MARKE_TESTS}
+
+# Exit codes: automatic starts with nothing to do are no failure, by hand only a start is a success.
+assert [af.ausgang(s, True) for s in (af.LOS, af.WARTET, af.GESTARTET, af.ROT, af.FEHLT)] == [0, 0, 0, 1, 1]
+assert [af.ausgang(s, False) for s in (af.LOS, af.WARTET, af.GESTARTET, af.ROT, af.FEHLT)] == [0, 1, 1, 1, 1]
+
+# Paging: read only as far as needed, a match beyond page one is found.
+geholt = []
+def seite(n):  # noqa: E302
+    geholt.append(n)
+    return {1: [lauf("alt")] * 100, 2: [lauf("gleich")], 3: [lauf("alt")]}.get(n, [])
+assert af.urteil([], af.seiten(seite), lambda sha: sha == "gleich")[0] == af.LOS and geholt == [1, 2]  # noqa: E305
+assert af.urteil([], af.seiten(seite), lambda sha: False)[0] == af.FEHLT
+
+# --- Path lists match the workflows ---
+def ablauf(name):  # noqa: E302
+    d = yaml.safe_load((WURZEL / ".github/workflows" / name).read_text())
+    return d, d[True]  # YAML 1.1 reads the key `on` as true
+
+
+for w in (af.TESTS, af.RELEASE):
+    assert set(ablauf(w)[1]["push"]["paths"]) == set(af.ANDROID[w]), w
+ios, an = ablauf("ios.yml")
+assert set(an["push"]["paths"]) == set(af.NUR_IOS) and an["push"]["branches"] == ["main"]
+assert an["workflow_run"] == {"workflows": [ablauf(af.RELEASE)[0]["name"], ablauf(af.TESTS)[0]["name"]],
+                              "types": ["completed"], "branches": ["main"]}
+assert ablauf(af.TESTS)[1]["push"]["branches"] == ["**"]  # no runs for tags
+# Every iOS input starts something: iOS-only paths this workflow, the others Android-Tests.
+assert set(af.IOS) <= set(af.NUR_IOS) | set(af.ANDROID[af.TESTS])
+# An iOS-only change starts no Android run.
+assert not any(af.passt(m.rstrip("*") + "x", af.ANDROID[w]) for m in af.NUR_IOS for w in af.ANDROID)
+
+# --- ios.yml: gate step, secrets, checked commit ---
+freigabe = ios["jobs"]["freigabe"]
+schritt = next(s for s in freigabe["steps"] if "apple_freigabe.py" in s.get("run", ""))
+assert "${{" not in schritt["run"]  # inputs reach the shell only via env
+assert freigabe["permissions"] == {"contents": "read", "actions": "read", "statuses": "write"}
+assert "head_repository.full_name == github.repository" in freigabe["if"]
+assert freigabe["concurrency"] == {"group": "ios-freigabe-${{ github.ref }}", "cancel-in-progress": False}
+for name, job in {**ios["jobs"], **ablauf("ios-tests.yml")[0]["jobs"]}.items():
+    assert name == "testflight" or "secrets." not in str(job), name
+assert ios["jobs"]["tests"]["with"] == {"commit": "${{ needs.freigabe.outputs.commit }}"}
+for job, commit in ((ios["jobs"]["testflight"], "${{ needs.freigabe.outputs.commit }}"),
+                    (ablauf("ios-tests.yml")[0]["jobs"]["ui"], "${{ inputs.commit }}")):
+    aus = [s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
+    assert [s["with"]["ref"] for s in aus] == [commit]
+assert set(ablauf("ios-tests.yml")[1]) == {"workflow_call"}
+assert "github.ref == 'refs/heads/main'" in ios["jobs"]["testflight"]["if"]
 assert schritt["env"]["NEBENZWEIG"] == "${{ github.ref != 'refs/heads/main' }}"
+assert schritt["env"]["AUTOMATISCH"] == "${{ github.event_name != 'workflow_dispatch' }}"
 
-# Which commits count as the same state: only iOS files or project notes differ.
-with tempfile.TemporaryDirectory() as ordner:
+# --- The real gate step end to end: throwaway repo, stub `gh` with its data in a JSON file ---
+GH = '''#!/usr/bin/env python3
+import json, os, re, sys
+datei = os.environ["GH_DATEN"]
+daten = json.load(open(datei))
+ziel = sys.argv[2]
+if ziel == "graphql":
+    frage = next(a for a in sys.argv if a.startswith("query="))
+    r = {k: {"status": {"contexts": [m for m in daten["marken"] if m["sha"] == sha]}}
+         for k, sha in re.findall(r'(c\\d+): object\\(oid: "(\\w+)"\\)', frage)}
+    print(json.dumps({"data": {"repository": r}}))
+elif "/statuses/" in ziel:
+    felder = dict(a.split("=", 1) for a in sys.argv if "=" in a)
+    daten["marken"].append({"sha": ziel.rsplit("/", 1)[1], "context": felder["context"],
+                            "targetUrl": felder["target_url"]})
+    json.dump(daten, open(datei, "w"))
+    print("{}")
+else:
+    laeufe = daten["laeufe"].get(ziel.split("/workflows/")[1].split("/")[0], [])
+    if m := re.search("head_sha=(\\\\w+)", ziel):
+        laeufe = [x for x in laeufe if x["head_sha"] == m[1]]
+    elif not ziel.endswith("&page=1"):
+        laeufe = []
+    print(json.dumps({"workflow_runs": laeufe}))
+'''
+
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = pathlib.Path(tmp)
+    ordner = tmp / "repo"
+    (tmp / "bin").mkdir()
+    (tmp / "bin/gh").write_text(GH)
+    (tmp / "bin/gh").chmod(0o755)
+    daten = tmp / "daten.json"
+    (ordner / "code/werkzeuge").mkdir(parents=True)
+    (ordner / "code/werkzeuge/apple_freigabe.py").write_text(SKRIPT.read_text())
+
     def git(*args):
         return subprocess.run(["git", "-C", ordner, "-c", "user.name=t", "-c", "user.email=t@localhost",
                                "-c", "commit.gpgsign=false", *args],
                               check=True, capture_output=True, text=True).stdout.strip()
 
-    def commit(datei):
-        pfad = pathlib.Path(ordner, datei)
+    def commit(datei, inhalt=None):
+        pfad = ordner / datei
         pfad.parent.mkdir(parents=True, exist_ok=True)
-        pfad.write_text(datei)
+        pfad.write_text(inhalt or datei)
         git("add", "-A")
         git("commit", "-q", "-m", datei)
         return git("rev-parse", "HEAD")
 
-    git("init", "-q")
+    def starte(nr=1, automatisch=True, pfad=None, **env):
+        """Runs the step as GitHub does (bash -e) -> (exit code, start, summary)"""
+        aus, bericht = tmp / "aus", tmp / "bericht"
+        aus.write_text("")
+        bericht.write_text("")
+        umgebung = {"PATH": f"{pfad or tmp / 'bin'}:{os.environ['PATH']}", "HOME": str(tmp), "GH_DATEN": str(daten),
+                    "GITHUB_OUTPUT": str(aus), "GITHUB_STEP_SUMMARY": str(bericht), "PYTHONDONTWRITEBYTECODE": "1",
+                    "AUTOMATISCH": str(automatisch).lower(), "NEBENZWEIG": "false", "NUR_TESTS": "false",
+                    "EINTRAG": "false", "TROCKEN": "false", "UEBERGEHEN": "", "LAUF": f"https://x/runs/{nr}", **env}
+        r = subprocess.run(["bash", "-e", "-c", schritt["run"]], cwd=ordner, env=umgebung, capture_output=True, text=True)
+        return r.returncode, "start=true" in aus.read_text(), bericht.read_text()
+
+    def laeufe(tests, release):
+        alt = json.loads(daten.read_text())["marken"] if daten.exists() else []
+        daten.write_text(json.dumps({"laeufe": {af.TESTS: tests, af.RELEASE: release}, "marken": alt}))
+
+    def marken():
+        return [m["context"] for m in json.loads(daten.read_text())["marken"]]
+
+    git("init", "-q", "-b", "main")
     basis = commit("code/crates/a.rs")
-    ios = commit("code/ios/a.swift")
-    notiz = commit("fehler/FE-01.md")
-    assert af.gleicher_stand(ios, ordner)(basis) and af.gleicher_stand(notiz, ordner)(basis)
-    assert not af.gleicher_stand(ios, ordner)("0" * 40)
-    vorher = notiz
-    for datei in ("code/tests/pruefen.sh", "code/crates/b.rs", "code/vendor/a.rs", "code/build/neu.sh",
-                  "code/werkzeuge/apple_freigabe.py", "projekt.yaml", ".github/workflows/android.yml"):
+    rot, laeuft, ok = lauf(basis, "failure"), lauf(basis, None, "in_progress"), lauf(basis)
+
+    # Android red, cancelled, missing or running -> no start, with a message in the summary.
+    for tests, code, text in ((rot, 1, "nicht grün"), (lauf(basis, "cancelled"), 1, "nicht grün"),
+                              (None, 1, "fehlt"), (laeuft, 0, "läuft noch")):
+        laeufe([tests] if tests else [], [ok])
+        r = starte()
+        assert r[:2] == (code, False) and text in r[2], r
+        r = starte(automatisch=False)
+        assert r[:2] == (1, False) and text in r[2], r
+    assert marken() == []
+
+    # Dry run and both green: exactly one start, also when both Android workflows report at the same time.
+    laeufe([ok], [ok])
+    assert starte(TROCKEN="true")[:2] == (0, False) and marken() == []
+    assert starte(1)[:2] == (0, True)
+    assert starte(2)[:2] == (0, False)
+    assert starte(3, automatisch=False)[:2] == (1, False)
+    assert starte(1)[:2] == (0, True)  # „Re-run all jobs“ of the run that set the mark
+    # Tests alone are covered by the full start; the listing upload skips only this check.
+    assert starte(4, automatisch=False, NUR_TESTS="true")[:2] == (1, False)
+    assert starte(5, automatisch=False, EINTRAG="true")[:2] == (0, True)
+
+    # Project notes: same state, no second start. iOS-only change: the last green Android run counts.
+    commit("fehler/FE-01.md")
+    assert starte(6)[:2] == (0, False)
+    commit("code/ios/a.swift")
+    assert starte(7, automatisch=False, NUR_TESTS="true")[:2] == (0, True)
+    assert starte(8, automatisch=False, NUR_TESTS="true")[:2] == (1, False)
+    assert starte(9)[:2] == (0, True)  # tests alone do not block TestFlight
+    assert starte(10)[:2] == (0, False)
+
+    # Shared, vendored or unknown files: Android has to run again.
+    vorher = git("rev-parse", "HEAD")
+    for datei in ("code/crates/b.rs", "code/vendor/a.rs", "code/Cargo.toml", "code/tests/pruefen.sh",
+                  "code/build/neu.sh", "projekt.yaml"):
         neu = commit(datei)
-        assert not af.gleicher_stand(neu, ordner)(vorher), datei
+        laeufe([lauf(vorher)], [lauf(vorher)])
+        r = starte(11)
+        assert r[:2] == (1, False) and "fehlt" in r[2], datei
+        for w in af.ANDROID:
+            assert not af.gleicher_stand(neu, ordner)(w, vorher), datei
         vorher = neu
     git("mv", "code/crates/b.rs", "code/ios/b.rs")
     git("commit", "-q", "-m", "moved")
-    assert not af.gleicher_stand("HEAD", ordner)(vorher)
+    assert not af.gleicher_stand("HEAD", ordner)(af.TESTS, vorher)
+    assert not af.gleicher_stand("HEAD", ordner)(af.TESTS, "0" * 40)
+
+    # Input of only one Android workflow: only that one has to run again.
+    vorher = git("rev-parse", "HEAD")
+    neu = commit("code/build/testumgebung.sh")
+    gleich = af.gleicher_stand(neu, ordner)
+    assert gleich(af.RELEASE, vorher) and not gleich(af.TESTS, vorher)
+    laeufe([lauf(neu), lauf(vorher)], [lauf(vorher)])
+    assert starte(12)[:2] == (0, True)
+
+    # Override: only by hand and only with a reason; it is written to the summary.
+    commit("code/crates/c.rs", "c")
+    assert starte(13, automatisch=False)[:2] == (1, False)
+    for grund in ("  ", "egal"):
+        assert starte(13, automatisch=False, UEBERGEHEN=grund)[:2] == (1, False)
+    grund = 'Notfall, $(touch gehackt) "Android" klemmt'
+    r = starte(13, automatisch=False, UEBERGEHEN=grund)
+    assert r[:2] == (0, True) and grund in r[2] and not (ordner / "gehackt").exists()
+    assert starte(14, UEBERGEHEN=grund)[:2] == (1, False)
+
+    # The step passes on the refusal of the script (pipefail).
+    (tmp / "rot").mkdir()
+    (tmp / "rot/python3").write_text("#!/bin/sh\nexit 1\n")
+    (tmp / "rot/python3").chmod(0o755)
+    assert starte(pfad=tmp / "rot")[0] == 1
 print("ok")
