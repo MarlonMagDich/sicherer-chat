@@ -108,6 +108,33 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
     override func eingerichtet() -> Bool { true }
     override func nachrichten(gruppe: String) async throws -> [NachrichtAnsicht] { gespeichert }
     override func chatRegel(gruppe: String) async throws -> Regel { throw CancellationError() }
+    var mitglieder: [MitgliedAnsicht] = []
+    static func mitglied(_ name: String, _ stand: Mitgliedsstand) -> MitgliedAnsicht {
+        MitgliedAnsicht(name: name, identitaet: name, admin: false, eigen: stand == .selbst, marke: "Gruppenmitglied",
+                        zustand: .unverifiziert, warnung: nil, stand: stand, geraete: 1)
+    }
+    override func gruppe(gruppe: String) async throws -> GruppeAnsicht {
+        GruppeAnsicht(gruppe: gruppe, name: "Runde", admin: false, mitglieder: mitglieder, verlassen: false, angelegtMs: 0)
+    }
+    /// Requests and acceptances, held back while `kontaktsperre`, failing with `kontaktFehler`.
+    var kontaktAufrufe: [String] = []
+    var kontaktsperre = false
+    var kontaktFehler: KlientFehler?
+    private func kontaktlauf(_ aufruf: String, _ identitaet: String, _ stand: Mitgliedsstand) async throws -> KontaktAnsicht {
+        kontaktAufrufe.append(aufruf)
+        while kontaktsperre { try await Task.sleep(nanoseconds: 1_000_000) }
+        if let f = kontaktFehler { throw f }
+        mitglieder = mitglieder.map { $0.identitaet == identitaet ? Self.mitglied($0.name, stand) : $0 }
+        return KontaktAnsicht(name: identitaet, gruppe: "chat-\(identitaet)", zustand: .unverifiziert, weg: .name, angelegtMs: 0,
+                              pausiert: false, geraete: 1, neuesGeraet: false)
+    }
+    override func mitgliedAnfragen(gruppe: String, identitaet: String) async throws -> KontaktAnsicht {
+        try await kontaktlauf("anfragen \(gruppe) \(identitaet)", identitaet, .angefragt(chat: "chat-\(identitaet)"))
+    }
+    override func anfrageAnnehmen(gruppe: String) async throws -> KontaktAnsicht {
+        let id = String(gruppe.dropFirst(2))
+        return try await kontaktlauf("annehmen \(gruppe)", id, .kontakt(chat: "chat-\(id)"))
+    }
     override func sendenImHintergrund(gruppe: String, text: String, einmal: Bool) async throws -> NachrichtAnsicht {
         _ = await warteschlange.next()
         if sendeFehler { throw CancellationError() }
@@ -123,6 +150,82 @@ final class SignaleTests: XCTestCase {
         NachrichtAnsicht(id: id, eigen: status != nil, text: text, zeitMs: 1, zustand: nil, sendestatus: status,
                          absender: nil, absenderIdentitaet: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false,
                          geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false, systemart: nil)
+    }
+
+    func testVerlaufsende() {
+        var e = Verlaufsende()
+        XCTAssertTrue(e.folgt, "opening goes to the end")
+        e.lage(versatz: 0, abstand: 900)
+        XCTAssertTrue(e.folgt, "first layout is no scroll")
+        e.lage(versatz: 500, abstand: 400)
+        XCTAssertTrue(e.folgt, "on the way down")
+        e.lage(versatz: 900, abstand: 0)
+        e.lage(versatz: 900, abstand: 80)
+        XCTAssertTrue(e.folgt, "new content below is no scroll")
+        e.lage(versatz: 980, abstand: 0)
+        e.lage(versatz: 960, abstand: 20)
+        XCTAssertTrue(e.folgt, "within the tolerance")
+        e.lage(versatz: 700, abstand: 280)
+        XCTAssertFalse(e.folgt, "reading further up")
+        e.lage(versatz: 700, abstand: 360)
+        XCTAssertFalse(e.folgt)
+        e.lage(versatz: 1050, abstand: 10)
+        XCTAssertTrue(e.folgt, "back at the end")
+        e.lage(versatz: 300, abstand: 760)
+        e.gesendet()
+        XCTAssertTrue(e.folgt, "own message")
+    }
+
+    func testTipppunkte() {
+        XCTAssertEqual(Tipppunkte.hoehe(nach: 0, punkt: 0), 0, accuracy: 0.001)
+        XCTAssertEqual(Tipppunkte.hoehe(nach: 0.3, punkt: 0), 1, accuracy: 0.001)
+        XCTAssertEqual(Tipppunkte.hoehe(nach: 0.9, punkt: 0), 0, accuracy: 0.001, "rests for half the round")
+        XCTAssertEqual(Tipppunkte.hoehe(nach: 1.2 * 0.41, punkt: 1), 1, accuracy: 0.001, "the second follows")
+        XCTAssertGreaterThan(Tipppunkte.hoehe(nach: 0.12, punkt: 0), Tipppunkte.hoehe(nach: 0.12, punkt: 1))
+    }
+
+    /// AE-28: every member state, the calls behind it, no second request while one runs, warning on another key.
+    @MainActor func testMitgliedAlsKontakt() async {
+        let alle: [(String, Mitgliedsstand, String?)] = [
+            ("ich", .selbst, nil), ("neu", .keiner, "Als Kontakt hinzufügen"), ("offen", .angefragt(chat: "c"), "Angefragt"),
+            ("fragt", .fragtAn(anfrage: "a-fragt"), "Anfrage annehmen"), ("kontakt", .kontakt(chat: "c2"), "Chat öffnen"),
+            ("blockiert", .blockiert, nil), ("doppelt", .namensgleich, nil),
+        ]
+        for (name, stand, text) in alle { XCTAssertEqual(Mitgliedsaktion(stand)?.text, text, name) }
+        let k = FalscherKlient()
+        k.mitglieder = alle.map { FalscherKlient.mitglied($0.0, $0.1) }
+        let m = MitgliedModell(klient: k, gruppe: "g", identitaet: "neu")
+        await m.laden()
+        k.kontaktFehler = .Eingabe(text: "Achtung: Der Server nennt für neu andere Schlüssel als die Gruppe.")
+        _ = await m.ausfuehren()
+        XCTAssertTrue(m.warnung)
+        XCTAssertEqual(m.aktion, .hinzufuegen)
+        k.kontaktFehler = .Netzwerk(text: "Keine Verbindung.")
+        _ = await m.ausfuehren()
+        XCTAssertEqual(m.fehler, "Keine Verbindung.")
+        XCTAssertFalse(m.warnung)
+
+        k.kontaktFehler = nil
+        k.kontaktAufrufe = []
+        k.kontaktsperre = true
+        let erste = Task { await m.ausfuehren() }
+        while k.kontaktAufrufe.isEmpty { await Task.yield() }
+        _ = await m.ausfuehren()
+        k.kontaktsperre = false
+        _ = await erste.value
+        XCTAssertEqual(k.kontaktAufrufe, ["anfragen g neu"])
+        XCTAssertEqual(m.meldung, "Anfrage an neu gesendet.")
+        XCTAssertNil(m.fehler)
+        XCTAssertEqual(m.aktion, .angefragt)
+
+        let f = MitgliedModell(klient: k, gruppe: "g", identitaet: "fragt")
+        await f.laden()
+        let nichts = await f.ausfuehren()
+        XCTAssertNil(nichts)
+        XCTAssertEqual(k.kontaktAufrufe.last, "annehmen a-fragt")
+        XCTAssertEqual(f.meldung, "fragt ist jetzt dein Kontakt.")
+        let chat = await f.ausfuehren()
+        XCTAssertEqual(chat, "chat-fragt")
     }
 
     func testTippdrossel() {

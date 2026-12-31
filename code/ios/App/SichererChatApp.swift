@@ -45,7 +45,7 @@ struct SichererChatApp: App {
 
     @ViewBuilder private var inhalt: some View {
         #if DEBUG
-        if Start.testPuls { Pulsprobe() } else if Start.testListe { Listenprobe() } else { Wurzel() }
+        if Start.testPuls { Pulsprobe() } else if Start.testListe { Listenprobe() } else if Start.testChat { Chatprobe() } else { Wurzel() }
         #else
         Wurzel()
         #endif
@@ -104,6 +104,11 @@ enum Start {
     /// UI test of the chat list during a fetch (`CHAT_LISTE=1`, DEBUG only): shows `Listenprobe`.
     static var testListe: Bool {
         uiTest && ProcessInfo.processInfo.environment["CHAT_LISTE"] == "1"
+    }
+
+    /// UI test of the open group chat (`CHAT_CHAT=1`, DEBUG only): shows `Chatprobe`.
+    static var testChat: Bool {
+        uiTest && ProcessInfo.processInfo.environment["CHAT_CHAT"] == "1"
     }
 
     static func testMitteilungErlauben() {

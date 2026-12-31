@@ -3,58 +3,154 @@ import Klient
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Message list of a chat: day separators, bubbles, attachments.
+/// Message list of a chat: day separators, bubbles, attachments, typing bubble at the end.
 struct NachrichtenListe: View {
     let modell: ChatModell
+    @Environment(AppModell.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var ruhig
+    /// Who the bubble shows; stays a moment after the signal ends (AE-27).
+    @State private var gezeigt: [String] = []
+    @State private var hoehe: CGFloat = 0
+    @State private var geoeffnet = false
+    @State private var mitglied: MitgliedZiel?
 
     var body: some View {
+        let namen = app.tippende[modell.gruppe] ?? []
         ScrollViewReader { leser in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-                    let liste = modell.anzeige
-                    if liste.isEmpty {
-                        if modell.geladen {
-                            Text("Noch keine Nachrichten. Schreib die erste.").foregroundStyle(Color.leise)
-                                .frame(maxWidth: .infinity).padding(.top, Tokens.Abstand.xl)
-                        } else {
-                            Geruest(art: .blasen)
-                        }
-                    }
-                    ForEach(Array(liste.enumerated()), id: \.element.id) { i, n in
-                        if i == 0 || Zeit.trenner(ms: liste[i - 1].zeitMs) != Zeit.trenner(ms: n.zeitMs) {
-                            Text(Zeit.trenner(ms: n.zeitMs)).font(.footnote.weight(.semibold))
-                                .foregroundStyle(Color.leise).frame(maxWidth: .infinity)
-                                .padding(.vertical, Tokens.Abstand.xs)
-                        }
-                        if n.system {
-                        Systemzeile(text: n.text).id(n.id)
-                    } else {
-                        Blase(n: n, gruppe: modell.istGruppe, modell: modell).id(n.id)
-                    }
+                VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                    verlauf
+                    if !gezeigt.isEmpty {
+                        Tippblase(namen: gezeigt, gruppe: modell.istGruppe).transition(.opacity)
                     }
                 }
                 .padding(Tokens.Abstand.m)
-                .accessibilityIdentifier("nachrichten")
+                .background(GeometryReader { g in
+                    Color.clear.onChange(of: g.frame(in: .named("verlauf")), initial: true) { _, r in
+                        modell.ende.lage(versatz: -r.minY, abstand: r.maxY - hoehe)
+                    }
+                })
+                .id("ende")
             }
+            .coordinateSpace(name: "verlauf")
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: modell.anzeige.last?.id) { _, id in
-                if let id { withAnimation { leser.scrollTo(id, anchor: .bottom) } }
+            // The keyboard makes the visible part smaller: the end stays in view.
+            .background(GeometryReader { g in
+                Color.clear.onChange(of: g.size.height, initial: true) { _, h in
+                    hoehe = h
+                    if geoeffnet { zumEnde(leser) }
+                }
+            })
+            .onChange(of: modell.anzeige.last?.id, initial: true) { _, id in
+                guard id != nil else { return }
+                // The message takes the place of the bubble at once.
+                if namen.isEmpty { gezeigt = [] }
+                if geoeffnet {
+                    zumEnde(leser)
+                } else {
+                    geoeffnet = true
+                    zumEnde(leser, weich: false)
+                    // Once more after the layout: the rows above were only estimated.
+                    Task { zumEnde(leser, weich: false) }
+                }
+            }
+            .onChange(of: gezeigt.isEmpty) { _, leer in if !leer { zumEnde(leser) } }
+            .task(id: namen) {
+                if namen.isEmpty {
+                    guard !gezeigt.isEmpty else { return }
+                    try? await Task.sleep(for: Tipppunkte.nachlauf)
+                    if Task.isCancelled { return }
+                }
+                withAnimation(ruhig ? nil : .easeOut(duration: 0.2)) { gezeigt = namen }
             }
         }
+        .mitgliedBogen($mitglied, gruppe: modell.gruppe)
+    }
+
+    private var verlauf: some View {
+        LazyVStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+            let liste = modell.anzeige
+            if liste.isEmpty {
+                if modell.geladen {
+                    Text("Noch keine Nachrichten. Schreib die erste.").foregroundStyle(Color.leise)
+                        .frame(maxWidth: .infinity).padding(.top, Tokens.Abstand.xl)
+                } else {
+                    Geruest(art: .blasen)
+                }
+            }
+            ForEach(Array(liste.enumerated()), id: \.element.id) { i, n in
+                if i == 0 || Zeit.trenner(ms: liste[i - 1].zeitMs) != Zeit.trenner(ms: n.zeitMs) {
+                    Text(Zeit.trenner(ms: n.zeitMs)).font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.leise).frame(maxWidth: .infinity)
+                        .padding(.vertical, Tokens.Abstand.xs)
+                }
+                if n.system {
+                    Systemzeile(n: n)
+                } else {
+                    Blase(n: n, gruppe: modell.istGruppe, modell: modell) { mitglied = MitgliedZiel(id: $0) }
+                }
+            }
+        }
+        .accessibilityIdentifier("nachrichten")
+    }
+
+    private func zumEnde(_ leser: ScrollViewProxy, weich: Bool = true) {
+        guard modell.ende.folgt else { return }
+        withAnimation(weich && !ruhig ? .default : nil) { leser.scrollTo("ende", anchor: .bottom) }
     }
 }
 
-/// Centered notice inside the message list (screenshot notice, AE-20).
-struct Systemzeile: View {
-    let text: String
+/// Typing bubble at the end of the history (AE-27), shaped like a received message.
+private struct Tippblase: View {
+    let namen: [String]
+    let gruppe: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduziert
+    @State private var beginn = ContinuousClock.now
+
+    /// Still dots also in UI tests, which wait for running animations.
+    private var ruhig: Bool { reduziert || Start.uiTest }
 
     var body: some View {
-        Label(text, systemImage: "camera.viewfinder")
-            .font(.footnote).foregroundStyle(Color.leise)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Tokens.Abstand.xs)
-            .accessibilityIdentifier("systemzeile")
+        let text = Texte.tippt(namen, gruppe: true) ?? ""
+        VStack(alignment: .leading, spacing: 4) {
+            if gruppe { Text(text).font(.footnote.weight(.semibold)) }
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: ruhig)) { _ in
+                HStack(spacing: 5) {
+                    ForEach(0..<Tipppunkte.anzahl, id: \.self) { i in
+                        Circle().fill(Color.leise).frame(width: 8, height: 8)
+                            .offset(y: ruhig ? 0 : -5 * Tipppunkte.hoehe(nach: beginn.duration(to: .now) / .seconds(1), punkt: i))
+                    }
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 15)
+            .background(Color.flaeche, in: RoundedRectangle(cornerRadius: Tokens.radiusKarte))
+            .overlay(RoundedRectangle(cornerRadius: Tokens.radiusKarte).stroke(Color.rand))
+        }
+        .padding(.trailing, 40)
+        // One label, no announcement: not read out again with every signal.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityIdentifier("tippblase")
+    }
+}
+
+/// Centered notice inside the message list: screenshot notice (AE-20, with camera) or group line (AE-29).
+struct Systemzeile: View {
+    let n: NachrichtAnsicht
+
+    var body: some View {
+        Group {
+            if n.systemart == .gruppe {
+                Text(n.text)
+            } else {
+                Label(n.text, systemImage: "camera.viewfinder")
+            }
+        }
+        .font(.footnote).foregroundStyle(Color.leise)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Tokens.Abstand.xs)
+        .accessibilityIdentifier("systemzeile")
     }
 }
 
@@ -102,14 +198,19 @@ struct Blase: View {
     let n: NachrichtAnsicht
     let gruppe: Bool
     let modell: ChatModell
+    var onAbsender: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: n.eigen ? .trailing : .leading, spacing: 4) {
             if gruppe && !n.eigen {
-                HStack(spacing: 6) {
-                    Text(n.absender ?? "Unbekannt").font(.footnote.weight(.semibold))
-                    if !n.absenderMarke.isEmpty { Marke(text: n.absenderMarke) }
-                    if let w = n.absenderWarnung { Marke(text: w, ton: .gefahr) }
+                // Tapping the name offers the contact action (AE-28); not for blocked or former members.
+                if let angebot = modell.absenderAktion(n), let id = n.absenderIdentitaet {
+                    Button { onAbsender(id) } label: { absender.frame(minHeight: 32).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(angebot.text)
+                        .accessibilityIdentifier("absender")
+                } else {
+                    absender
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -171,6 +272,20 @@ struct Blase: View {
     }
 
     @State private var loeschenFrage = false
+
+    /// Name and badges of the sender; below each other when they do not fit (large font).
+    private var absender: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { absenderTeile }
+            VStack(alignment: .leading, spacing: 4) { absenderTeile }
+        }
+    }
+
+    @ViewBuilder private var absenderTeile: some View {
+        Text(n.absender ?? "Unbekannt").font(.footnote.weight(.semibold))
+        if !n.absenderMarke.isEmpty { Marke(text: n.absenderMarke) }
+        if let w = n.absenderWarnung { Marke(text: w, ton: .gefahr) }
+    }
 
     private var meta: String {
         var teile = [Zeit.uhr(ms: n.zeitMs)]

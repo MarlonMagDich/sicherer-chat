@@ -178,6 +178,82 @@ final class AblaufTests: XCTestCase {
         ziehenIst("aus")
     }
 
+    /// BA-41: the production group chat over a fake core: typing bubble, scrolling, group lines and
+    /// every member state in the list and at the sender name.
+    func testGruppenchat() throws {
+        app.launchEnvironment["CHAT_CHAT"] = "1"
+        app.launch()
+        let letzte = app.staticTexts["Hallo zusammen"]
+        XCTAssertTrue(letzte.waitForExistence(timeout: 20))
+        XCTAssertTrue(letzte.isHittable, "opening shows the end")
+        XCTAssertTrue(app.staticTexts["ben hat kim, mia und noch-ein-langer-benutzername hinzugefügt"].exists)
+
+        // At the end: the bubble comes into view, the message takes its place.
+        let blase = app.descendants(matching: .any)["tippblase"].firstMatch
+        app.buttons["probe-tippen"].tap()
+        XCTAssertTrue(blase.waitForExistence(timeout: 5))
+        XCTAssertEqual(blase.label, "jonas und mia tippen…")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThanOrEqual(blase.frame.maxY, app.buttons["probe-tippen"].frame.minY)
+        XCTAssertTrue(letzte.isHittable)
+        bild("30-gruppenchat")
+        app.buttons["probe-tippen"].tap()
+        XCTAssertTrue(blase.waitForNonExistence(timeout: 5))
+        app.buttons["probe-neu"].tap()
+        let neue = app.staticTexts.matching(NSPredicate(format: "label == 'Da ist sie'"))
+        XCTAssertTrue(neue.firstMatch.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(neue.firstMatch.isHittable)
+
+        // Sender name: request, then „Angefragt“; nothing at the blocked sender.
+        let aktion = app.buttons["mitglied-aktion"]
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == 'absender' AND label CONTAINS 'blockiert'")).firstMatch.exists)
+        app.buttons.matching(NSPredicate(format: "identifier == 'absender' AND label CONTAINS 'neu'")).firstMatch.tap()
+        XCTAssertTrue(aktion.waitForExistence(timeout: 5))
+        XCTAssertEqual(aktion.label, "Als Kontakt hinzufügen")
+        bild("31-mitglied")
+        aktion.tap()
+        let angefragt = expectation(for: NSPredicate(format: "label == 'Angefragt' AND isEnabled == false"), evaluatedWith: aktion)
+        wait(for: [angefragt], timeout: 5)
+        app.buttons["Schließen"].tap()
+        XCTAssertTrue(aktion.waitForNonExistence(timeout: 5))
+
+        // Further up: neither the bubble nor a message moves the history.
+        let verlauf = app.scrollViews.firstMatch
+        verlauf.swipeDown()
+        verlauf.swipeDown()
+        Thread.sleep(forTimeInterval: 2)
+        let marke = try XCTUnwrap(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nachricht Nummer'"))
+            .allElementsBoundByIndex.first { $0.isHittable })
+        let name = marke.label
+        let vorher = app.staticTexts[name].frame
+        app.buttons["probe-tippen"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        app.buttons["probe-neu"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(app.staticTexts[name].frame.minY, vorher.minY, accuracy: 1, "reading further up stays in place")
+        app.buttons["probe-tippen"].tap()
+
+        // Member list: the whole row offers the action, „Chat öffnen“ opens the chat.
+        app.buttons["Gruppeninfo"].tap()
+        for (mitglied, text) in [("offen", "Angefragt"), ("fragt", "Anfrage annehmen"), ("kontakt", "Chat öffnen")] {
+            tippen(app.staticTexts[mitglied].firstMatch)
+            XCTAssertTrue(aktion.waitForExistence(timeout: 5), mitglied)
+            XCTAssertEqual(aktion.label, text)
+            if mitglied == "kontakt" { break }
+            app.buttons["Schließen"].tap()
+            XCTAssertTrue(aktion.waitForNonExistence(timeout: 5))
+        }
+        aktion.tap()
+        XCTAssertTrue(app.staticTexts["Noch keine Nachrichten. Schreib die erste."].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        for mitglied in ["ich (du)", "blockiert", "doppelt"] {
+            tippen(app.staticTexts[mitglied].firstMatch)
+            XCTAssertFalse(aktion.waitForExistence(timeout: 1), mitglied)
+        }
+        bild("32-mitglieder")
+    }
+
     /// Sets the real accessibility setting of the simulator (no public API; the test runner lives in the
     /// same simulator as the app).
     private static func bewegungReduzieren(_ an: Bool) throws {

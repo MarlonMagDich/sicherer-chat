@@ -136,6 +136,9 @@ public final class AppModell {
     #if DEBUG
     /// UI test of the chat list (`Listenprobe`): a fake core instead of `starten`.
     public func probe(_ k: Klient) { klient = k }
+    /// UI test of the open chat (`Chatprobe`): the core's events, which the fake core cannot send.
+    public func probeTippen(_ gruppe: String) { meldenTippen(gruppe) }
+    public func probeChat(_ gruppe: String) { meldenChat(gruppe) }
     #endif
 
     /// Unlocked before Tor is up (AE-23): the lock screen shows „Entsperrt – Tor wird aufgebaut…“

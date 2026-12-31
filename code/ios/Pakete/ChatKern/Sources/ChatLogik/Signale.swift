@@ -50,6 +50,52 @@ public enum Sendeanzeige: Equatable, Sendable {
     public var pulsiert: Bool { self == .sendet }
 }
 
+/// Whether the history follows its end (AE-27, D-47): new messages and the typing bubble move it
+/// only if the user was at the end; opening the chat and sending always do.
+public struct Verlaufsende: Equatable, Sendable {
+    /// Closer than this (points) still counts as „at the end“.
+    public static let spiel = 48.0
+    public private(set) var folgt = true
+    private var letzterVersatz: Double?
+
+    public init() {}
+
+    /// Layout after a scroll or a change: `versatz` = how far the history is scrolled down,
+    /// `abstand` = points below the visible part. New content alone keeps `versatz`, so it never
+    /// ends the following; scrolling down (also by the app) ends it neither.
+    public mutating func lage(versatz: Double, abstand: Double) {
+        let vorher = letzterVersatz ?? versatz
+        letzterVersatz = versatz
+        guard abs(versatz - vorher) > 0.5 else { return }
+        if abstand <= Self.spiel {
+            folgt = true
+        } else if versatz < vorher {
+            folgt = false
+        }
+    }
+
+    public mutating func gesendet() { folgt = true }
+}
+
+/// Typing bubble (AE-27): three dots floating up one after the other.
+public enum Tipppunkte {
+    public static let anzahl = 3
+    /// One round of all dots, seconds.
+    public static let dauer = 1.2
+    /// The signal ends just before the message is there: the bubble waits this long before it goes.
+    public static let nachlauf: Duration = .milliseconds(250)
+    /// Share of the round a dot is on its way up and down, and its delay after the previous one.
+    private static let weg = 0.5
+    private static let versatz = 0.16
+
+    /// Height of dot `i` from 0 (rest) to 1, `sekunden` after the start.
+    public static func hoehe(nach sekunden: Double, punkt i: Int) -> Double {
+        let p = sekunden / dauer - Double(i) * versatz
+        let phase = p - p.rounded(.down)
+        return phase >= weg ? 0 : (1 - cos(2 * .pi * phase / weg)) / 2
+    }
+}
+
 /// Pulsing of unsent bubbles and skeleton tiles; with „Bewegung reduzieren“ one fixed opacity.
 public enum Pulsieren {
     public static let hell = 1.0

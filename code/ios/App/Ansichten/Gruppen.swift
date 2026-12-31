@@ -4,12 +4,14 @@ import SwiftUI
 
 /// Group info (port of Gruppe.svelte): members with device type, admin actions, report, leave.
 struct GruppeInfoAnsicht: View {
+    @Environment(AppModell.self) private var app
     @Environment(\.dismiss) private var zurueck
     @State var modell: GruppeModell
     @State private var umbenennen = false
     @State private var neuerName = ""
     @State private var verlassenFragen = false
     @State private var offenesMitglied: String?
+    @State private var kontaktMitglied: MitgliedZiel?
 
     var body: some View {
         Blatt {
@@ -78,6 +80,8 @@ struct GruppeInfoAnsicht: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.laden() }
+        .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
+        .mitgliedBogen($kontaktMitglied, gruppe: modell.id)
         .confirmationDialog("Willst du die Gruppe wirklich verlassen? Du bekommst danach keine Nachrichten mehr.",
                             isPresented: $verlassenFragen, titleVisibility: .visible) {
             if !modell.einzigerAdmin {
@@ -93,7 +97,22 @@ struct GruppeInfoAnsicht: View {
         }
     }
 
+    /// The whole row offers the contact action (AE-28); „Ändern“ keeps its own touch area.
     @ViewBuilder private func mitglied(_ m: MitgliedAnsicht, _ g: GruppeAnsicht) -> some View {
+        if let angebot = Mitgliedsaktion(m.stand) {
+            mitgliedZeile(m, g)
+                .frame(maxWidth: .infinity, minHeight: Tokens.tippflaeche, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { kontaktMitglied = MitgliedZiel(id: m.identitaet) }
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(named: angebot.text) { kontaktMitglied = MitgliedZiel(id: m.identitaet) }
+                .accessibilityIdentifier("mitglied-\(m.name)")
+        } else {
+            mitgliedZeile(m, g)
+        }
+    }
+
+    @ViewBuilder private func mitgliedZeile(_ m: MitgliedAnsicht, _ g: GruppeAnsicht) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(m.eigen ? "\(m.name) (du)" : m.name).font(.body.weight(.semibold))
@@ -124,6 +143,73 @@ struct GruppeInfoAnsicht: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Member shown in the sheet; `id` = account identity.
+struct MitgliedZiel: Identifiable {
+    let id: String
+}
+
+extension View {
+    /// A group member as a possible contact (AE-28): one sheet for the member list and the sender name.
+    func mitgliedBogen(_ ziel: Binding<MitgliedZiel?>, gruppe: String) -> some View {
+        modifier(MitgliedBlatt(ziel: ziel, gruppe: gruppe))
+    }
+}
+
+private struct MitgliedBlatt: ViewModifier {
+    @Environment(AppModell.self) private var app
+    @Environment(\.zuZiel) private var zuZiel
+    @Binding var ziel: MitgliedZiel?
+    let gruppe: String
+    /// Chat to open once the sheet is gone.
+    @State private var chat: String?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $ziel, onDismiss: {
+            guard let c = chat else { return }
+            chat = nil
+            zuZiel(.chat(c))
+        }) { z in
+            if let k = app.klient {
+                MitgliedBogen(modell: MitgliedModell(klient: k, gruppe: gruppe, identitaet: z.id)) { c in
+                    chat = c
+                    ziel = nil
+                }
+            }
+        }
+    }
+}
+
+/// Offers what the member's state allows and stays open with the result.
+private struct MitgliedBogen: View {
+    @Environment(AppModell.self) private var app
+    @Environment(\.dismiss) private var schliessen
+    @State var modell: MitgliedModell
+    let oeffnen: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Blatt {
+                if let w = modell.mitglied?.warnung { Marke(text: w, ton: .gefahr) }
+                if modell.warnung { Marke(text: "Warnung", ton: .gefahr) }
+                Fehlerzeile(text: modell.fehler)
+                if let m = modell.meldung { Text(m).foregroundStyle(Color.gut).accessibilityIdentifier("meldung") }
+                if let a = modell.aktion {
+                    Button(a.text) { Task { if let c = await modell.ausfuehren() { oeffnen(c) } } }
+                        .buttonStyle(.haupt)
+                        .disabled(a == .angefragt || modell.laeuft)
+                        .accessibilityIdentifier("mitglied-aktion")
+                }
+            }
+            .navigationTitle(modell.mitglied?.name ?? "Mitglied")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { schliessen() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .task { await modell.laden() }
+        .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
     }
 }
 

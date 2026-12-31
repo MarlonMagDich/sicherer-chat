@@ -322,6 +322,95 @@ public final class GruppeModell {
     }
 }
 
+/// What tapping a group member offers (AE-28), in the member list and at the sender name.
+public enum Mitgliedsaktion: Equatable, Sendable {
+    case hinzufuegen, angefragt, annehmen, oeffnen
+
+    /// nil = nothing to offer: self, blocked, or another account named like a contact.
+    public init?(_ stand: Mitgliedsstand) {
+        switch stand {
+        case .keiner: self = .hinzufuegen
+        case .angefragt: self = .angefragt
+        case .fragtAn: self = .annehmen
+        case .kontakt: self = .oeffnen
+        case .selbst, .blockiert, .namensgleich: return nil
+        }
+    }
+
+    public var text: String {
+        switch self {
+        case .hinzufuegen: return "Als Kontakt hinzufügen"
+        case .angefragt: return "Angefragt"
+        case .annehmen: return "Anfrage annehmen"
+        case .oeffnen: return "Chat öffnen"
+        }
+    }
+}
+
+/// One group member as a possible contact (AE-28).
+@MainActor
+@Observable
+public final class MitgliedModell {
+    public private(set) var mitglied: MitgliedAnsicht?
+    public private(set) var laeuft = false
+    public private(set) var meldung: String?
+    public private(set) var fehler: String?
+    private let klient: Klient
+    private let gruppe: String
+    private let identitaet: String
+
+    public init(klient: Klient, gruppe: String, identitaet: String) {
+        self.klient = klient
+        self.gruppe = gruppe
+        self.identitaet = identitaet
+    }
+
+    public var aktion: Mitgliedsaktion? { mitglied.flatMap { Mitgliedsaktion($0.stand) } }
+
+    /// The server named another key than the group: shown as a warning, nothing was sent.
+    /// The prefix is the start of the core's text (`beziehung/aufbau.rs`).
+    public var warnung: Bool { fehler?.hasPrefix("Achtung:") ?? false }
+
+    public func laden() async {
+        do {
+            mitglied = try await klient.gruppe(gruppe: gruppe).mitglieder.first { $0.identitaet == identitaet }
+            if mitglied == nil { fehler = "Diese Person ist nicht mehr in der Gruppe." }
+        } catch {
+            fehler = Fehlertext.von(error)
+        }
+    }
+
+    /// Runs the offered action; returns the chat to open, if that was it.
+    public func ausfuehren() async -> String? {
+        guard let m = mitglied else { return nil }
+        switch m.stand {
+        case let .kontakt(chat): return chat
+        case .keiner:
+            await lauf("Anfrage an \(m.name) gesendet.") { _ = try await klient.mitgliedAnfragen(gruppe: gruppe, identitaet: identitaet) }
+        case let .fragtAn(anfrage):
+            await lauf("\(m.name) ist jetzt dein Kontakt.") { _ = try await klient.anfrageAnnehmen(gruppe: anfrage) }
+        case .angefragt, .selbst, .blockiert, .namensgleich: break
+        }
+        return nil
+    }
+
+    private func lauf(_ erfolg: String, _ arbeit: () async throws -> Void) async {
+        guard !laeuft else { return }
+        laeuft = true
+        defer { laeuft = false }
+        meldung = nil
+        fehler = nil
+        do {
+            try await arbeit()
+            await laden()
+            meldung = erfolg
+        } catch {
+            await laden()
+            fehler = Fehlertext.von(error)
+        }
+    }
+}
+
 /// New group or adding members: contact selection.
 @MainActor
 @Observable

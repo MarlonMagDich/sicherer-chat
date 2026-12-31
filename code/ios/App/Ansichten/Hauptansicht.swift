@@ -23,6 +23,18 @@ enum Ziel: Hashable {
     case benachrichtigungen
 }
 
+private struct ZuZielSchluessel: EnvironmentKey {
+    static let defaultValue: @MainActor (Ziel) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    /// Opens a target in the current tab from code (e.g. after a sheet closed).
+    var zuZiel: @MainActor (Ziel) -> Void {
+        get { self[ZuZielSchluessel.self] }
+        set { self[ZuZielSchluessel.self] = newValue }
+    }
+}
+
 /// Unlocked app: Chats, Kontakte, Einstellungen.
 struct Hauptansicht: View {
     @Environment(AppModell.self) private var app
@@ -40,18 +52,21 @@ struct Hauptansicht: View {
                     }
                     .navigationDestination(for: Ziel.self) { ZielAnsicht(ziel: $0, klient: k) }
                 }
+                .environment(\.zuZiel) { chatsPfad.append($0) }
                 .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
                 .tag(0)
                 NavigationStack(path: $kontaktePfad) {
                     KontakteAnsicht(modell: KontakteModell(klient: k))
                         .navigationDestination(for: Ziel.self) { ZielAnsicht(ziel: $0, klient: k) }
                 }
+                .environment(\.zuZiel) { kontaktePfad.append($0) }
                 .tabItem { Label("Kontakte", systemImage: "person.2") }
                 .tag(1)
                 NavigationStack(path: $einstellungenPfad) {
                     EinstellungenAnsicht(klient: k)
                         .navigationDestination(for: Ziel.self) { ZielAnsicht(ziel: $0, klient: k) }
                 }
+                .environment(\.zuZiel) { einstellungenPfad.append($0) }
                 .tabItem { Label("Einstellungen", systemImage: "gearshape") }
                 .tag(2)
             }

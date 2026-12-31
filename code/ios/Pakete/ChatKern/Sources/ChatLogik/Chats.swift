@@ -67,11 +67,20 @@ public final class ChatModell {
     /// Opened one-time content (shown full screen until closed).
     public private(set) var offen: (id: String, inhalt: EinmalInhalt)?
 
+    /// Whether the history follows its end.
+    public var ende = Verlaufsende()
+
     private let klient: Klient
 
     public init(klient: Klient, gruppe: String) {
         self.klient = klient
         self.gruppe = gruppe
+    }
+
+    /// Group: what tapping the sender of `n` offers; nil = nothing, also for former members.
+    public func absenderAktion(_ n: NachrichtAnsicht) -> Mitgliedsaktion? {
+        guard let id = n.absenderIdentitaet, let m = gruppeInfo?.mitglieder.first(where: { $0.identitaet == id }) else { return nil }
+        return Mitgliedsaktion(m.stand)
     }
 
     public var istGruppe: Bool { zeile?.art == .gruppe }
@@ -150,6 +159,7 @@ public final class ChatModell {
     public func senden() async {
         guard sendenMoeglich else { return }
         let text = entwurf.trimmingCharacters(in: .whitespacesAndNewlines)
+        ende.gesendet()
         ausgang.append((Self.vorlaeufig(text: text, einmal: einmal), text))
         fehler = nil
         entwurf = ""
@@ -218,6 +228,7 @@ public final class ChatModell {
             _ = try await klient.dateiSenden(
                 gruppe: gruppe, datei: NeueDatei(name: name, typ: typ, inhalt: inhalt, vorschau: vorschau),
                 text: text, einmal: alsEinmal)
+            ende.gesendet()
             entwurf = ""
             einmal = false
             await laden()
@@ -259,6 +270,7 @@ public final class ChatModell {
                 gruppe: gruppe,
                 dateien: a.anhaenge.map { NeueDatei(name: $0.name, typ: $0.typ, inhalt: $0.inhalt, vorschau: $0.vorschau) },
                 text: text, einmal: a.einmal)
+            ende.gesendet()
             auswahl = nil
             entwurf = ""
             einmal = false
@@ -281,6 +293,7 @@ public final class ChatModell {
             _ = try await klient.sprachnachrichtSenden(
                 gruppe: gruppe, inhalt: daten, typ: "audio/mp4",
                 dauerS: UInt32(min(max(sekunden, 1), Texte.maxSprache)), einmal: alsEinmal)
+            ende.gesendet()
             einmal = false
             await laden()
             return true

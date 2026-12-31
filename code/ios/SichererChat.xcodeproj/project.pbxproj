@@ -45,6 +45,7 @@
 		E455A925BEB71B72ED609BC8 /* Listenprobe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEA013D95AFE0FECCED3E64 /* Listenprobe.swift */; };
 		EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F946A54432CEAC84E32F10 /* Einstellungen.swift */; };
 		EFA74F106DE81E1B1F0AC842 /* Bildschutz.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156B87000F8FF5A985402BD8 /* Bildschutz.swift */; };
+		F71AFD10976376D4C7D0797E /* Chatprobe.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCEFC900CAA71688A01D2D0C /* Chatprobe.swift */; };
 		F851EB0787200FCB5F4DE4BA /* Linkablage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D8905D9ADB1506255FC0DAD /* Linkablage.swift */; };
 		F8F561674BE6B96B94BCE48A /* SichererChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD7995510526453052DBF80 /* SichererChatApp.swift */; };
 /* End PBXBuildFile section */
@@ -101,6 +102,7 @@
 		EAB5BA4975A44DE0345A6171 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		EFCC8103DD47E6BED8427EB5 /* EinstellungenBenachrichtigungen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenBenachrichtigungen.swift; sourceTree = "<group>"; };
 		FB11A84C36548834E652F834 /* Einfuehrung.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Einfuehrung.swift; sourceTree = "<group>"; };
+		FCEFC900CAA71688A01D2D0C /* Chatprobe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chatprobe.swift; sourceTree = "<group>"; };
 		FD4AD801E976DF0D38417F3D /* SichererChatUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SichererChatUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FF90694FB76C64D21C41CDC1 /* Ausgangsdienst.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ausgangsdienst.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -178,6 +180,7 @@
 		BF1B5A7DED0D43D773FB73D9 /* Gestaltung */ = {
 			isa = PBXGroup;
 			children = (
+				FCEFC900CAA71688A01D2D0C /* Chatprobe.swift */,
 				CE6F9DD7DFAB5E49ACED528C /* Geruest.swift */,
 				93C9FF9915AC537CF6570637 /* Gestaltung.swift */,
 				9BEA013D95AFE0FECCED3E64 /* Listenprobe.swift */,
@@ -340,6 +343,7 @@
 				4F46FAEC778077EF45DF3D2B /* ChatEingabe.swift in Sources */,
 				C5D845F511BC78EC2B85CAFC /* ChatKopf.swift in Sources */,
 				3D4D0BE567FAD2378A18913B /* ChatNachrichten.swift in Sources */,
+				F71AFD10976376D4C7D0797E /* Chatprobe.swift in Sources */,
 				1F2DAA4786FA97CE926BE285 /* Einfuehrung.swift in Sources */,
 				CECB1690608B513DADC01641 /* Einmal.swift in Sources */,
 				EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */,
