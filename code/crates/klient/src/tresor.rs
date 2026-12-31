@@ -76,6 +76,9 @@ pub struct Tresor {
     schluessel: Speicherschluessel,
     #[cfg(debug_assertions)]
     gemeldet: std::cell::Cell<bool>,
+    /// Test hook [`Self::absturz_vor`]: record name and how many writes of it still succeed.
+    #[cfg(debug_assertions)]
+    absturz: std::cell::RefCell<Option<(String, u32)>>,
 }
 
 /// Path of the store in `verzeichnis`.
@@ -138,7 +141,35 @@ impl Tresor {
             schluessel: schluessel.clone(),
             #[cfg(debug_assertions)]
             gemeldet: std::cell::Cell::new(false),
+            #[cfg(debug_assertions)]
+            absturz: std::cell::RefCell::new(None),
         })
+    }
+
+    /// Tests: the app „dies“ at the write of record `name` after `noch` more successful ones;
+    /// from then on this open store writes nothing any more. Never in release builds.
+    #[cfg(debug_assertions)]
+    #[doc(hidden)]
+    pub fn absturz_vor(&self, name: &str, noch: u32) {
+        *self.absturz.borrow_mut() = Some((name.to_owned(), noch));
+    }
+
+    #[cfg(debug_assertions)]
+    fn abgestuerzt(&self, name: &str) -> bool {
+        let mut a = self.absturz.borrow_mut();
+        let Some((ziel, noch)) = a.as_mut() else {
+            return false;
+        };
+        if !ziel.is_empty() && ziel != name {
+            return false;
+        }
+        if *noch > 0 {
+            *noch -= 1;
+            return false;
+        }
+        // Empty name: every write fails from here on.
+        ziel.clear();
+        true
     }
 
     /// Debug builds with `TRESOR_DIAGNOSE=<folder>` (tests/pruefen.sh): the first failure of a
@@ -190,6 +221,10 @@ impl Tresor {
     }
 
     pub fn schreiben(&self, name: &str, daten: &[u8]) -> Ergebnis<()> {
+        #[cfg(debug_assertions)]
+        if self.abgestuerzt(name) {
+            return Err(KlientFehler::intern("absturz"));
+        }
         self.pruefen(self.conn.execute(
             "INSERT INTO daten (name, wert) VALUES (?1, ?2) \
              ON CONFLICT (name) DO UPDATE SET wert = excluded.wert",

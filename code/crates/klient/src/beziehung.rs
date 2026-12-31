@@ -22,7 +22,7 @@ use crate::api::{Api, aus_b64, b64, feld, feld_b64};
 use crate::fehler::{Ergebnis, KlientFehler};
 use crate::kontakte::{self, Gruppenpostfach, Kontakt, KontaktGeraet, Kontaktzustand, Weg};
 use crate::konto::{self, url_teil};
-use crate::nachrichten::{Lauf, chat_laden, chat_sichern, gruppenzeilen};
+use crate::nachrichten::{Lauf, chat_laden, gruppenzeilen, kern_und_chat_sichern};
 use crate::netz::Methode;
 use crate::relais::Relais;
 use crate::sperre::Entsperrt;

@@ -27,7 +27,9 @@ use crate::nachrichten::gruppenzeilen;
 use crate::nachrichten::inhalt::{Chat, MAX_EIGENE_SEQS, Umschlagziel};
 use crate::nachrichten::senden::{Erzeugt, commit_jetzt};
 use crate::nachrichten::teilnahme::{self, Teilnahme};
-use crate::nachrichten::{Lauf, chat_entfernen, chat_laden, chat_sichern, mit_lauf};
+use crate::nachrichten::{
+    Lauf, chat_entfernen, chat_laden, chat_sichern, kern_und_chat_sichern, mit_lauf,
+};
 use crate::sperre::Entsperrt;
 use liste::{
     Gruppeneintrag, Gruppenmitglied, MAX_GRUPPENNAME, MAX_MITGLIEDER, Verlassen,
@@ -219,28 +221,24 @@ async fn anlegen_in(
     let selbst = l.e.kern.identitaet()?;
     let mitglieder = mitglieder_gruppieren(&l.e.kern.mitglieder(g)?, &selbst);
     let jetzt = l.jetzt();
-    let e = liste::speichern(
-        &l.e.tresor,
-        Gruppeneintrag {
-            gruppe: b64(g),
-            name: n.to_owned(),
-            postfach: Gruppenpostfach {
-                id: b64(&p.id),
-                token: b64(p.token.as_ref()),
-                epoche: p.epoche,
-            },
-            mitglieder,
-            admin: true,
-            angelegt: jetzt,
-            verlassen: None,
+    let e = Gruppeneintrag {
+        gruppe: b64(g),
+        name: n.to_owned(),
+        postfach: Gruppenpostfach {
+            id: b64(&p.id),
+            token: b64(p.token.as_ref()),
+            epoche: p.epoche,
         },
-    )?;
+        mitglieder,
+        admin: true,
+        angelegt: jetzt,
+        verlassen: None,
+    };
     let mut c = chat_laden(l, &e.gruppe)?;
     c.welcome_ausgang = umschlaege;
     c.aktivitaet = jetzt;
     gruppenzeilen::commit_anwenden(l, &mut c, &wechsel)?;
-    konto::speichern(l.e)?;
-    chat_sichern(l, &c)?;
+    kern_und_chat_sichern(l, &c, Some(&e))?;
     let _ = welcomes_senden(l, &mut c).await;
     chat_sichern(l, &c)?;
     l.kontakte_geaendert = true;

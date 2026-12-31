@@ -160,6 +160,23 @@ pub fn chat_sichern(l: &mut Lauf<'_>, c: &Chat) -> Ergebnis<()> {
     Ok(())
 }
 
+/// Crypto state and chat (for a new group its entry too) in one transaction: after a crash the
+/// store has both or neither, and the server hands out again what was not acked.
+pub fn kern_und_chat_sichern(
+    l: &mut Lauf<'_>,
+    c: &Chat,
+    neu: Option<&liste::Gruppeneintrag>,
+) -> Ergebnis<()> {
+    crate::konto::speichern_mit(l.e, |t| {
+        if let Some(g) = neu {
+            liste::speichern(t, g.clone())?;
+        }
+        t.schreiben_json(&chat_name(&c.gruppe), c)
+    })?;
+    l.geaendert.insert(c.gruppe.clone());
+    Ok(())
+}
+
 /// Removes a chat record with its cached files.
 pub fn chat_entfernen(l: &mut Lauf<'_>, gruppe: &str) -> Ergebnis<()> {
     if let Some(c) = l.e.tresor.lesen_json::<Chat>(&chat_name(gruppe))? {

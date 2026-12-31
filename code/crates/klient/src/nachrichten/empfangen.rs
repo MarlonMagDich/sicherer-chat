@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::inhalt::{Chat, Chatregel, Einmal, Inhalt, Nachricht, Zustellung, regel_uebernehmen};
 use super::teilnahme::{self, Partner, Teilnahme};
-use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen, steuerung};
+use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen, kern_und_chat_sichern, steuerung};
 use crate::api::{aus_b64, b64};
 use crate::fehler::Ergebnis;
 use crate::gruppen::liste::{self, gruppenname_sauber, mitglieder_gruppieren};
@@ -137,8 +137,7 @@ async fn eintraege_verarbeiten(
         return Ok((None, false));
     };
     // Kern state and chat first, then the ack.
-    konto::speichern(l.e)?;
-    chat_sichern(l, c)?;
+    kern_und_chat_sichern(l, c, None)?;
     let mut q = t.ziel();
     q["leser"] = json!(c.leser);
     q["bis"] = json!(bis);
@@ -467,8 +466,7 @@ pub async fn commit_bestaetigt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
         } else {
             nach_commit(l, c, false)?;
         }
-        konto::speichern(l.e)?;
-        return chat_sichern(l, c);
+        return kern_und_chat_sichern(l, c, None);
     }
     gruppenzeilen_setzen(l, c, &r?)?;
     c.update = super::epochen::update_erfolgt(l.jetzt());
@@ -476,8 +474,7 @@ pub async fn commit_bestaetigt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
         c.welcome_ausgang.extend(o.umschlaege);
     }
     nach_commit(l, c, false)?;
-    konto::speichern(l.e)?;
-    chat_sichern(l, c)?;
+    kern_und_chat_sichern(l, c, None)?;
     let _ = welcomes_senden(l, c).await;
     Ok(())
 }

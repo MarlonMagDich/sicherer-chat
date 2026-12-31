@@ -3,7 +3,7 @@ mod gemeinsam;
 
 use std::sync::atomic::Ordering;
 
-use gemeinsam::{Geraet, Testserver};
+use gemeinsam::{Geraet, PASSPHRASE, Testserver};
 use klient::melden::Meldegrund;
 use klient::nachrichten::gruppenzeilen::Systemart;
 use klient::relais::Stoerung;
@@ -632,4 +632,120 @@ async fn gruppenzeilen_zwei_geraete() {
         .gruppe;
     assert_eq!(verlauf(&anna2, &neu).await, leer);
     assert_eq!(verlauf(&bert2, &neu).await, ["[anna hat dich hinzugefügt]"]);
+}
+
+/// Lets the app of `g` die at write `noch` + 1 of its chat `gruppe`.
+async fn absturz(g: &Geraet, gruppe: &str, noch: u32) {
+    let o = g.k.offen_fuer_tests().await;
+    o.tresor.absturz_vor(&format!("chat:{gruppe}"), noch);
+}
+
+/// Starts the app again: everything held in memory is gone, only the store counts.
+async fn neustart(g: &Geraet) {
+    g.k.sperren().await;
+    g.k.clone()
+        .entsperren_mit_passphrase(PASSPHRASE.into())
+        .await
+        .unwrap();
+}
+
+/// The app dies while a group change is being stored: afterwards every line is there exactly
+/// once – foreign commit, own commit (at each of its writes) and Welcome.
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppenzeilen_nach_absturz() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let dora = s.konto("dora").await;
+    let ab = kontakt(&anna, &bert).await;
+    let ad = kontakt(&anna, &dora).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab])
+        .await
+        .unwrap()
+        .gruppe;
+    // Welcome: the chat of the group does not exist before.
+    absturz(&bert, &g, 0).await;
+    let _ = bert.k.synchronisieren().await;
+    neustart(&bert).await;
+    let mut soll = vec!["[anna hat dich hinzugefügt]".to_owned()];
+    assert_eq!(verlauf(&bert, &g).await, soll);
+
+    // Foreign commit.
+    anna.k
+        .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ad.clone()])
+        .await
+        .unwrap();
+    absturz(&bert, &g, 0).await;
+    let _ = bert.k.synchronisieren().await;
+    neustart(&bert).await;
+    soll.push("[anna hat dora hinzugefügt]".into());
+    assert_eq!(verlauf(&bert, &g).await, soll);
+    assert_eq!(verlauf(&bert, &g).await, soll);
+    entferne(&anna, &g, "dora").await;
+    soll.push("[anna hat dora entfernt]".into());
+
+    // Own commit: whatever the server took has its line, the rest never happened.
+    let mut angekommen = 0;
+    // Until the change was taken with the app dying at two different writes after it.
+    for noch in 0..12 {
+        if angekommen == 2 {
+            break;
+        }
+        absturz(&anna, &g, noch).await;
+        let _ = anna
+            .k
+            .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ad.clone()])
+            .await;
+        neustart(&anna).await;
+        anna.k.synchronisieren().await.unwrap();
+        let da = anna.k.gruppe(g.clone()).await.unwrap().mitglieder;
+        if da.iter().any(|m| m.name == "dora") {
+            angekommen += 1;
+            soll.push("[anna hat dora hinzugefügt]".into());
+            entferne(&anna, &g, "dora").await;
+            soll.push("[anna hat dora entfernt]".into());
+        }
+        assert_eq!(verlauf(&bert, &g).await, soll, "write {noch}");
+        let eigene: Vec<String> = soll[1..]
+            .iter()
+            .map(|t| t.replace("anna hat", "Du hast"))
+            .collect();
+        assert_eq!(verlauf(&anna, &g).await[1..], eigene, "write {noch}");
+    }
+    assert_eq!(angekommen, 2, "the commit got through");
+}
+
+/// A message with the exact text of a group line stays a message of its sender.
+#[tokio::test(flavor = "multi_thread")]
+async fn hinweistext_bleibt_nachricht() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let ab = kontakt(&anna, &bert).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab])
+        .await
+        .unwrap()
+        .gruppe;
+    verlauf(&bert, &g).await;
+    let texte = [
+        "anna hat dich hinzugefügt",
+        "anna hat dora hinzugefügt",
+        "dora hat die Gruppe verlassen",
+        "anna hat dora entfernt",
+    ];
+    for t in texte {
+        sende(&anna, &g, t).await;
+    }
+    let soll = [&["[anna hat dich hinzugefügt]"][..], &texte[..]].concat();
+    assert_eq!(verlauf(&bert, &g).await, soll);
+    let n = bert.k.nachrichten(g.clone()).await.unwrap();
+    for (n, t) in n[1..].iter().zip(texte) {
+        assert_eq!(n.text, t);
+        assert!(!n.system && n.systemart.is_none() && !n.eigen);
+        assert_eq!(n.absender.as_deref(), Some("anna"));
+    }
 }

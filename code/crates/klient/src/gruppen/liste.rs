@@ -137,7 +137,8 @@ pub fn entfernen(t: &Tresor, gruppe: &str) -> Ergebnis<()> {
 /// Joins a group from a Welcome (envelope frame `gruppe`, secret = mailbox id). Accepted only
 /// for a real group of ≤ 50 accounts whose Welcome was created by an admin who is a known
 /// contact – by account identity – or this account; anything else is dropped (PA-04). Returns the
-/// group and the username of the inviting account (`None`: an own device).
+/// group and the username of the inviting account (`None`: an own device); the caller stores
+/// both the group and the crypto state, together with the chat.
 pub fn welcome_annehmen(
     e: &mut Entsperrt,
     welcome: &[u8],
@@ -176,28 +177,25 @@ pub fn welcome_annehmen(
         };
         let einladend = (!von.eigen).then(|| von.name.clone());
         let p = e.kern.postfach(&g)?;
-        let eintrag = speichern(
-            &e.tresor,
-            Gruppeneintrag {
-                gruppe: id.clone(),
-                name,
-                postfach: Gruppenpostfach {
-                    id: b64(postfach_id),
-                    token: b64(p.token.as_ref()),
-                    epoche: p.epoche,
-                },
-                admin: mitglieder.iter().any(|m| m.eigen && m.admin),
-                mitglieder,
-                angelegt: jetzt,
-                verlassen: None,
+        let eintrag = Gruppeneintrag {
+            gruppe: id.clone(),
+            name,
+            postfach: Gruppenpostfach {
+                id: b64(postfach_id),
+                token: b64(p.token.as_ref()),
+                epoche: p.epoche,
             },
-        )?;
+            admin: mitglieder.iter().any(|m| m.eigen && m.admin),
+            mitglieder,
+            angelegt: jetzt,
+            verlassen: None,
+        };
         Ok(Some((eintrag, einladend)))
     })();
     if !matches!(r, Ok(Some(_))) {
         let _ = e.kern.gruppe_loeschen(&g);
+        konto::speichern(e)?;
     }
-    konto::speichern(e)?;
     r
 }
 

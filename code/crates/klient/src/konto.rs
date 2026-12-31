@@ -79,11 +79,21 @@ pub const NACHFUELLEN_UNTER: usize = 20;
 
 /// Writes the crypto state and the account data in one transaction (after every change).
 pub fn speichern(e: &mut Entsperrt) -> Ergebnis<()> {
+    speichern_mit(e, |_| Ok(()))
+}
+
+/// Like [`speichern`], with the writes of `dazu` in the same transaction: what follows from the
+/// new crypto state (group lines) is never missing after a crash.
+pub fn speichern_mit(
+    e: &mut Entsperrt,
+    dazu: impl FnOnce(&crate::tresor::Tresor) -> Ergebnis<()>,
+) -> Ergebnis<()> {
     let zustand = e.kern.exportieren()?;
     let daten = &e.daten;
     e.tresor.transaktion(|t| {
         t.schreiben(KERN, &zustand)?;
-        t.schreiben_json(KONTO, daten)
+        t.schreiben_json(KONTO, daten)?;
+        dazu(t)
     })
 }
 

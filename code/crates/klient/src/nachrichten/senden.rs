@@ -12,7 +12,7 @@ use super::inhalt::{
     Zustellung, neue_id, regel_uebernehmen, regelzeit_gueltig,
 };
 use super::teilnahme::{self, Teilnahme};
-use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen};
+use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen, kern_und_chat_sichern};
 use crate::api::{aus_b64, b64};
 use crate::dateien::Dateiinfo;
 use crate::fehler::{Ergebnis, KlientFehler};
@@ -615,8 +615,7 @@ where
             neuer_token: b64(a.neuer_token.as_ref()),
             umschlaege,
         });
-        konto::speichern(l.e)?;
-        chat_sichern(l, c)?;
+        kern_und_chat_sichern(l, c, None)?;
     }
     let o = c.offener_commit.clone().expect("offen");
     let t = teilnahme::teilnahme(l.e, &c.gruppe)?;
@@ -634,8 +633,7 @@ where
             // Lost the race: drop ours, process the winner, try again later.
             l.e.kern.verworfen(&g)?;
             c.offener_commit = None;
-            konto::speichern(l.e)?;
-            chat_sichern(l, c)?;
+            kern_und_chat_sichern(l, c, None)?;
             abholen_jetzt(l, c).await?;
             return Ok(Commitausgang::Verloren);
         }

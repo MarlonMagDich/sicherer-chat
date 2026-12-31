@@ -31,6 +31,10 @@ pub async fn eingang_abholen(l: &mut Lauf<'_>) -> Ergebnis<Vec<Kontakt>> {
                 letzte = x.get("seq").and_then(Value::as_u64).or(letzte);
             }
             let Some(bis) = letzte else { break };
+            // Never ack what the store may not have taken (full disk): it comes again instead.
+            if !l.loeschbefehl {
+                konto::speichern(l.e)?;
+            }
             let mut q = ziel.clone();
             q["bis"] = json!(bis);
             relais.anfrage(api, l.e, "quittieren", q).await?;
@@ -74,12 +78,12 @@ pub async fn umschlag_verarbeiten(l: &mut Lauf<'_>, umschlag: &[u8]) -> Ergebnis
             if let Some((g, einladend)) =
                 crate::gruppen::liste::welcome_annehmen(l.e, &r.welcome, &r.geheimnis, jetzt)?
             {
-                l.kontakte_geaendert = true;
+                let mut c = chat_laden(l, &g.gruppe)?;
                 if let Some(wer) = einladend {
-                    let mut c = chat_laden(l, &g.gruppe)?;
                     gruppenzeilen::beitritt_anwenden(l, &mut c, &wer)?;
-                    chat_sichern(l, &c)?;
                 }
+                kern_und_chat_sichern(l, &c, Some(&g))?;
+                l.kontakte_geaendert = true;
             }
             return Ok(None);
         }
