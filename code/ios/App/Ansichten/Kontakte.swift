@@ -24,7 +24,7 @@ struct KontakteAnsicht: View {
                 NavigationLink("Persönlich (QR)", value: Ziel.kontaktQr).buttonStyle(.haupt)
                 NavigationLink("Per Benutzername", value: Ziel.kontaktName).buttonStyle(.zweit)
                     .accessibilityIdentifier("per-name")
-                NavigationLink("Per Einladungscode", value: Ziel.kontaktCode).buttonStyle(.zweit)
+                NavigationLink("Per Einladungscode", value: Ziel.kontaktCode("")).buttonStyle(.zweit)
                     .accessibilityIdentifier("per-code")
             }
             .karte()
@@ -276,7 +276,7 @@ struct KontaktNameAnsicht: View {
 /// By contact code (port of KontaktCode.svelte).
 struct KontaktCodeAnsicht: View {
     @State var modell: KontaktHinzufuegen
-    @State private var eingabe = ""
+    @State var eingabe = ""
     @State private var kopiert: String?
 
     var body: some View {

@@ -56,6 +56,24 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- FE-15: invite links; verified with /.well-known/assetlinks.json. „/“ only for links sent
+                 before (a filter cannot look at the part after #). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="chat.marlonmagdich.de" />
+                <data android:path="/einladung" />
+                <data android:path="/" />
+            </intent-filter>
+            <!-- „In der App öffnen“ on the invitation page. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mmdchat" android:host="einladung" />
+            </intent-filter>
         </activity>
 
         <!-- FCM data messages without content (D-22): only wake the app. -->

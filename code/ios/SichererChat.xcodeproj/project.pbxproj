@@ -45,6 +45,7 @@
 		E455A925BEB71B72ED609BC8 /* Listenprobe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEA013D95AFE0FECCED3E64 /* Listenprobe.swift */; };
 		EDA93F58DF69F75984269195 /* Einstellungen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F946A54432CEAC84E32F10 /* Einstellungen.swift */; };
 		EFA74F106DE81E1B1F0AC842 /* Bildschutz.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156B87000F8FF5A985402BD8 /* Bildschutz.swift */; };
+		F851EB0787200FCB5F4DE4BA /* Linkablage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D8905D9ADB1506255FC0DAD /* Linkablage.swift */; };
 		F8F561674BE6B96B94BCE48A /* SichererChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD7995510526453052DBF80 /* SichererChatApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -65,6 +66,7 @@
 		0DD41757235CC56ED280EB7B /* ChatKern */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ChatKern; path = Pakete/ChatKern; sourceTree = SOURCE_ROOT; };
 		108E93F7BA3F63B0FA158163 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		156B87000F8FF5A985402BD8 /* Bildschutz.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bildschutz.swift; sourceTree = "<group>"; };
+		1D8905D9ADB1506255FC0DAD /* Linkablage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Linkablage.swift; sourceTree = "<group>"; };
 		2D93150B36C5C0EAF867870A /* SichererChat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SichererChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		301AE724D3DD4F8A2D263806 /* Wurzel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wurzel.swift; sourceTree = "<group>"; };
 		42C1D1AA7785334F57C8BE86 /* EinstellungenKonto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EinstellungenKonto.swift; sourceTree = "<group>"; };
@@ -166,6 +168,7 @@
 				78B5BEBFAE3F1612A6E67F37 /* Attestierungsdienst.swift */,
 				FF90694FB76C64D21C41CDC1 /* Ausgangsdienst.swift */,
 				E46FD5E7C9AB8827C7F57EC8 /* Geraeteschluessel.swift */,
+				1D8905D9ADB1506255FC0DAD /* Linkablage.swift */,
 				056E355948193ECE189EF4DD /* Passkeydienst.swift */,
 				A7B3179362E90B8692FCEDE9 /* QrScanner.swift */,
 			);
@@ -353,6 +356,7 @@
 				BB6231D93C552999A282A6EC /* Hauptansicht.swift in Sources */,
 				5221D3FB8D737F0AF76E29FC /* Kontakte.swift in Sources */,
 				30E2E0F34C8F0B4CFAA7A139 /* Koppeln.swift in Sources */,
+				F851EB0787200FCB5F4DE4BA /* Linkablage.swift in Sources */,
 				E455A925BEB71B72ED609BC8 /* Listenprobe.swift in Sources */,
 				D415BEC7842FD280602676F4 /* Melden.swift in Sources */,
 				50D8F00C0AF4FAC54CD46F66 /* Passkeydienst.swift in Sources */,

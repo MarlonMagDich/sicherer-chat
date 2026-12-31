@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,9 @@ fun Wurzel(app: AppModell) {
             onSchliessen = { Geraeteeinstellungen.warnungBestaetigt = true },
         )
     }
+    app.links.hinweis?.let {
+        Rueckfrage(titel = "Einladungslink", text = it, bestaetigen = null, abbrechen = "Verstanden", onSchliessen = { app.links.hinweis = null })
+    }
     if (app.torProblemZeigen && phase != AppModell.Phase.Start) {
         Dialog(
             onDismissRequest = { app.torProblemSchliessen() },
@@ -73,7 +77,12 @@ private fun Phasenansicht(app: AppModell, phase: AppModell.Phase) {
     when (phase) {
         AppModell.Phase.Start -> TorStartAnsicht(app)
         AppModell.Phase.Willkommen -> Willkommen(app)
-        AppModell.Phase.Registrieren -> if (k != null) RegistrierenAnsicht(app, remember(k) { Registrierung(k, bereich) })
+        AppModell.Phase.Registrieren -> if (k != null) {
+            val konto = app.links.konto?.code
+            val modell = remember(k) { Registrierung(k, bereich, konto.orEmpty()) }
+            LaunchedEffect(konto) { if (konto != null) modell.einladungSetzen(konto) }
+            RegistrierenAnsicht(app, modell)
+        }
         AppModell.Phase.Koppeln -> if (k != null) KoppelnAnsicht(app, remember(k) { Koppeln(k, bereich) })
         AppModell.Phase.Gesperrt -> if (Geraeteeinstellungen.entsperrenGesperrt) UnsicherGesperrt(app) else if (k != null) key(app.sperrStand) { EntsperrenAnsicht(app, k) }
         AppModell.Phase.Einfuehrung -> Einfuehrung(app)

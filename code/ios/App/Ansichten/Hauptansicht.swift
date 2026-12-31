@@ -11,7 +11,8 @@ enum Ziel: Hashable {
     case kontakt(String)
     case kontaktQr
     case kontaktName
-    case kontaktCode
+    /// Code filled in from an invite link (FE-15), else empty.
+    case kontaktCode(String)
     case anfragen
     case geraete
     case entsperren
@@ -55,6 +56,11 @@ struct Hauptansicht: View {
                 .tag(2)
             }
             .tint(Color.akzent)
+            .onChange(of: app.links.kontakt, initial: true) { _, _ in
+                guard let code = app.links.kontaktNehmen() else { return }
+                kontaktePfad = NavigationPath([Ziel.kontaktCode(code)])
+                reiter = 1
+            }
         }
     }
 }
@@ -73,7 +79,7 @@ struct ZielAnsicht: View {
         case let .kontakt(g): KontaktDetail(modell: KontakteModell(klient: klient), gruppe: g)
         case .kontaktQr: KontaktQrAnsicht(modell: KontaktHinzufuegen(klient: klient))
         case .kontaktName: KontaktNameAnsicht(modell: KontaktHinzufuegen(klient: klient))
-        case .kontaktCode: KontaktCodeAnsicht(modell: KontaktHinzufuegen(klient: klient))
+        case let .kontaktCode(c): KontaktCodeAnsicht(modell: KontaktHinzufuegen(klient: klient), eingabe: c).id(c)
         case .anfragen: AnfragenAnsicht(liste: KontakteModell(klient: klient), modell: KontaktHinzufuegen(klient: klient))
         case .geraete: GeraeteAnsicht(modell: GeraeteModell(klient: klient))
         case .entsperren: EntsperrEinstellungen(modell: Entsperrwege(klient: klient))

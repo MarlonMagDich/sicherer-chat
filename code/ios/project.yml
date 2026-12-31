@@ -33,6 +33,7 @@ targets:
         com.apple.developer.devicecheck.appattest-environment: production
         com.apple.developer.associated-domains:
           - webcredentials:chat.marlonmagdich.de
+          - applinks:chat.marlonmagdich.de
     info:
       path: App/Info.plist
       properties:
@@ -41,6 +42,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
+        # FE-15: „In der App öffnen“ on the invitation page (a Universal Link does not open from its own site).
+        CFBundleURLTypes:
+          - CFBundleURLName: de.marlonmagdich.chat.einladung
+            CFBundleURLSchemes: [mmdchat]
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Zum Scannen von QR-Codes für Kontakte, Sicherheitsnummern und neue Geräte und für Fotos, die du im Chat sendest. Fotos werden nicht in deiner Mediathek gespeichert.
         NSMicrophoneUsageDescription: Zum Aufnehmen von Sprachnachrichten. Aufnahmen werden nur verschlüsselt gesendet.

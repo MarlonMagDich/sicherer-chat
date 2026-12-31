@@ -102,7 +102,7 @@ fun KontakteAnsicht(app: AppModell, k: Klient) {
                         Kartentitel("Kontakt hinzufügen")
                         Knopf("Persönlich (QR)", Modifier.testTag("per-qr")) { nav.zu(Ziel.KontaktQr) }
                         Knopf("Per Benutzername", Modifier.testTag("per-name"), Knopfart.ZWEIT) { nav.zu(Ziel.KontaktName) }
-                        Knopf("Per Einladungscode", Modifier.testTag("per-code"), Knopfart.ZWEIT) { nav.zu(Ziel.KontaktCode) }
+                        Knopf("Per Einladungscode", Modifier.testTag("per-code"), Knopfart.ZWEIT) { nav.zu(Ziel.KontaktCode()) }
                     }
                     if (modell.kontakte.isNotEmpty()) {
                         Feld(
@@ -393,11 +393,11 @@ fun KontaktNameAnsicht(app: AppModell, k: Klient) {
 
 /** By contact code (port of KontaktCode.svelte). */
 @Composable
-fun KontaktCodeAnsicht(app: AppModell, k: Klient) {
-    val modell = remember(k) { KontaktHinzufuegen(k) }
+fun KontaktCodeAnsicht(app: AppModell, k: Klient, vorgabe: String = "") {
+    val modell = remember(k, vorgabe) { KontaktHinzufuegen(k) }
     val c = LocalContext.current
     val bereich = rememberCoroutineScope()
-    var eingabe by remember { mutableStateOf("") }
+    var eingabe by remember(vorgabe) { mutableStateOf(vorgabe) }
     var kopiert by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Per Einladungscode")

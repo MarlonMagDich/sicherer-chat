@@ -57,7 +57,11 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         val plattform: Plattformschluessel? = null,
         val passkeys: Passkeys? = null,
         val attestierung: Attestierung? = null,
+        val linkspeicher: Linkspeicher? = null,
     )
+
+    /** Invite links opened with the app (FE-15). */
+    val links = Einladungslinks(konfiguration.linkspeicher)
 
     var phase: Phase by mutableStateOf(Phase.Start)
         private set
@@ -125,11 +129,25 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
             )
             konfiguration.attestierung?.let { k.attestierungSetzen(it) }
             klient = k
+            links.laden()
             tor = k.torStatus()
             phase = if (k.eingerichtet()) Phase.Gesperrt else Phase.Willkommen
             if (tor?.phase != TorPhase.AUS) bereich.launch { versuch { k.torStarten() } }
         } catch (e: Exception) {
             phase = Phase.Defekt(Fehlertext.von(e))
+        }
+    }
+
+    /**
+     * The system handed over an invite link: remembered, in any phase. The main screen fills the
+     * contact code in, the registration its invite.
+     */
+    fun linkErhalten(text: String) {
+        starten()
+        links.annehmen(text)
+        if (links.konto != null && klient?.eingerichtet() == true) {
+            links.kontoVergessen()
+            links.hinweis = "Diese Einladung ist für ein neues Konto. Auf diesem Gerät gibt es schon eins."
         }
     }
 
@@ -186,6 +204,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
         liste.laden()
         if (chatliste !== liste) return
         oeffnende = null
+        links.kontoVergessen()
         val schutz = bildschirmschutz
         // Counted before the phase changes, so the list never shows the old texts for a moment.
         abrufStarten(k) { if (schutz != null) versuch { k.schutzstatusSetzen(schutz) } }
@@ -357,6 +376,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     fun zurueckgesetzt(hinweis: String?) {
         klient?.close()
         klient = null
+        links.verwerfen()
         oeffnende = null
         wartetAufTor = false
         selbstGesperrt = false

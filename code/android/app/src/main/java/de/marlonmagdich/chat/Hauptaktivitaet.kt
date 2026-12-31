@@ -49,17 +49,27 @@ class Hauptaktivitaet : FragmentActivity() {
                 TastaturOhneLernen { Wurzel(app) }
             }
         }
-        if (savedInstanceState == null) mitteilungPruefen(intent)
+        if (savedInstanceState == null) {
+            mitteilungPruefen(intent)
+            linkPruefen(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         mitteilungPruefen(intent)
+        linkPruefen(intent)
     }
 
     /** Opened by a tap on „Neue Nachricht“ (AE-23): an already open chat reloads. */
     private fun mitteilungPruefen(i: Intent?) {
         if (i?.getBooleanExtra(AUS_MITTEILUNG, false) == true) Anwendung.von(this).app.mitteilungGetippt()
+    }
+
+    /** Opened by an invite link (FE-15); not again when the app is reopened from the recent apps. */
+    private fun linkPruefen(i: Intent?) {
+        if (i?.action != Intent.ACTION_VIEW || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        i.dataString?.let { Anwendung.von(this).app.linkErhalten(it) }
     }
 
     companion object {

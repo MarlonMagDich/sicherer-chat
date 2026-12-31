@@ -159,7 +159,7 @@ public final class KontaktHinzufuegen {
         }
     }
 
-    public var codeLink: String? { code.map { "\(Adressen.webseite)/#kontakt=\($0)" } }
+    public var codeLink: String? { code.map { einladungslinkBauen(art: .kontakt, code: $0) } }
 
     public func annehmen(_ a: AnfrageAnsicht) async {
         start()

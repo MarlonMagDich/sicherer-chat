@@ -11,7 +11,9 @@ import uniffi.klient.AnfrageAnsicht
 import uniffi.klient.Geraetestufe
 import uniffi.klient.GruppeAnsicht
 import uniffi.klient.Klient
+import uniffi.klient.Einladungsart
 import uniffi.klient.KontaktAnsicht
+import uniffi.klient.einladungslinkBauen
 import uniffi.klient.Kontaktzustand
 import uniffi.klient.QrPruefung
 import uniffi.klient.SicherheitsnummerAnsicht
@@ -198,7 +200,7 @@ class KontaktHinzufuegen(private val klient: Klient) {
         }
     }
 
-    val codeLink: String? get() = code?.let { "${Adressen.WEBSEITE}/#kontakt=$it" }
+    val codeLink: String? get() = code?.let { einladungslinkBauen(Einladungsart.KONTAKT, it) }
 
     suspend fun annehmen(a: AnfrageAnsicht) {
         lauf {

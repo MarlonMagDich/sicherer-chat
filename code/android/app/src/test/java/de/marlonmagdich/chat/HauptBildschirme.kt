@@ -369,6 +369,14 @@ class HauptBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bil
             bildRuhig("kontakt-code")
             klickOhneScroll("zurueck")
 
+            // FE-15: an opened invite link goes straight to the filled-in code and redeems nothing.
+            klickOhneScroll("reiter-chats")
+            val fremd = "zzzz-zzzz-zzzz-zzzz-zzzz-zzzz-zzzz-zzzz"
+            regel.runOnUiThread { app.linkErhalten("https://chat.marlonmagdich.de/einladung#kontakt=$fremd") }
+            regel.waitUntil(10_000) { da("kontakt-code") && textDa(fremd) }
+            assertEquals(null, app.links.kontakt)
+            klickOhneScroll("zurueck")
+
             // New group (back on the chats tab: first tap switches, second clears the stack).
             klickOhneScroll("reiter-chats")
             klickOhneScroll("reiter-chats")

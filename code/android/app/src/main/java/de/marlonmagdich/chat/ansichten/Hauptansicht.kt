@@ -28,6 +28,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -58,7 +59,8 @@ sealed interface Ziel {
     data class Sicherheitsnummer(val gruppe: String, val name: String) : Ziel
     data object KontaktQr : Ziel
     data object KontaktName : Ziel
-    data object KontaktCode : Ziel
+    /** [code]: filled in from an invite link (FE-15). */
+    data class KontaktCode(val code: String = "") : Ziel
     data object Anfragen : Ziel
     data object Geraete : Ziel
     data object Entsperren : Ziel
@@ -135,6 +137,13 @@ fun Hauptansicht(app: AppModell) {
     var reiter by rememberSaveable { mutableIntStateOf(0) }
     val stapel = remember { List(3) { mutableStateListOf<Ziel>() } }
     val nav = remember { Navigation(stapel, { reiter = it }, { reiter }) }
+    val link = app.links.kontakt
+    LaunchedEffect(link) {
+        val code = app.links.kontaktNehmen() ?: return@LaunchedEffect
+        stapel[1].clear()
+        stapel[1].add(Ziel.KontaktCode(code))
+        reiter = 1
+    }
     BackHandler(enabled = stapel[reiter].isNotEmpty()) { nav.zurueck() }
     CompositionLocalProvider(LokaleNavigation provides nav) {
         Column(Modifier.fillMaxSize().background(Farbe.hintergrund)) {
@@ -189,7 +198,7 @@ fun ZielAnsicht(app: AppModell, k: Klient, ziel: Ziel) {
         is Ziel.Sicherheitsnummer -> SicherheitsnummerAnsicht(app, k, ziel.gruppe, ziel.name)
         Ziel.KontaktQr -> KontaktQrAnsicht(app, k)
         Ziel.KontaktName -> KontaktNameAnsicht(app, k)
-        Ziel.KontaktCode -> KontaktCodeAnsicht(app, k)
+        is Ziel.KontaktCode -> KontaktCodeAnsicht(app, k, ziel.code)
         Ziel.Anfragen -> AnfragenAnsicht(app, k)
         Ziel.Geraete -> GeraeteAnsicht(app, k)
         Ziel.Entsperren -> {

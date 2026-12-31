@@ -57,6 +57,8 @@ public final class AppModell {
     public let benachrichtigungen: Benachrichtigungen
 
     public let konfiguration: Konfiguration
+    /// Invite links opened with the app (FE-15).
+    public let links: Einladungslinks
 
     public struct Konfiguration: Sendable {
         public var server: String
@@ -66,27 +68,31 @@ public final class AppModell {
         public var plattform: Plattformschluessel?
         public var passkeys: Passkeys?
         public var attestierung: Attestierung?
+        public var linkspeicher: Linkspeicher?
 
         public init(server: String, onion: String?, verzeichnis: URL, plattform: Plattformschluessel? = nil,
-                    passkeys: Passkeys? = nil, attestierung: Attestierung? = nil) {
+                    passkeys: Passkeys? = nil, attestierung: Attestierung? = nil, linkspeicher: Linkspeicher? = nil) {
             self.server = server
             self.onion = onion
             self.verzeichnis = verzeichnis
             self.plattform = plattform
             self.passkeys = passkeys
             self.attestierung = attestierung
+            self.linkspeicher = linkspeicher
         }
 
         /// Production: chat.marlonmagdich.de, over Tor to the onion service (setting decides).
         public static func produktion(verzeichnis: URL, plattform: Plattformschluessel?, passkeys: Passkeys?,
-                                      attestierung: Attestierung?) -> Konfiguration {
+                                      attestierung: Attestierung?, linkspeicher: Linkspeicher?) -> Konfiguration {
             Konfiguration(server: Adressen.webseite, onion: Adressen.onion, verzeichnis: verzeichnis,
-                          plattform: plattform, passkeys: passkeys, attestierung: attestierung)
+                          plattform: plattform, passkeys: passkeys, attestierung: attestierung,
+                          linkspeicher: linkspeicher)
         }
     }
 
     public init(konfiguration: Konfiguration, benachrichtigungen: Benachrichtigungen? = nil) {
         self.konfiguration = konfiguration
+        links = Einladungslinks(speicher: konfiguration.linkspeicher)
         self.benachrichtigungen = benachrichtigungen ?? Benachrichtigungen()
     }
 
@@ -102,6 +108,7 @@ public final class AppModell {
                 beobachter: Bruecke(self))
             if let a = konfiguration.attestierung { k.attestierungSetzen(a: a) }
             klient = k
+            links.laden()
             tor = k.torStatus()
             phase = k.eingerichtet() ? .gesperrt : .willkommen
             if tor?.phase != .aus { Task { try? await k.torStarten() } }
@@ -111,6 +118,17 @@ public final class AppModell {
     }
 
     public func zu(_ p: Phase) { phase = p }
+
+    /// The system handed over an invite link: remembered, in any phase. The main screen fills the
+    /// contact code in, the registration its invite.
+    public func linkErhalten(_ text: String) {
+        starten()
+        links.annehmen(text)
+        if links.konto != nil, klient?.eingerichtet() == true {
+            links.kontoVergessen()
+            links.hinweis = "Diese Einladung ist für ein neues Konto. Auf diesem Gerät gibt es schon eins."
+        }
+    }
 
     #if DEBUG
     /// UI test of the chat list (`Listenprobe`): a fake core instead of `starten`.
@@ -160,6 +178,7 @@ public final class AppModell {
         await liste.laden()
         guard chatliste === liste else { return }
         oeffnende = nil
+        links.kontoVergessen()
         let schutz = bildschirmschutz
         // Counted before the phase changes, so the list never shows the old texts for a moment.
         abrufStarten(k) { if let schutz { try? await k.schutzstatusSetzen(bildschirmschutz: schutz) } }
@@ -309,6 +328,7 @@ public final class AppModell {
     /// Account gone on this device (deleted, emergency/remote wipe): back to the welcome screen.
     public func zurueckgesetzt(hinweis: String?) {
         klient = nil
+        links.verwerfen()
         oeffnende = nil
         wartetAufTor = false
         selbstGesperrt = false

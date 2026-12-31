@@ -108,7 +108,7 @@ class SicherheitsEinstellungen(val klient: Klient) {
         einladungenGeladen = true
     }
 
-    fun einladungLink(code: String) = "${Adressen.WEBSEITE}/#einladung=$code"
+    fun einladungLink(code: String) = uniffi.klient.einladungslinkBauen(uniffi.klient.Einladungsart.KONTO, code)
 
     /** Runs one settings action; true on success. */
     suspend fun ausfuehren(erfolg: String? = null, sonst: String = Fehlertext.STANDARD, arbeit: suspend () -> Unit): Boolean {

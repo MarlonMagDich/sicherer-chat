@@ -93,6 +93,12 @@ fun Willkommen(app: AppModell) {
         Titel("mmd. chat", Modifier.testTag("willkommen"))
         Fliesstext("Ende-zu-Ende- und quantensicher verschlüsselter Chat mit deinen Kontakten.", leise = true)
         app.hinweis?.let { Warnkasten(it) }
+        if (app.links.konto != null) {
+            Fliesstext("Dein Einladungscode ist gemerkt. Tippe auf „Konto erstellen“, er ist dort schon eingetragen.", Modifier.testTag("link-gemerkt"))
+        }
+        if (app.links.kontakt != null) {
+            Fliesstext("Die Einladung deines Kontakts ist gemerkt. Du kannst sie einlösen, sobald dein Konto eingerichtet ist.", Modifier.testTag("link-gemerkt"))
+        }
         Spacer(Modifier.height(Tokens.Abstand.L.dp))
         Knopf("Konto erstellen", Modifier.testTag("konto-erstellen")) { app.zu(AppModell.Phase.Registrieren) }
         Knopf("Mit bestehendem Konto verbinden", art = Knopfart.ZWEIT) { app.zu(AppModell.Phase.Koppeln) }

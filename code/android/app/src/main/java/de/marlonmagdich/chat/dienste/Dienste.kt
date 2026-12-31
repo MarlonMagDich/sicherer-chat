@@ -26,6 +26,7 @@ object Dienste {
             verzeichnis = File(a.noBackupFilesDir, "chat"),
             plattform = Geraeteschluessel(a, aktivitaet),
             passkeys = if (Passkeydienst.verfuegbar) Passkeydienst(aktivitaet) else null,
+            linkspeicher = Linkablage(a),
             attestierung = if (Attestierungsdienst.verfuegbar) Attestierungsdienst(a) else null,
         )
     }

@@ -14,7 +14,7 @@ struct Wurzel: View {
             case .willkommen:
                 Willkommen()
             case .registrieren:
-                if let k = app.klient { RegistrierenAnsicht(modell: Registrierung(klient: k)) }
+                if let k = app.klient { RegistrierenAnsicht(modell: Registrierung(klient: k, einladung: app.links.konto?.code ?? "")) }
             case .koppeln:
                 if let k = app.klient { KoppelnAnsicht(klient: k) }
             case .gesperrt:
@@ -43,6 +43,12 @@ struct Wurzel: View {
             VerbindungsproblemeAnsicht(schliessen: { app.torProblemSchliessen() })
         }
         .animation(.default, value: app.phase)
+        .alert("Einladungslink", isPresented: Binding(get: { app.links.hinweis != nil },
+                                                      set: { if !$0 { app.links.hinweis = nil } })) {
+            Button("Verstanden") { app.links.hinweis = nil }
+        } message: {
+            Text(app.links.hinweis ?? "")
+        }
         .alert(Geraetewarnung.titel, isPresented: Binding(get: { geraet.warnungZeigen && app.phase != .start },
                                                           set: { if !$0 { geraet.warnungBestaetigt = true } })) {
             Button("Verstanden") { geraet.warnungBestaetigt = true }
@@ -99,6 +105,12 @@ struct Willkommen: View {
                 .foregroundStyle(Color.leise)
             if let h = app.hinweis {
                 Text(h).warnkasten()
+            }
+            if app.links.konto != nil {
+                Text("Dein Einladungscode ist gemerkt. Tippe auf „Konto erstellen“, er ist dort schon eingetragen.")
+            }
+            if app.links.kontakt != nil {
+                Text("Die Einladung deines Kontakts ist gemerkt. Du kannst sie einlösen, sobald dein Konto eingerichtet ist.")
             }
             Spacer(minLength: Tokens.Abstand.l)
             Button("Konto erstellen") { app.zu(.registrieren) }.buttonStyle(.haupt)

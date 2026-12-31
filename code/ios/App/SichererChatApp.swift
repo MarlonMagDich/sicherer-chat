@@ -21,6 +21,7 @@ struct SichererChatApp: App {
                 }
                 .environment(app)
                 .environment(geraet)
+                .onOpenURL { app.linkErhalten($0.absoluteString) }
                 .onAppear {
                     delegate.verbinden(app)
                     // BA-31: voice recordings left behind by a killed app.
@@ -62,11 +63,11 @@ enum Start {
         if umgebung["CHAT_ZURUECKSETZEN"] == "1" { try? FileManager.default.removeItem(at: ordner) }
         if let server = umgebung["CHAT_SERVER"] {
             return .init(server: server, onion: nil, verzeichnis: ordner, plattform: Geraeteschluessel(),
-                         passkeys: Passkeydienst(), attestierung: nil)
+                         passkeys: Passkeydienst(), attestierung: nil, linkspeicher: Linkablage())
         }
         #endif
         return .produktion(verzeichnis: ordner, plattform: Geraeteschluessel(), passkeys: Passkeydienst(),
-                           attestierung: Attestierungsdienst())
+                           attestierung: Attestierungsdienst(), linkspeicher: Linkablage())
     }
 
     /// Screen protection (AE-16): always on; UI tests switch it on with `CHAT_BILDSCHUTZ=1` only, so

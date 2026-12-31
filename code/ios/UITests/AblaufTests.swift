@@ -566,12 +566,16 @@ final class AblaufTests: XCTestCase {
 
     private func kontaktPerCode() {
         XCTContext.runActivity(named: "Kontakt per Code") { _ in
-            tab("Kontakte")
-            app.buttons["per-code"].tap()
+            // FE-15: an opened invite link fills the code in and redeems nothing by itself.
+            let code = umgebung["CHAT_KONTAKTCODE"] ?? ""
+            XCUIDevice.shared.system.open(URL(string: "mmdchat://einladung/kontakt/\(code)")!)
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let oeffnen = springboard.buttons.matching(NSPredicate(format: "label IN {'Öffnen', 'Open'}")).firstMatch
+            if oeffnen.waitForExistence(timeout: 5) { oeffnen.tap() }
             let feld = app.textFields["kontaktcode"]
-            XCTAssertTrue(feld.waitForExistence(timeout: 5))
-            feld.tap()
-            feld.typeText(umgebung["CHAT_KONTAKTCODE"] ?? "")
+            XCTAssertTrue(feld.waitForExistence(timeout: 10))
+            XCTAssertEqual(feld.value as? String, code)
+            XCTAssertFalse(sichtbar("gegenstelle ist jetzt dein Kontakt.").exists)
             app.buttons["einloesen"].tap()
             XCTAssertTrue(sichtbar("gegenstelle ist jetzt dein Kontakt.").waitForExistence(timeout: 30))
             bild("08-kontakt")

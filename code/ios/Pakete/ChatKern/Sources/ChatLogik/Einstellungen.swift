@@ -90,7 +90,7 @@ public final class SicherheitsEinstellungen {
         }
     }
 
-    public func einladungLink(_ code: String) -> String { "\(Adressen.webseite)/#einladung=\(code)" }
+    public func einladungLink(_ code: String) -> String { einladungslinkBauen(art: .konto, code: code) }
 
     /// Runs one settings action; true on success.
     @discardableResult
