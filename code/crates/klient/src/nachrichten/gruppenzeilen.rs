@@ -6,7 +6,7 @@
 use kern::gruppe::{Kontoangabe, Kontowechsel};
 use serde::{Deserialize, Serialize};
 
-use super::inhalt::Chat;
+use super::inhalt::{Chat, Zustellung};
 use super::{Lauf, steuerung};
 use crate::api::aus_b64;
 use crate::fehler::Ergebnis;
@@ -204,6 +204,20 @@ pub fn eigene_geliefert(c: &mut Chat, seq: u64) -> bool {
     bewegt |= c.nachrichten[i].platz() != vorher;
     if bewegt {
         c.nachrichten.sort_by_key(|n| n.platz());
+    }
+    // Same place: the delivery order decides, so it goes behind everything delivered before it.
+    // Own messages not read back yet come later and do not count.
+    let Some(i) = c.nachrichten.iter().position(|n| n.seq == Some(seq)) else {
+        return bewegt;
+    };
+    let platz = c.nachrichten[i].platz();
+    let letzte = c.nachrichten.iter().rposition(|n| {
+        let aussteht = n.zustand == Some(Zustellung::WirdGesendet) || n.seq > Some(seq);
+        n.platz() == platz && !aussteht
+    });
+    if let Some(j) = letzte.filter(|j| *j > i) {
+        c.nachrichten[i..=j].rotate_left(1);
+        bewegt = true;
     }
     bewegt
 }

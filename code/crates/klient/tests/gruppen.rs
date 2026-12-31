@@ -487,6 +487,69 @@ async fn gruppenzeilen_bei_verstellten_uhren() {
     assert_eq!(verlauf(&bert, &g).await.last().unwrap(), "vier");
 }
 
+/// Own messages queued offline before the commit is fetched, but delivered after it: they go
+/// behind the line, in their order, also when an earlier message carries a later time.
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppenzeile_vor_eigenen_wartenden() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let (cara, _, netz) = s.konto_beobachtet("cara").await;
+    let dora = s.konto("dora").await;
+    let ab = kontakt(&anna, &bert).await;
+    let ac = kontakt(&anna, &cara).await;
+    let ad = kontakt(&anna, &dora).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab, ac])
+        .await
+        .unwrap()
+        .gruppe;
+    bert.k.synchronisieren().await.unwrap();
+    cara.k.synchronisieren().await.unwrap();
+    anna.k.uhr_vorstellen(600_000);
+    sende(&anna, &g, "eins").await;
+    assert_eq!(verlauf(&cara, &g).await.last().unwrap(), "eins");
+
+    netz.offline.store(true, Ordering::SeqCst);
+    cara.k.relais_trennen_fuer_tests().await;
+    for text in ["zwei", "drei"] {
+        // Offline: stays queued whether or not the call reports it.
+        let _ = cara.k.senden(g.clone(), text.into(), false).await;
+    }
+    let wartend = cara.k.nachrichten(g.clone()).await.unwrap();
+    assert_eq!(wartend.len(), 4, "both are queued and shown");
+    anna.k
+        .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ad])
+        .await
+        .unwrap();
+    netz.offline.store(false, Ordering::SeqCst);
+
+    let soll = [
+        "[anna hat dich hinzugefügt]",
+        "eins",
+        "[anna hat dora hinzugefügt]",
+        "zwei",
+        "drei",
+    ];
+    // The connection may still be on its way back.
+    let mut verbunden = false;
+    for _ in 0..100 {
+        verbunden = cara.k.synchronisieren().await.is_ok();
+        if verbunden {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(verbunden, "never online again");
+    // Delivered with the first sync, read back with the next one at the latest.
+    cara.k.synchronisieren().await.unwrap();
+    for _ in 0..3 {
+        assert_eq!(verlauf(&cara, &g).await, soll);
+    }
+    assert_eq!(verlauf(&bert, &g).await, soll);
+}
+
 /// The server took the commit, its answer got lost: the line comes once, with the next fetch.
 #[tokio::test(flavor = "multi_thread")]
 async fn gruppenzeile_nach_verlorener_antwort() {
