@@ -12,7 +12,7 @@ use super::inhalt::{
     Zustellung, neue_id, regel_uebernehmen, regelzeit_gueltig,
 };
 use super::teilnahme::{self, Teilnahme};
-use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen, kern_und_chat_sichern};
+use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen, kern_und_chat_sichern, oder_zurueck};
 use crate::api::{aus_b64, b64};
 use crate::dateien::Dateiinfo;
 use crate::fehler::{Ergebnis, KlientFehler};
@@ -654,7 +654,8 @@ where
         .as_ref()
         .is_some_and(|x| x.daten == o.daten)
     {
-        commit_bestaetigt(l, c).await?;
+        let r = commit_bestaetigt(l, c).await;
+        oder_zurueck(l, c, r)?;
     }
     chat_sichern(l, c)?;
     Ok(Commitausgang::Bestaetigt)

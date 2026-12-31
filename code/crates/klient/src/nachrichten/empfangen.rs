@@ -10,7 +10,9 @@ use serde_json::{Value, json};
 
 use super::inhalt::{Chat, Chatregel, Einmal, Inhalt, Nachricht, Zustellung, regel_uebernehmen};
 use super::teilnahme::{self, Partner, Teilnahme};
-use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen, kern_und_chat_sichern, steuerung};
+use super::{
+    Lauf, chat_laden, chat_sichern, gruppenzeilen, kern_und_chat_sichern, oder_zurueck, steuerung,
+};
 use crate::api::{aus_b64, b64};
 use crate::fehler::Ergebnis;
 use crate::gruppen::liste::{self, gruppenname_sauber, mitglieder_gruppieren};
@@ -87,8 +89,17 @@ fn abholen_anfrage(l: &mut Lauf<'_>, c: &Chat) -> Ergebnis<Value> {
 
 /// Applies one `abholen` reply and stores kern state and chat. Returns the `quittieren`
 /// request to send afterwards (only once everything read is stored: an acked item is never
-/// lost) and whether the server has more.
+/// lost) and whether the server has more. On failure core and chat are as stored.
 async fn eintraege_verarbeiten(
+    l: &mut Lauf<'_>,
+    c: &mut Chat,
+    a: &Value,
+) -> Ergebnis<(Option<Value>, bool)> {
+    let r = eintraege_anwenden(l, c, a).await;
+    oder_zurueck(l, c, r)
+}
+
+async fn eintraege_anwenden(
     l: &mut Lauf<'_>,
     c: &mut Chat,
     a: &Value,

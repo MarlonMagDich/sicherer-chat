@@ -82,7 +82,7 @@ pub async fn umschlag_verarbeiten(l: &mut Lauf<'_>, umschlag: &[u8]) -> Ergebnis
                 if let Some(wer) = einladend {
                     gruppenzeilen::beitritt_anwenden(l, &mut c, &wer)?;
                 }
-                kern_und_chat_sichern(l, &c, Some(&g))?;
+                kern_und_chat_sichern(l, &mut c, Some(&g))?;
                 l.kontakte_geaendert = true;
             }
             return Ok(None);

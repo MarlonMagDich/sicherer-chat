@@ -97,6 +97,19 @@ pub fn speichern_mit(
     })
 }
 
+/// Crypto state and account data as last stored; `None` before the first save.
+pub fn gespeichert(
+    t: &crate::tresor::Tresor,
+) -> Ergebnis<Option<(kern::sitzung::Sitzung, Kontodaten)>> {
+    let (Some(zustand), Some(daten)) = (t.lesen(KERN)?, t.lesen_json(KONTO)?) else {
+        return Ok(None);
+    };
+    Ok(Some((
+        kern::sitzung::Sitzung::importieren(&zustand)?,
+        daten,
+    )))
+}
+
 /// New device keys for the server: random inbox token, its hash as public inbox address.
 pub struct Geraetedaten {
     pub token: Zeroizing<[u8; 32]>,

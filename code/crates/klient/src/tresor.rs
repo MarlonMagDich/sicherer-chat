@@ -154,6 +154,21 @@ impl Tresor {
         *self.absturz.borrow_mut() = Some((name.to_owned(), noch));
     }
 
+    /// Tests: whether the write named in [`Self::absturz_vor`] was reached and failed.
+    #[cfg(debug_assertions)]
+    #[doc(hidden)]
+    pub fn absturz_eingetreten(&self) -> bool {
+        let a = self.absturz.borrow();
+        a.as_ref().is_some_and(|(ziel, _)| ziel.is_empty())
+    }
+
+    /// Tests: writes succeed again (a passing fault, the app stays open).
+    #[cfg(debug_assertions)]
+    #[doc(hidden)]
+    pub fn absturz_vorbei(&self) {
+        *self.absturz.borrow_mut() = None;
+    }
+
     #[cfg(debug_assertions)]
     fn abgestuerzt(&self, name: &str) -> bool {
         let mut a = self.absturz.borrow_mut();

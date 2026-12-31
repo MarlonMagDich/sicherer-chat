@@ -238,7 +238,7 @@ async fn anlegen_in(
     c.welcome_ausgang = umschlaege;
     c.aktivitaet = jetzt;
     gruppenzeilen::commit_anwenden(l, &mut c, &wechsel)?;
-    kern_und_chat_sichern(l, &c, Some(&e))?;
+    kern_und_chat_sichern(l, &mut c, Some(&e))?;
     let _ = welcomes_senden(l, &mut c).await;
     chat_sichern(l, &c)?;
     l.kontakte_geaendert = true;

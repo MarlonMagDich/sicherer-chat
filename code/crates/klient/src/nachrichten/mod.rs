@@ -161,20 +161,38 @@ pub fn chat_sichern(l: &mut Lauf<'_>, c: &Chat) -> Ergebnis<()> {
 }
 
 /// Crypto state and chat (for a new group its entry too) in one transaction: after a crash the
-/// store has both or neither, and the server hands out again what was not acked.
+/// store has both or neither, and the server hands out again what was not acked. If the write
+/// fails, both are back at their stored state ([`oder_zurueck`]).
 pub fn kern_und_chat_sichern(
     l: &mut Lauf<'_>,
-    c: &Chat,
+    c: &mut Chat,
     neu: Option<&liste::Gruppeneintrag>,
 ) -> Ergebnis<()> {
-    crate::konto::speichern_mit(l.e, |t| {
+    let r = crate::konto::speichern_mit(l.e, |t| {
         if let Some(g) = neu {
             liste::speichern(t, g.clone())?;
         }
         t.schreiben_json(&chat_name(&c.gruppe), c)
-    })?;
+    });
+    oder_zurueck(l, c, r)?;
     l.geaendert.insert(c.gruppe.clone());
     Ok(())
+}
+
+/// After a failure between a change of the crypto state and its save, core and chat in memory
+/// go back to what is stored: a later save must not keep a commit without its group line, and
+/// the retry applies the item again. Safe for the sender ratchet: nothing encrypted leaves
+/// before it is stored.
+pub fn oder_zurueck<R>(l: &mut Lauf<'_>, c: &mut Chat, r: Ergebnis<R>) -> Ergebnis<R> {
+    if r.is_err()
+        && let Ok(Some((kern, daten))) = crate::konto::gespeichert(&l.e.tresor)
+        && let Ok(chat) = chat_laden(l, &c.gruppe)
+    {
+        l.e.kern = kern;
+        l.e.daten = daten;
+        *c = chat;
+    }
+    r
 }
 
 /// Removes a chat record with its cached files.
