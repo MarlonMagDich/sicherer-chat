@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 use crate::anbieter::{Anbieter, VERSION};
 use crate::fehler::{Ergebnis, Fehler};
-use crate::gruppe::{Ausgang, Gruppe};
+use crate::gruppe::{Ausgang, Gruppe, Kontowechsel};
 use crate::gruppeninfo;
 use crate::identitaet::{Geraet, Konto, KontoIdentitaet};
 use crate::nachricht::{self, Empfangen};
@@ -261,7 +261,7 @@ impl Sitzung {
         gr.aktualisieren(a, g)
     }
 
-    pub fn bestaetigt(&mut self, id: &[u8]) -> Ergebnis<()> {
+    pub fn bestaetigt(&mut self, id: &[u8]) -> Ergebnis<Kontowechsel> {
         let a = &self.anbieter;
         let gr = self
             .gruppen

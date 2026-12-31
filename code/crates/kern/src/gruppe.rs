@@ -19,7 +19,9 @@ use crate::postfach;
 use crate::schluesselpakete::{faehigkeiten, pruefen as paket_pruefen};
 
 mod eingang;
+mod kontowechsel;
 pub use eingang::Eingang;
+pub use kontowechsel::{Kontoangabe, Kontowechsel};
 
 /// Past epochs whose keys are kept for late application messages.
 pub const MAX_VERGANGENE_EPOCHEN: usize = 5;
@@ -351,14 +353,16 @@ impl Gruppe {
         draht(&m)
     }
 
-    /// Server acked the own pending commit: merge it.
-    pub fn bestaetigt(&mut self, a: &Anbieter) -> Ergebnis<()> {
-        if !self.hat_offenen_commit() {
+    /// Server acked the own pending commit: merge it. Returns its account changes.
+    pub fn bestaetigt(&mut self, a: &Anbieter) -> Ergebnis<Kontowechsel> {
+        let Some(c) = self.mls.pending_commit() else {
             return Err(Fehler::Regel("no pending commit"));
-        }
+        };
+        let wechsel = kontowechsel::aus_commit(&self.mls, self.mls.own_leaf_index(), c)?;
         self.mls
             .merge_pending_commit(a)
-            .map_err(krypto("merge pending"))
+            .map_err(krypto("merge pending"))?;
+        Ok(wechsel)
     }
 
     /// Removes the group's whole MLS state from storage (contact deleted / group left).

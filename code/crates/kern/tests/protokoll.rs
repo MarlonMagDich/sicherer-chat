@@ -156,13 +156,10 @@ fn entferntes_mitglied_liest_nicht_mehr() {
     let r = gs[0].entfernen(&t[0].a, &t[0].g, &[bob]).unwrap();
     gs[0].bestaetigt(&t[0].a).unwrap();
     gs[2].verarbeiten(&t[2].a, &r.commit, true).unwrap();
-    assert_eq!(
+    assert!(matches!(
         gs[1].verarbeiten(&t[1].a, &r.commit, true).unwrap(),
-        Eingang::Commit {
-            epoche: 2,
-            entfernt: true
-        }
-    );
+        Eingang::Commit { epoche, entfernt: true, .. } if epoche == 2
+    ));
     let m = senden(&mut gs[2], &t[2].a, &t[2].g, b"ohne Bob").unwrap();
     assert!(empfangen(&mut gs[1], &t[1].a, &m, false).is_err());
     assert_eq!(

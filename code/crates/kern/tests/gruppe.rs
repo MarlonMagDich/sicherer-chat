@@ -46,13 +46,10 @@ fn lebenszyklus() {
         *a1.neuer_token,
         *postfach::ableiten(&ga, &alice.a).unwrap().token
     );
-    assert_eq!(
+    assert!(matches!(
         gb.verarbeiten(&bob.a, &a1.commit, true).unwrap(),
-        Eingang::Commit {
-            epoche: 2,
-            entfernt: false
-        }
-    );
+        Eingang::Commit { epoche, entfernt: false, .. } if epoche == 2
+    ));
     assert!(!gb.hat_offenen_commit());
     assert_eq!(
         *a1.neuer_token,
@@ -72,13 +69,10 @@ fn lebenszyklus() {
     let idx = gb.eigener_index();
     let r = ga.entfernen(&alice.a, &alice.g, &[idx]).unwrap();
     ga.bestaetigt(&alice.a).unwrap();
-    assert_eq!(
+    assert!(matches!(
         gb.verarbeiten(&bob.a, &r.commit, true).unwrap(),
-        Eingang::Commit {
-            epoche: 4,
-            entfernt: true
-        }
-    );
+        Eingang::Commit { epoche, entfernt: true, .. } if epoche == 4
+    ));
     assert!(!gb.aktiv());
     gc.verarbeiten(&carol.a, &r.commit, true).unwrap();
     assert_eq!(gc.mitglieder().unwrap().len(), 2);

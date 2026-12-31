@@ -3,7 +3,7 @@
 
 use openmls::prelude::{tls_codec::DeserializeBytes as _, *};
 
-use super::Gruppe;
+use super::{Gruppe, Kontowechsel, kontowechsel};
 use crate::anbieter::{Anbieter, VERSION};
 use crate::fehler::{Ergebnis, Fehler, krypto};
 use crate::gruppeninfo;
@@ -17,7 +17,11 @@ pub enum Eingang {
     /// Proposal stored for the next commit.
     Vorschlag,
     /// Commit merged; `entfernt` if this device was removed.
-    Commit { epoche: u64, entfernt: bool },
+    Commit {
+        epoche: u64,
+        entfernt: bool,
+        wechsel: Kontowechsel,
+    },
 }
 
 fn leaf_pruefen(leaf: &LeafNode) -> Ergebnis<Geraetenachweis> {
@@ -96,12 +100,14 @@ impl Gruppe {
                 }
                 gruppeninfo::commit_pruefen(a, &self.mls, absender, &c)?;
                 let entfernt = c.self_removed();
+                let wechsel = kontowechsel::aus_commit(&self.mls, absender, &c)?;
                 self.mls
                     .merge_staged_commit(a, *c)
                     .map_err(krypto("merge commit"))?;
                 Ok(Eingang::Commit {
                     epoche: self.epoche(),
                     entfernt,
+                    wechsel,
                 })
             }
             _ => Err(Fehler::Regel("external proposals are not used")),

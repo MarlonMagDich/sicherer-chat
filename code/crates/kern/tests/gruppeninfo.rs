@@ -1,9 +1,10 @@
 //! Real groups: name, admin roles, commit policy, leave by proposal (BA-08 T02).
 
-use kern::gruppe::{Eingang, Gruppe};
+use kern::gruppe::{Eingang, Gruppe, Kontoangabe, Kontowechsel};
 use kern::gruppeninfo::{Gruppeninfo, konto_hash};
 use kern::identitaet::{Geraet, Konto};
 use kern::{Anbieter, schluesselpakete};
+use tls_codec::Serialize as _;
 
 struct T {
     a: Anbieter,
@@ -108,13 +109,10 @@ fn admins_austritt_umbenennen() {
     gd.bestaetigt(&dave.a).unwrap();
     ga.verarbeiten(&alice.a, &c.commit, true).unwrap();
     gb.verarbeiten(&bob.a, &c.commit, true).unwrap();
-    assert_eq!(
+    assert!(matches!(
         gc.verarbeiten(&carol.a, &c.commit, true).unwrap(),
-        Eingang::Commit {
-            epoche: ga.epoche(),
-            entfernt: true
-        }
-    );
+        Eingang::Commit { epoche, entfernt: true, .. } if epoche == ga.epoche()
+    ));
     assert_eq!(ga.mitglieder().unwrap().len(), 3);
     // Nothing left to commit.
     assert!(
@@ -185,4 +183,139 @@ fn welcome_ueber_50_konten_hinterlaesst_nichts() {
     // Only the consumed key package is gone; no group state was stored.
     assert!(Gruppe::laden(&x.a, g.id()).unwrap().is_none());
     assert_eq!(x.a.eintraege(), 0);
+}
+
+/// Names of the accounts: (by, added, left, removed).
+fn namen(w: &Kontowechsel) -> (&str, Vec<&str>, Vec<&str>, Vec<&str>) {
+    fn n(l: &[Kontoangabe]) -> Vec<&str> {
+        l.iter().map(|k| k.benutzername.as_str()).collect()
+    }
+    (
+        &w.durch.benutzername,
+        n(&w.hinzugefuegt),
+        n(&w.verlassen),
+        n(&w.entfernt),
+    )
+}
+
+fn wechsel(e: Eingang) -> Kontowechsel {
+    match e {
+        Eingang::Commit { wechsel, .. } => wechsel,
+        x => panic!("no commit: {x:?}"),
+    }
+}
+
+/// AE-29: every member derives the same account change from the commit; devices, updates and a
+/// key change under the same username are none.
+#[test]
+fn kontowechsel_aus_commits() {
+    let (alice, bob, carol, dave) = (t("alice"), t("bob"), t("carol"), t("dave"));
+    let info = Gruppeninfo {
+        name: "Team".into(),
+        admins: vec![hash(&alice)],
+    };
+    let mut ga = Gruppe::erstellen_mit_info(&alice.a, &alice.g, &info).unwrap();
+    let aus = ga
+        .hinzufuegen(&alice.a, &alice.g, &[&paket(&bob), &paket(&carol)])
+        .unwrap();
+    let w = ga.bestaetigt(&alice.a).unwrap();
+    assert_eq!(namen(&w), ("alice", vec!["bob", "carol"], vec![], vec![]));
+    assert_eq!(
+        w.hinzugefuegt[0].identitaet,
+        bob.g
+            .nachweis()
+            .inhalt
+            .konto
+            .tls_serialize_detached()
+            .unwrap()
+    );
+    let welcome = aus.welcome.unwrap();
+    let mut gb = Gruppe::beitreten(&bob.a, &welcome).unwrap();
+    let mut gc = Gruppe::beitreten(&carol.a, &welcome).unwrap();
+
+    // Own and foreign view of one commit agree.
+    let c = ga
+        .hinzufuegen(&alice.a, &alice.g, &[&paket(&dave)])
+        .unwrap();
+    let eigen = ga.bestaetigt(&alice.a).unwrap();
+    let fremd = wechsel(gb.verarbeiten(&bob.a, &c.commit, true).unwrap());
+    gc.verarbeiten(&carol.a, &c.commit, true).unwrap();
+    let mut gd = Gruppe::beitreten(&dave.a, &c.welcome.unwrap()).unwrap();
+    assert_eq!(eigen, fremd);
+    assert_eq!(namen(&fremd), ("alice", vec!["dave"], vec![], vec![]));
+
+    // Update: no change.
+    let c = gb.aktualisieren(&bob.a, &bob.g).unwrap();
+    assert!(gb.bestaetigt(&bob.a).unwrap().ist_leer());
+    for (g, x) in [(&mut ga, &alice), (&mut gc, &carol), (&mut gd, &dave)] {
+        assert!(wechsel(g.verarbeiten(&x.a, &c.commit, true).unwrap()).ist_leer());
+    }
+
+    // Dave is removed by the admin and sees that himself.
+    let idx = gd.eigener_index();
+    let c = ga.entfernen(&alice.a, &alice.g, &[idx]).unwrap();
+    ga.bestaetigt(&alice.a).unwrap();
+    for (g, x) in [(&mut gb, &bob), (&mut gc, &carol), (&mut gd, &dave)] {
+        let w = wechsel(g.verarbeiten(&x.a, &c.commit, true).unwrap());
+        assert_eq!(namen(&w), ("alice", vec![], vec![], vec!["dave"]));
+    }
+
+    // Carol leaves, Bob commits it: left, not removed by Bob.
+    for p in gc.verlassen(&carol.a, &carol.g).unwrap() {
+        ga.verarbeiten(&alice.a, &p, false).unwrap();
+        gb.verarbeiten(&bob.a, &p, false).unwrap();
+    }
+    let c = gb
+        .vorschlaege_festschreiben(&bob.a, &bob.g)
+        .unwrap()
+        .unwrap();
+    let w = gb.bestaetigt(&bob.a).unwrap();
+    assert_eq!(namen(&w), ("bob", vec![], vec!["carol"], vec![]));
+    for (g, x) in [(&mut ga, &alice), (&mut gc, &carol)] {
+        assert_eq!(
+            wechsel(g.verarbeiten(&x.a, &c.commit, true).unwrap()),
+            w,
+            "the leaver and the others agree"
+        );
+    }
+}
+
+#[test]
+fn kontowechsel_geraete_und_neue_schluessel() {
+    let alice = t("alice");
+    let konto = Konto::neu("bob").unwrap();
+    let geraet = || T {
+        a: Anbieter::neu().unwrap(),
+        g: Geraet::neu(&konto).unwrap(),
+    };
+    let (bob, bob2) = (geraet(), geraet());
+    let info = Gruppeninfo {
+        name: "Team".into(),
+        admins: vec![hash(&alice)],
+    };
+    let mut ga = Gruppe::erstellen_mit_info(&alice.a, &alice.g, &info).unwrap();
+    let aus = ga.hinzufuegen(&alice.a, &alice.g, &[&paket(&bob)]).unwrap();
+    ga.bestaetigt(&alice.a).unwrap();
+    let mut gb = Gruppe::beitreten(&bob.a, &aus.welcome.unwrap()).unwrap();
+
+    // Second device of Bob joins, one device goes: Bob stays a member.
+    let c = gb.hinzufuegen(&bob.a, &bob.g, &[&paket(&bob2)]).unwrap();
+    assert!(gb.bestaetigt(&bob.a).unwrap().ist_leer());
+    assert!(wechsel(ga.verarbeiten(&alice.a, &c.commit, true).unwrap()).ist_leer());
+    let mut gb2 = Gruppe::beitreten(&bob2.a, &c.welcome.unwrap()).unwrap();
+    let c = ga
+        .entfernen(&alice.a, &alice.g, &[gb.eigener_index()])
+        .unwrap();
+    assert!(ga.bestaetigt(&alice.a).unwrap().ist_leer());
+    assert!(wechsel(gb2.verarbeiten(&bob2.a, &c.commit, true).unwrap()).ist_leer());
+
+    // Old account „bob“ goes and a new one of that name comes in the same commit.
+    for p in gb2.verlassen(&bob2.a, &bob2.g).unwrap() {
+        ga.verarbeiten(&alice.a, &p, false).unwrap();
+    }
+    let neu = t("bob");
+    ga.hinzufuegen(&alice.a, &alice.g, &[&paket(&neu)]).unwrap();
+    let w = ga.bestaetigt(&alice.a).unwrap();
+    assert_eq!(ga.mitglieder().unwrap().len(), 2);
+    assert!(w.ist_leer());
 }

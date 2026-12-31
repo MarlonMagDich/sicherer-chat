@@ -281,7 +281,7 @@ impl Kern {
     }
 
     pub fn bestaetigt(&mut self, gruppe: &[u8]) -> Result<(), JsError> {
-        self.s.bestaetigt(gruppe).map_err(f)
+        self.s.bestaetigt(gruppe).map(|_| ()).map_err(f)
     }
 
     pub fn verworfen(&mut self, gruppe: &[u8]) -> Result<(), JsError> {
@@ -314,7 +314,9 @@ impl Kern {
                     ("absender", absender.into()),
                 ]),
                 Empfangen::Gruppe(Eingang::Vorschlag) => obj(&[("art", "vorschlag".into())]),
-                Empfangen::Gruppe(Eingang::Commit { epoche, entfernt }) => obj(&[
+                Empfangen::Gruppe(Eingang::Commit {
+                    epoche, entfernt, ..
+                }) => obj(&[
                     ("art", "commit".into()),
                     ("epoche", JsValue::from_f64(epoche as f64)),
                     ("entfernt", entfernt.into()),
