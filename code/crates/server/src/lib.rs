@@ -35,7 +35,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
-use axum::extract::{FromRequest, FromRequestParts, Path as PfadTeil, Query, Request};
+use axum::extract::{FromRequest, FromRequestParts, Path as PfadTeil, Query, Request, State};
+use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::{Json, Router, routing::get};
 use base64::Engine;
@@ -478,8 +479,17 @@ impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequestParts<S> for Pfad<T>
     }
 }
 
-async fn gesundheit() -> Json<Value> {
-    Json(json!({ "ok": true }))
+/// Health check (D-45): 503 without a reason if the database cannot be read; the reason is
+/// only in the log.
+async fn gesundheit(State(z): State<Zustand>) -> (StatusCode, Json<Value>) {
+    match z.db_pruefen().await {
+        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))),
+        Err(e) => {
+            tracing::error!("database: {e}");
+            let status = StatusCode::SERVICE_UNAVAILABLE;
+            (status, Json(json!({ "ok": false })))
+        }
+    }
 }
 
 /// Full router: API plus the static notice and legal pages, wrapped in the security headers.
