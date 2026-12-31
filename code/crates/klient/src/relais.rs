@@ -83,6 +83,8 @@ pub enum Stoerung {
 /// The reply to a request sent with [`Relais::abschicken`], awaited with [`Relais::antwort`].
 pub struct Ausstehend {
     rx: oneshot::Receiver<Ergebnis<Value>>,
+    /// The socket it was sent over.
+    tx: mpsc::UnboundedSender<Auftrag>,
     haengt: bool,
 }
 
@@ -168,14 +170,14 @@ impl Relais {
         if haengt {
             // Never handed to the socket: the hook stands in for a relay that does not answer.
             drop(ok);
-            return Ok(Ausstehend { rx, haengt });
+            return Ok(Ausstehend { rx, tx, haengt });
         }
         if tx.send((nachricht, ok)).is_err() {
-            self.trennen().await;
+            self.trennen_von(&tx).await;
             return Err(KlientFehler::netzwerk());
         }
         let haengt = typ == "tippt" && s == Stoerung::TipptAntwortHaengt as u8;
-        Ok(Ausstehend { rx, haengt })
+        Ok(Ausstehend { rx, tx, haengt })
     }
 
     /// Second half of [`Self::anfrage`]: the reply, at most [`ZEITLIMIT`] later.
@@ -197,7 +199,7 @@ impl Relais {
         match tokio::time::timeout(ZEITLIMIT, a.rx).await {
             Ok(Ok(r)) => r,
             _ => {
-                self.trennen().await;
+                self.trennen_von(&a.tx).await;
                 Err(KlientFehler::netzwerk())
             }
         }
@@ -259,6 +261,15 @@ impl Relais {
     /// Closes the connection (lock, logout).
     pub async fn trennen(&self) {
         if let Some(v) = self.zustand.lock().await.verbindung.take() {
+            v.aufgabe.abort();
+        }
+    }
+
+    /// Closes the connection only if it is still the socket `tx`: a request that failed on an
+    /// older socket must not take down the one opened since (FE-15).
+    async fn trennen_von(&self, tx: &mpsc::UnboundedSender<Auftrag>) {
+        let mut z = self.zustand.lock().await;
+        if let Some(v) = z.verbindung.take_if(|v| v.tx.same_channel(tx)) {
             v.aufgabe.abort();
         }
     }
@@ -531,6 +542,31 @@ mod tests {
         // pinged at 30 s and 60 s, gave up at the first tick after TOT_NACH (90 s)
         assert_eq!(pings.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert_eq!(start.elapsed(), LEBENSZEICHEN * 3);
+    }
+
+    /// FE-15: the late failure of a request on a closed socket leaves the new socket open.
+    #[tokio::test]
+    async fn alte_anfrage_trennt_neue_verbindung_nicht() {
+        async fn verbinden(r: &Relais) -> mpsc::UnboundedReceiver<Auftrag> {
+            let (tx, rx) = mpsc::unbounded_channel();
+            let aufgabe = tokio::spawn(std::future::pending());
+            r.zustand.lock().await.verbindung = Some(Verbindung { tx, aufgabe });
+            rx
+        }
+        let r = Relais::default();
+        let alt = verbinden(&r).await;
+        let a = r.abschicken_offen("abholen", Value::Null).await.unwrap();
+        r.sperren().await;
+        drop(alt);
+        let neu = verbinden(&r).await;
+        assert!(r.antwort(a).await.is_err());
+        assert!(r.ist_verbunden().await);
+
+        // A failure on the current socket still closes it.
+        let b = r.abschicken_offen("abholen", Value::Null).await.unwrap();
+        drop(neu);
+        assert!(r.antwort(b).await.is_err());
+        assert!(r.zustand.lock().await.verbindung.is_none());
     }
 
     #[test]
