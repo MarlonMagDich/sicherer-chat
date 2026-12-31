@@ -26,3 +26,24 @@ BA-38/T03: Automatische Tests für heile, defekte und blockierte Datenbank
 BA-38/T04: Container-Prüfung erkennt eine defekte Datenbank
 BA-38/T05: Dokumentation anpassen
 BA-38/T06: Alle Prüfungen ausführen und Ergebnis festhalten
+BA-40: Gruppen – Hinweise im Verlauf und Kontaktanfrage an Mitglieder (Kern)
+BA-40/T01: Erkennen, wer hinzugefügt oder entfernt wurde oder die Gruppe verlassen hat
+BA-40/T02: Texte der grauen Zeilen, „verlassen“ und „entfernt“ einzeln abschaltbar
+BA-40/T03: Zeilen bei jeder geprüften Gruppenänderung und beim Beitritt anlegen
+BA-40/T04: Richtige Reihenfolge, nichts doppelt, zählt nicht als ungelesen
+BA-40/T05: Automatische Tests für alle Zeilen, auch mit mehreren Geräten und ohne Netz
+BA-40/T06: Kontaktanfrage nur an genau die Person, die in der Gruppe steht
+BA-40/T07: Für jedes Mitglied den Stand liefern: Kontakt, angefragt, hat selbst angefragt
+BA-40/T08: Automatische Tests für Anfragen, auch mit vertauschtem Schlüssel
+BA-40/T09: Anbindung an beide Apps, Dokumentation, alle Prüfungen
+BA-41: Apps – Tipp-Blase, Kontakte aus der Gruppe, Hinweise im Gruppenchat
+BA-41/T01: Android: Nur mitscrollen, wenn man am Ende des Verlaufs ist
+BA-41/T02: Android: Blase mit drei schwebenden Punkten, während jemand tippt
+BA-41/T03: Android: Gruppenmitglied antippen und als Kontakt hinzufügen
+BA-41/T04: Android: Graue Zeilen im Gruppenchat, Tests und Bildprüfung
+BA-41/T05: iPhone: Nur mitscrollen, wenn man am Ende des Verlaufs ist
+BA-41/T06: iPhone: Blase mit drei schwebenden Punkten, während jemand tippt
+BA-41/T07: iPhone: Gruppenmitglied antippen und als Kontakt hinzufügen
+BA-41/T08: iPhone: Graue Zeilen im Gruppenchat, Tests und Bildprüfung
+BA-41/T09: Gesamter Ablauf mit drei Personen im Test
+BA-41/T10: Dokumentation, alle Prüfungen, erst Android bauen, dann iPhone
