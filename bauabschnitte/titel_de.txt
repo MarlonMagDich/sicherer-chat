@@ -8,7 +8,6 @@ BA-36/T06: Keine doppelten Android-Testläufe mehr für Markierungen (Tags)
 BA-36/T07: Automatische Tests für alle Fälle der Prüfung
 BA-36/T08: Trockener Ablauf mit echten GitHub-Daten, ohne macOS-Minuten
 BA-36/T09: Dokumentation anpassen
-BA-36/T10: Echter Nachweis auf GitHub nach dem Zusammenführen
 BA-37: Chatliste beim Öffnen – gespeicherte Chats sofort zeigen
 BA-37/T01: Android: Chats und Stummschaltung gemeinsam laden, klare Anzeigezustände
 BA-37/T02: Android: Gespeicherte Chats vor dem Abruf neuer Nachrichten lesen
@@ -47,3 +46,8 @@ BA-41/T07: iPhone: Gruppenmitglied antippen und als Kontakt hinzufügen
 BA-41/T08: iPhone: Graue Zeilen im Gruppenchat, Tests und Bildprüfung
 BA-41/T09: Gesamter Ablauf mit drei Personen im Test
 BA-41/T10: Dokumentation, alle Prüfungen, erst Android bauen, dann iPhone
+BA-42: Nachweis – Apple startet erst nach fehlerfreiem Android
+BA-42/T01: Android fehlerfrei, danach genau ein Apple-Lauf auf GitHub
+BA-42/T02: Reine iPhone-Änderung startet keinen Android-Lauf
+BA-42/T03: Fehlt ein Apple-Rechner bei GitHub, Lauf später wiederholen
+BA-42/T04: Abweichungen beheben und festhalten
