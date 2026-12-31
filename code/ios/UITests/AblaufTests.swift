@@ -197,26 +197,78 @@ final class AblaufTests: XCTestCase {
         XCTAssertLessThanOrEqual(blase.frame.maxY, app.buttons["probe-tippen"].frame.minY)
         XCTAssertTrue(letzte.isHittable)
         bild("30-gruppenchat")
+        // Stopping removes the bubble without a message.
         app.buttons["probe-tippen"].tap()
         XCTAssertTrue(blase.waitForNonExistence(timeout: 5))
-        app.buttons["probe-neu"].tap()
-        let neue = app.staticTexts.matching(NSPredicate(format: "label == 'Da ist sie'"))
-        XCTAssertTrue(neue.firstMatch.waitForExistence(timeout: 5))
-        Thread.sleep(forTimeInterval: 1)
-        XCTAssertTrue(neue.firstMatch.isHittable)
+        XCTAssertTrue(letzte.isHittable)
 
-        // Sender name: request, then „Angefragt“; nothing at the blocked sender.
+        // The message arrives while the bubble is visible and takes its place: the history only moves
+        // up by the difference, never down and back.
+        app.buttons["probe-tippen"].tap()
+        XCTAssertTrue(blase.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        var orte = [letzte.frame.minY]
+        let unten = blase.frame.maxY
+        app.buttons["probe-neu"].tap()
+        for _ in 0..<5 { orte.append(letzte.frame.minY) }
+        let neue = app.staticTexts.matching(NSPredicate(format: "label == 'Da ist sie'")).firstMatch
+        XCTAssertTrue(neue.waitForExistence(timeout: 5))
+        XCTAssertFalse(blase.exists, "message instead of the bubble")
+        Thread.sleep(forTimeInterval: 1)
+        orte.append(letzte.frame.minY)
+        for (a, b) in zip(orte, orte.dropFirst()) { XCTAssertLessThanOrEqual(b, a + 1, "no jump: \(orte)") }
+        XCTAssertTrue(neue.isHittable)
+        XCTAssertLessThanOrEqual(neue.frame.maxY, unten + 1, "ends where the bubble ended")
+
+        // Every member state at the sender name; nothing at blocked and ambiguous ones.
         let aktion = app.buttons["mitglied-aktion"]
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == 'absender' AND label CONTAINS 'blockiert'")).firstMatch.exists)
-        app.buttons.matching(NSPredicate(format: "identifier == 'absender' AND label CONTAINS 'neu'")).firstMatch.tap()
+        let staende = [("neu", "Als Kontakt hinzufügen"), ("offen", "Angefragt"), ("fragt", "Anfrage annehmen"), ("kontakt", "Chat öffnen")]
+        func absender(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier == 'absender' AND label BEGINSWITH %@", name)).firstMatch
+        }
+        func schliessen() {
+            app.buttons["Schließen"].tap()
+            XCTAssertTrue(aktion.waitForNonExistence(timeout: 5))
+        }
+        for name in ["blockiert", "doppelt"] {
+            XCTAssertTrue(app.staticTexts[name].firstMatch.exists, name)
+            XCTAssertFalse(absender(name).exists, name)
+        }
+        for (name, text) in staende {
+            // Of several messages of one sender the last one: it is near the end.
+            let alle = app.buttons.matching(NSPredicate(format: "identifier == 'absender' AND label BEGINSWITH %@", name))
+            tippen(alle.element(boundBy: alle.count - 1))
+            XCTAssertTrue(aktion.waitForExistence(timeout: 5), name)
+            XCTAssertEqual(aktion.label, text, name)
+            if name == "neu" { bild("31-mitglied") }
+            schliessen()
+        }
+
+        // The same in the member list, where the whole row offers the action.
+        app.buttons["Gruppeninfo"].tap()
+        for (name, text) in staende {
+            tippen(app.staticTexts[name].firstMatch)
+            XCTAssertTrue(aktion.waitForExistence(timeout: 5), name)
+            XCTAssertEqual(aktion.label, text, name)
+            if name != "kontakt" { schliessen() }
+        }
+        // „Chat öffnen“ opens the chat.
+        aktion.tap()
+        XCTAssertTrue(app.staticTexts["Noch keine Nachrichten. Schreib die erste."].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        for name in ["ich (du)", "blockiert", "doppelt"] {
+            tippen(app.staticTexts[name].firstMatch)
+            XCTAssertFalse(aktion.waitForExistence(timeout: 1), name)
+        }
+        bild("32-mitglieder")
+        // Request from the list: „Angefragt“.
+        tippen(app.staticTexts["neu"].firstMatch)
         XCTAssertTrue(aktion.waitForExistence(timeout: 5))
-        XCTAssertEqual(aktion.label, "Als Kontakt hinzufügen")
-        bild("31-mitglied")
         aktion.tap()
         let angefragt = expectation(for: NSPredicate(format: "label == 'Angefragt' AND isEnabled == false"), evaluatedWith: aktion)
         wait(for: [angefragt], timeout: 5)
-        app.buttons["Schließen"].tap()
-        XCTAssertTrue(aktion.waitForNonExistence(timeout: 5))
+        schliessen()
+        app.navigationBars.buttons.firstMatch.tap()
 
         // Further up: neither the bubble nor a message moves the history.
         let verlauf = app.scrollViews.firstMatch
@@ -232,26 +284,36 @@ final class AblaufTests: XCTestCase {
         app.buttons["probe-neu"].tap()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(app.staticTexts[name].frame.minY, vorher.minY, accuracy: 1, "reading further up stays in place")
-        app.buttons["probe-tippen"].tap()
+    }
 
-        // Member list: the whole row offers the action, „Chat öffnen“ opens the chat.
-        app.buttons["Gruppeninfo"].tap()
-        for (mitglied, text) in [("offen", "Angefragt"), ("fragt", "Anfrage annehmen"), ("kontakt", "Chat öffnen")] {
-            tippen(app.staticTexts[mitglied].firstMatch)
-            XCTAssertTrue(aktion.waitForExistence(timeout: 5), mitglied)
-            XCTAssertEqual(aktion.label, text)
-            if mitglied == "kontakt" { break }
-            app.buttons["Schließen"].tap()
-            XCTAssertTrue(aktion.waitForNonExistence(timeout: 5))
+    /// BA-41: the dots of the typing bubble move, and stand still with „Bewegung reduzieren“.
+    func testTipppunkte() throws {
+        addTeardownBlock { try? Self.bewegungReduzieren(false) }
+        app.launchEnvironment["CHAT_CHAT"] = "1"
+        app.launchEnvironment["CHAT_PUNKTE"] = "1"
+        for ruhig in [false, true] {
+            try Self.bewegungReduzieren(ruhig)
+            app.launch()
+            let blase = app.descendants(matching: .any)["tippblase"].firstMatch
+            XCTAssertTrue(app.buttons["probe-tippen"].waitForExistence(timeout: 20))
+            app.buttons["probe-tippen"].tap()
+            XCTAssertTrue(blase.waitForExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 1)
+            let rahmen = blase.frame
+            XCTAssertLessThanOrEqual(rahmen.maxY, app.buttons["probe-tippen"].frame.minY)
+            var bilder: [XCUIScreenshot] = []
+            for _ in 0..<12 {
+                bilder.append(XCUIScreen.main.screenshot())
+                Thread.sleep(forTimeInterval: 0.13)
+            }
+            let s = try schwankung(bilder, rahmen)
+            if ruhig {
+                XCTAssertLessThanOrEqual(s, 2, "dots stand still")
+            } else {
+                XCTAssertGreaterThan(s, 8, "dots move")
+            }
+            app.terminate()
         }
-        aktion.tap()
-        XCTAssertTrue(app.staticTexts["Noch keine Nachrichten. Schreib die erste."].waitForExistence(timeout: 10))
-        app.navigationBars.buttons.firstMatch.tap()
-        for mitglied in ["ich (du)", "blockiert", "doppelt"] {
-            tippen(app.staticTexts[mitglied].firstMatch)
-            XCTAssertFalse(aktion.waitForExistence(timeout: 1), mitglied)
-        }
-        bild("32-mitglieder")
     }
 
     /// Sets the real accessibility setting of the simulator (no public API; the test runner lives in the
@@ -733,7 +795,8 @@ final class AblaufTests: XCTestCase {
         let taste = app.keyboards.buttons.matching(NSPredicate(
             format: "label ==[c] 'return' OR label ==[c] 'done' OR label ==[c] 'go' OR label ==[c] 'fertig' OR label ==[c] 'öffnen' OR identifier ==[c] 'return'"
         )).firstMatch
-        if taste.exists { taste.tap() }
+        // Already on its way out, it lies below the screen: a tap would fail.
+        if taste.exists && taste.isHittable { taste.tap() }
         _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 3)
     }
 

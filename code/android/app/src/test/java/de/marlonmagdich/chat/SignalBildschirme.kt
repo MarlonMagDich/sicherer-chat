@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasTestTag
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -364,6 +366,30 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
         regel.waitForIdle()
         assertEquals(listOf("anfragen g neu"), k.kontaktAufrufe)
         regel.onNodeWithTag("mitglied-aktion").assertTextContains("Angefragt").assertIsNotEnabled()
+    }
+
+    /** AE-28: every member state at the sender name; the list has the same in [mitgliederAlsKontakte]. */
+    @Test
+    fun absenderAlsKontakte() {
+        k.mitglieder = SignalKlient.alleStaende
+        val namen = listOf("neu", "offen", "fragt", "kontakt", "blockiert", "doppelt")
+        chat(null, true, namen.map { SignalKlient.von(it, "n-$it", "Text von $it") })
+        val erwartet = mapOf("neu" to "Als Kontakt hinzufügen", "offen" to "Angefragt", "fragt" to "Anfrage annehmen", "kontakt" to "Chat öffnen")
+        fun name(n: String) = hasTestTag("absender") and (hasText(n) or hasAnyDescendant(hasText(n)))
+        for (n in namen) {
+            regel.onNodeWithTag("nachrichten").performScrollToNode(hasText("Text von $n") or hasAnyDescendant(hasText("Text von $n")))
+            regel.waitForIdle()
+            val text = erwartet[n]
+            assertEquals(n, if (text == null) 0 else 1, regel.onAllNodes(name(n)).fetchSemanticsNodes().size)
+            if (text == null) continue
+            regel.onNode(name(n)).performClick()
+            regel.waitForIdle()
+            regel.onNodeWithTag("mitglied-aktion").assertTextContains(text)
+            regel.onNodeWithText("Schließen").performClick()
+            regel.waitForIdle()
+            assertFalse(da("mitglied-dialog"))
+        }
+        assertEquals(emptyList<String>(), k.kontaktAufrufe)
     }
 
     @Test

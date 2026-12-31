@@ -33,6 +33,11 @@ struct Chatprobe: View {
                 }
                 .accessibilityIdentifier("probe-tippen")
                 Button("neu") {
+                    // As in the core: the message ends the typing of its sender.
+                    if !klient.tippende.isEmpty {
+                        klient.tippende = []
+                        app.probeTippen("runde")
+                    }
                     klient.ankommen()
                     app.probeChat("runde")
                 }
@@ -59,7 +64,11 @@ private final class Chatklient: Klient, @unchecked Sendable {
         verlauf += [
             Chatklient.nachricht("s1", "ben hat kim, mia und noch-ein-langer-benutzername hinzugefügt", art: .gruppe),
             Chatklient.nachricht("s2", "mia hat einen Screenshot gemacht", art: .bildschirmfoto),
+            Chatklient.nachricht("d", "Von doppelt", von: "doppelt"),
             Chatklient.nachricht("b", "Hi", von: "blockiert"),
+            Chatklient.nachricht("k", "Von kontakt", von: "kontakt"),
+            Chatklient.nachricht("f", "Von fragt", von: "fragt"),
+            Chatklient.nachricht("o", "Von offen", von: "offen"),
             Chatklient.nachricht("m", "Hallo zusammen", von: "neu"),
         ]
         super.init(noHandle: NoHandle())
@@ -105,6 +114,7 @@ private final class Chatklient: Klient, @unchecked Sendable {
     override func tipptGerade(gruppe: String) -> [String] { tippende }
     override func stummeChats() async throws -> [String] { [] }
     override func kontakte() async throws -> [KontaktAnsicht] { [] }
+    override func quittungen() async throws -> Bool { true }
     override func chatQuittungen(gruppe: String) async throws -> Quittungseinstellung {
         Quittungseinstellung(an: true, eigeneWahl: nil, partnerAus: false)
     }

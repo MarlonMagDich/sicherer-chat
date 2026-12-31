@@ -433,12 +433,19 @@ enum class Mitgliedsaktion(val text: String) {
     }
 }
 
+/**
+ * Requests and acceptances under way, by the member's identity: shared by every dialog, because
+ * closing one does not stop its request.
+ */
+private object Mitgliedslaeufe {
+    var laufend by mutableStateOf(emptySet<String>())
+}
+
 /** One group member as a possible contact (AE-28). */
 class MitgliedModell(private val klient: Klient, private val gruppe: String, private val identitaet: String) {
     var mitglied: MitgliedAnsicht? by mutableStateOf(null)
         private set
-    var laeuft by mutableStateOf(false)
-        private set
+    val laeuft: Boolean get() = identitaet in Mitgliedslaeufe.laufend
     var meldung: String? by mutableStateOf(null)
         private set
     var fehler: String? by mutableStateOf(null)
@@ -461,24 +468,30 @@ class MitgliedModell(private val klient: Klient, private val gruppe: String, pri
         val m = mitglied ?: return null
         when (val s = m.stand) {
             is Mitgliedsstand.Kontakt -> return s.chat
-            is Mitgliedsstand.Keiner -> lauf("Anfrage an ${m.name} gesendet.") { klient.mitgliedAnfragen(gruppe, identitaet) }
-            is Mitgliedsstand.FragtAn -> lauf("${m.name} ist jetzt dein Kontakt.") { klient.anfrageAnnehmen(s.anfrage) }
+            is Mitgliedsstand.Keiner -> lauf(m, "Anfrage an ${m.name} gesendet.") { klient.mitgliedAnfragen(gruppe, identitaet) }
+            is Mitgliedsstand.FragtAn -> lauf(m, "${m.name} ist jetzt dein Kontakt.") { klient.anfrageAnnehmen(s.anfrage) }
             else -> Unit
         }
         return null
     }
 
-    private suspend fun lauf(erfolg: String, arbeit: suspend () -> Unit) {
+    private suspend fun lauf(gesehen: MitgliedAnsicht, erfolg: String, arbeit: suspend () -> Unit) {
         if (laeuft) return
-        laeuft = true
+        Mitgliedslaeufe.laufend += identitaet
         meldung = null
         fehler = null
         // Closing the dialog must not stop a request on its way.
-        withContext(NonCancellable) {
-            val f = fehlerVon { arbeit() }
-            laden()
-            if (f == null) meldung = erfolg else fehler = f
-            laeuft = false
+        try {
+            withContext(NonCancellable) {
+                // Another dialog may have finished the same request meanwhile.
+                laden()
+                if (fehler != null || mitglied?.stand != gesehen.stand) return@withContext
+                val f = fehlerVon { arbeit() }
+                laden()
+                if (f == null) meldung = erfolg else fehler = f
+            }
+        } finally {
+            Mitgliedslaeufe.laufend -= identitaet
         }
     }
 

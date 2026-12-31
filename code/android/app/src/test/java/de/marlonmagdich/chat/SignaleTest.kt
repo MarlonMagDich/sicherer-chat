@@ -517,6 +517,24 @@ class SignaleTest {
         m.ausfuehren()
         assertEquals("„Angefragt“ sends nothing", 1, k.kontaktAufrufe.size)
 
+        // A second dialog opened while the first one's request is under way, also from another group.
+        k.mitglieder = SignalKlient.alleStaende
+        k.kontaktAufrufe.clear()
+        k.kontaktsperre = CompletableDeferred()
+        val alt = MitgliedModell(k, "g", "neu").apply { laden() }
+        val lauf = launch { alt.ausfuehren() }
+        while (k.kontaktAufrufe.isEmpty()) yield()
+        val neu = MitgliedModell(k, "h", "neu").apply { laden() }
+        assertTrue("runs in every dialog", neu.laeuft)
+        neu.ausfuehren()
+        k.kontaktsperre?.complete(Unit)
+        lauf.join()
+        assertFalse(neu.laeuft)
+        assertEquals("not reloaded yet", Mitgliedsaktion.HINZUFUEGEN, neu.aktion)
+        neu.ausfuehren()
+        assertEquals("one request in all", listOf("anfragen g neu"), k.kontaktAufrufe)
+        assertEquals(Mitgliedsaktion.ANGEFRAGT, neu.aktion)
+
         val f = MitgliedModell(k, "g", "fragt").apply { laden() }
         assertNull(f.ausfuehren())
         assertEquals("annehmen anfrage-fragt", k.kontaktAufrufe.last())

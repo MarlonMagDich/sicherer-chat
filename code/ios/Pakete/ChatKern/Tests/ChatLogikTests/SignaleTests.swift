@@ -155,25 +155,38 @@ final class SignaleTests: XCTestCase {
     func testVerlaufsende() {
         var e = Verlaufsende()
         XCTAssertTrue(e.folgt, "opening goes to the end")
-        e.lage(versatz: 0, abstand: 900)
+        _ = e.lage(versatz: 0, abstand: 900, inhalt: 1000)
         XCTAssertTrue(e.folgt, "first layout is no scroll")
-        e.lage(versatz: 500, abstand: 400)
+        _ = e.lage(versatz: 500, abstand: 400, inhalt: 1000)
         XCTAssertTrue(e.folgt, "on the way down")
-        e.lage(versatz: 900, abstand: 0)
-        e.lage(versatz: 900, abstand: 80)
+        _ = e.lage(versatz: 900, abstand: 0, inhalt: 1000)
+        _ = e.lage(versatz: 900, abstand: 80, inhalt: 1080)
         XCTAssertTrue(e.folgt, "new content below is no scroll")
-        e.lage(versatz: 980, abstand: 0)
-        e.lage(versatz: 960, abstand: 20)
+        _ = e.lage(versatz: 980, abstand: 0, inhalt: 1080)
+        _ = e.lage(versatz: 960, abstand: 20, inhalt: 1080)
         XCTAssertTrue(e.folgt, "within the tolerance")
-        e.lage(versatz: 700, abstand: 280)
+        _ = e.lage(versatz: 700, abstand: 280, inhalt: 1080)
         XCTAssertFalse(e.folgt, "reading further up")
-        e.lage(versatz: 700, abstand: 360)
+        _ = e.lage(versatz: 700, abstand: 360, inhalt: 1160)
         XCTAssertFalse(e.folgt)
-        e.lage(versatz: 1050, abstand: 10)
+        _ = e.lage(versatz: 1050, abstand: 10, inhalt: 1160)
         XCTAssertTrue(e.folgt, "back at the end")
-        e.lage(versatz: 300, abstand: 760)
+        _ = e.lage(versatz: 300, abstand: 760, inhalt: 1160)
         e.gesendet()
         XCTAssertTrue(e.folgt, "own message")
+
+        // Growth at the end is followed, whoever caused it, but only from the end.
+        var w = Verlaufsende()
+        XCTAssertFalse(w.lage(versatz: 0, abstand: 900, inhalt: 1000))
+        XCTAssertFalse(w.lage(versatz: 900, abstand: 0, inhalt: 1000), "scrolled to the end")
+        XCTAssertTrue(w.lage(versatz: 900, abstand: 91, inhalt: 1091), "sender names became buttons after opening")
+        XCTAssertFalse(w.lage(versatz: 991, abstand: 0, inhalt: 1091))
+        XCTAssertTrue(w.lage(versatz: 991, abstand: 16, inhalt: 1107), "typing label wraps to a second line")
+        XCTAssertFalse(w.lage(versatz: 1007, abstand: 0, inhalt: 1107))
+        XCTAssertFalse(w.lage(versatz: 1067, abstand: 0, inhalt: 1167), "rows above only got their real height")
+        XCTAssertFalse(w.lage(versatz: 1067, abstand: 0, inhalt: 1150), "shorter")
+        XCTAssertFalse(w.lage(versatz: 700, abstand: 350, inhalt: 1150), "reading further up")
+        XCTAssertFalse(w.lage(versatz: 700, abstand: 400, inhalt: 1200), "stays in place")
     }
 
     func testTipppunkte() {
@@ -217,6 +230,26 @@ final class SignaleTests: XCTestCase {
         XCTAssertEqual(m.meldung, "Anfrage an neu gesendet.")
         XCTAssertNil(m.fehler)
         XCTAssertEqual(m.aktion, .angefragt)
+
+        // A second sheet opened while the first one's request is under way, also from another group.
+        k.mitglieder = alle.map { FalscherKlient.mitglied($0.0, $0.1) }
+        k.kontaktAufrufe = []
+        k.kontaktsperre = true
+        let alt = MitgliedModell(klient: k, gruppe: "g", identitaet: "neu")
+        await alt.laden()
+        let lauf = Task { await alt.ausfuehren() }
+        while k.kontaktAufrufe.isEmpty { await Task.yield() }
+        let neu = MitgliedModell(klient: k, gruppe: "h", identitaet: "neu")
+        await neu.laden()
+        XCTAssertTrue(neu.laeuft, "runs in every sheet")
+        _ = await neu.ausfuehren()
+        k.kontaktsperre = false
+        _ = await lauf.value
+        XCTAssertFalse(neu.laeuft)
+        XCTAssertEqual(neu.aktion, .hinzufuegen, "not reloaded yet")
+        _ = await neu.ausfuehren()
+        XCTAssertEqual(k.kontaktAufrufe, ["anfragen g neu"], "one request in all")
+        XCTAssertEqual(neu.aktion, .angefragt)
 
         let f = MitgliedModell(klient: k, gruppe: "g", identitaet: "fragt")
         await f.laden()

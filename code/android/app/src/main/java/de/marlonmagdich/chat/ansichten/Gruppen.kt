@@ -207,7 +207,8 @@ fun MitgliedDialog(app: AppModell, k: Klient, gruppe: String, identitaet: String
     val modell = remember(k, gruppe, identitaet) { MitgliedModell(k, gruppe, identitaet) }
     val nav = LokaleNavigation.current
     val bereich = rememberCoroutineScope()
-    LaunchedEffect(modell, app.kontakteStand) { modell.laden() }
+    // Also when a request of an earlier dialog has ended.
+    LaunchedEffect(modell, app.kontakteStand, modell.laeuft) { modell.laden() }
     val m = modell.mitglied
     if (m == null && modell.fehler == null) return
     AlertDialog(

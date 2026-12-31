@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -138,6 +139,32 @@ class GruppenEndeZuEnde(private val groesse: String, qualifier: String, dunkel: 
         regel.waitUntil(20_000) { !da("tippblase") }
         val texte = lauf { c.k.nachrichten(g).filter { !it.system }.map { it.text } }
         assertEquals("the bubble is never stored", listOf("Hallo Runde", "Hallo cara", "Fertig getippt"), texte)
+
+        // Typing alone counts as nothing: B has the chat closed, C types, B's unread count stays.
+        suspend fun ungelesen(x: Konto) = x.k.chats().first { it.gruppe == g }.ungelesen
+        bis("B has everything", listOf(b)) { b.k.nachrichten(g).any { it.text == "Fertig getippt" } }
+        val vorher = lauf { ungelesen(b) }
+        val zeilenVorher = lauf { b.k.nachrichten(g).size }
+        lauf { c.k.tippen(g, true) }
+        regel.waitUntil(20_000) { b.k.tipptGerade(g) == listOf(c.name) }
+        lauf { b.k.eingangAbholen(); b.k.synchronisieren() }
+        assertEquals("typing is not unread", vorher, lauf { ungelesen(b) })
+        assertEquals("typing is not stored", zeilenVorher, lauf { b.k.nachrichten(g).size })
+        lauf { c.k.tippen(g, false) }
+        regel.waitUntil(20_000) { b.k.tipptGerade(g).isEmpty() }
+
+        // „Lesebestätigungen“ off at C: no bubble at C although B types, and A still sees B typing.
+        lauf { c.k.quittungenSetzen(false) }
+        Thread.sleep(3_000)
+        lauf { b.k.tippen(g, true) }
+        regel.waitUntil(20_000) { b.name in a.k.tipptGerade(g) }
+        val frist = System.nanoTime() + 3_000_000_000
+        while (System.nanoTime() < frist) {
+            regel.waitForIdle()
+            assertFalse("no bubble with receipts off", da("tippblase"))
+            Thread.sleep(100)
+        }
+        assertEquals(emptyList<String>(), c.k.tipptGerade(g))
         alle.forEach { it.app.klient?.close() }
     }
 }

@@ -57,21 +57,30 @@ public struct Verlaufsende: Equatable, Sendable {
     public static let spiel = 48.0
     public private(set) var folgt = true
     private var letzterVersatz: Double?
+    private var letzterAbstand = 0.0
+    private var letzterInhalt: Double?
 
     public init() {}
 
     /// Layout after a scroll or a change: `versatz` = how far the history is scrolled down,
     /// `abstand` = points below the visible part. New content alone keeps `versatz`, so it never
     /// ends the following; scrolling down (also by the app) ends it neither.
-    public mutating func lage(versatz: Double, abstand: Double) {
+    /// `inhalt` = height of the whole history. Returns true if it grew below the visible part (sender
+    /// names becoming buttons, a second line in the typing bubble) and the view should move to the end.
+    public mutating func lage(versatz: Double, abstand: Double, inhalt: Double) -> Bool {
         let vorher = letzterVersatz ?? versatz
+        let gewachsen = inhalt > (letzterInhalt ?? inhalt) + 0.5 && abstand > letzterAbstand + 0.5
         letzterVersatz = versatz
-        guard abs(versatz - vorher) > 0.5 else { return }
-        if abstand <= Self.spiel {
-            folgt = true
-        } else if versatz < vorher {
-            folgt = false
+        letzterAbstand = abstand
+        letzterInhalt = inhalt
+        if abs(versatz - vorher) > 0.5 {
+            if abstand <= Self.spiel {
+                folgt = true
+            } else if versatz < vorher {
+                folgt = false
+            }
         }
+        return folgt && gewachsen && versatz >= vorher - 0.5
     }
 
     public mutating func gesendet() { folgt = true }

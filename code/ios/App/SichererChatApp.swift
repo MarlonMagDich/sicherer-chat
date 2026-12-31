@@ -111,6 +111,11 @@ enum Start {
         uiTest && ProcessInfo.processInfo.environment["CHAT_CHAT"] == "1"
     }
 
+    /// UI test of the moving dots (`CHAT_PUNKTE=1`, DEBUG only): the bubble moves as in normal use.
+    static var testPunkte: Bool {
+        uiTest && ProcessInfo.processInfo.environment["CHAT_PUNKTE"] == "1"
+    }
+
     static func testMitteilungErlauben() {
         guard testMitteilung else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }

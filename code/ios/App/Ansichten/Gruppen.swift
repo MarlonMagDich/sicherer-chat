@@ -208,7 +208,8 @@ private struct MitgliedBogen: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { schliessen() } } }
         }
         .presentationDetents([.medium, .large])
-        .task { await modell.laden() }
+        // Again when a request of an earlier sheet has ended.
+        .task(id: modell.laeuft) { await modell.laden() }
         .onChange(of: app.kontakteStand) { _, _ in Task { await modell.laden() } }
     }
 }

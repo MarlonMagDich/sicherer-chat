@@ -347,12 +347,21 @@ public enum Mitgliedsaktion: Equatable, Sendable {
     }
 }
 
+/// Requests and acceptances under way, by the member's identity: shared by every sheet, because
+/// closing one does not stop its request.
+@MainActor
+@Observable
+final class Mitgliedslaeufe {
+    static let alle = Mitgliedslaeufe()
+    var laufend: Set<String> = []
+}
+
 /// One group member as a possible contact (AE-28).
 @MainActor
 @Observable
 public final class MitgliedModell {
     public private(set) var mitglied: MitgliedAnsicht?
-    public private(set) var laeuft = false
+    public var laeuft: Bool { Mitgliedslaeufe.alle.laufend.contains(identitaet) }
     public private(set) var meldung: String?
     public private(set) var fehler: String?
     private let klient: Klient
@@ -386,20 +395,22 @@ public final class MitgliedModell {
         switch m.stand {
         case let .kontakt(chat): return chat
         case .keiner:
-            await lauf("Anfrage an \(m.name) gesendet.") { _ = try await klient.mitgliedAnfragen(gruppe: gruppe, identitaet: identitaet) }
+            await lauf(m, "Anfrage an \(m.name) gesendet.") { _ = try await klient.mitgliedAnfragen(gruppe: gruppe, identitaet: identitaet) }
         case let .fragtAn(anfrage):
-            await lauf("\(m.name) ist jetzt dein Kontakt.") { _ = try await klient.anfrageAnnehmen(gruppe: anfrage) }
+            await lauf(m, "\(m.name) ist jetzt dein Kontakt.") { _ = try await klient.anfrageAnnehmen(gruppe: anfrage) }
         case .angefragt, .selbst, .blockiert, .namensgleich: break
         }
         return nil
     }
 
-    private func lauf(_ erfolg: String, _ arbeit: () async throws -> Void) async {
-        guard !laeuft else { return }
-        laeuft = true
-        defer { laeuft = false }
+    private func lauf(_ gesehen: MitgliedAnsicht, _ erfolg: String, _ arbeit: () async throws -> Void) async {
+        guard Mitgliedslaeufe.alle.laufend.insert(identitaet).inserted else { return }
+        defer { Mitgliedslaeufe.alle.laufend.remove(identitaet) }
         meldung = nil
         fehler = nil
+        // Another sheet may have finished the same request meanwhile.
+        await laden()
+        guard fehler == nil, mitglied?.stand == gesehen.stand else { return }
         do {
             try await arbeit()
             await laden()

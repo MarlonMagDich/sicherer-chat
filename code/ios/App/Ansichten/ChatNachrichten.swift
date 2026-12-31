@@ -27,7 +27,8 @@ struct NachrichtenListe: View {
                 .padding(Tokens.Abstand.m)
                 .background(GeometryReader { g in
                     Color.clear.onChange(of: g.frame(in: .named("verlauf")), initial: true) { _, r in
-                        modell.ende.lage(versatz: -r.minY, abstand: r.maxY - hoehe)
+                        let gewachsen = modell.ende.lage(versatz: -r.minY, abstand: r.maxY - hoehe, inhalt: r.height)
+                        if gewachsen, geoeffnet { zumEnde(leser) }
                     }
                 })
                 .id("ende")
@@ -107,8 +108,8 @@ private struct Tippblase: View {
     @Environment(\.accessibilityReduceMotion) private var reduziert
     @State private var beginn = ContinuousClock.now
 
-    /// Still dots also in UI tests, which wait for running animations.
-    private var ruhig: Bool { reduziert || Start.uiTest }
+    /// Still dots also in UI tests, except in the one for their motion.
+    private var ruhig: Bool { reduziert || (Start.uiTest && !Start.testPunkte) }
 
     var body: some View {
         let text = Texte.tippt(namen, gruppe: true) ?? ""
