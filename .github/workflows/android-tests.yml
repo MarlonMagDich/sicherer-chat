@@ -6,10 +6,14 @@ name: Android-Tests
 
 on:
   push:
+    branches: ["**"] # no tags (BA-36)
     paths:
       - "code/android/**"
       - "code/crates/**"
+      - "code/vendor/**"
+      - "code/Cargo.toml"
       - "code/Cargo.lock"
+      - "code/rust-toolchain.toml"
       - "code/build/android.sh"
       - "code/build/gradle_wiederholen.sh"
       - "code/build/bindings.sh"
