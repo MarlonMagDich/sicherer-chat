@@ -38,6 +38,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -113,7 +114,7 @@ import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** Centered notice inside the message list (screenshot notice, AE-20). */
+/** Centered notice inside the message list (screenshot notice AE-20, group lines AE-29). */
 @Composable
 fun Systemzeile(text: String) {
     Text(
@@ -251,12 +252,13 @@ fun Blase(n: NachrichtAnsicht, gruppe: Boolean, modell: ChatModell, onAbsender: 
         if (gruppe && !n.eigen) {
             // Tapping the name offers the contact action (AE-28); not for blocked or former members.
             val angebot = modell.absenderAktion(n)
-            Row(
+            FlowRow(
                 if (angebot == null) Modifier else {
                     Modifier.clickable(onClickLabel = angebot.text) { n.absenderIdentitaet?.let(onAbsender) }
                         .heightIn(min = 32.dp).testTag("absender")
                 },
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(n.absender ?: "Unbekannt", style = Schrift.info.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Farbe.text)
                 if (n.absenderMarke.isNotEmpty()) Marke(n.absenderMarke)
