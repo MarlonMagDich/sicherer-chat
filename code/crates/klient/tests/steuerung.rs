@@ -2,6 +2,7 @@
 mod gemeinsam;
 
 use gemeinsam::{Geraet, Testserver};
+use klient::nachrichten::gruppenzeilen::Systemart;
 
 async fn kontakt(a: &Geraet, b: &Geraet) -> String {
     let qr = a.k.eigener_kontakt_qr().await.unwrap();
@@ -15,6 +16,7 @@ async fn texte(g: &Geraet, chat: &str) -> Vec<String> {
         .await
         .unwrap()
         .into_iter()
+        .filter(|n| n.systemart != Some(Systemart::Gruppe))
         .map(|n| n.text)
         .collect()
 }

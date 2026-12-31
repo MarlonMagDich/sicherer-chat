@@ -1,7 +1,12 @@
 //! BA-19: real groups – create, message, add, remove, rename, admins, leave.
 mod gemeinsam;
 
+use std::sync::atomic::Ordering;
+
 use gemeinsam::{Geraet, Testserver};
+use klient::melden::Meldegrund;
+use klient::nachrichten::gruppenzeilen::Systemart;
+use klient::relais::Stoerung;
 
 /// `a` and `b` become contacts (QR); returns the 1:1 chat id.
 async fn kontakt(a: &Geraet, b: &Geraet) -> String {
@@ -64,7 +69,8 @@ async fn gruppe_lebenszyklus() {
         .await
         .unwrap();
     c.synchronisieren().await.unwrap();
-    let mc = c.nachrichten(id.clone()).await.unwrap();
+    let mut mc = c.nachrichten(id.clone()).await.unwrap();
+    mc.retain(|n| !n.system);
     assert_eq!(mc.len(), 2);
     let von_anna = mc.iter().find(|n| n.text == "Hallo alle").unwrap();
     assert_eq!(
@@ -233,4 +239,279 @@ async fn fremde_gruppe_wird_verworfen() {
         .map(|g| g.name)
         .collect();
     assert_eq!(namen, vec!["B".to_owned()]);
+}
+
+/// Texts of the chat after a sync; group lines in „[…]“.
+async fn verlauf(g: &Geraet, gruppe: &str) -> Vec<String> {
+    g.k.synchronisieren().await.unwrap();
+    g.k.nachrichten(gruppe.to_owned())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|n| match n.systemart {
+            Some(Systemart::Gruppe) => format!("[{}]", n.text),
+            _ => n.text,
+        })
+        .collect()
+}
+
+async fn sende(g: &Geraet, gruppe: &str, text: &str) {
+    g.k.senden(gruppe.to_owned(), text.into(), false)
+        .await
+        .unwrap();
+}
+
+async fn identitaet(g: &Geraet, gruppe: &str, name: &str) -> String {
+    let g = g.k.gruppe(gruppe.to_owned()).await.unwrap();
+    let m = g.mitglieder.into_iter().find(|m| m.name == name).unwrap();
+    m.identitaet
+}
+
+async fn entferne(g: &Geraet, gruppe: &str, name: &str) {
+    let id = identitaet(g, gruppe, name).await;
+    g.k.gruppe_mitglied_entfernen(gruppe.to_owned(), id)
+        .await
+        .unwrap();
+}
+
+/// AE-29: every line from the view of the actor, the affected and a third member; lines are no
+/// messages (not unread, no receipt, not reportable).
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppenzeilen_aus_jeder_sicht() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let dora = s.konto("dora").await;
+    let emil = s.konto("emil").await;
+    let ab = kontakt(&anna, &bert).await;
+    let ac = kontakt(&anna, &cara).await;
+    let ad = kontakt(&anna, &dora).await;
+    let ae = kontakt(&anna, &emil).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab, ac])
+        .await
+        .unwrap()
+        .gruppe;
+    let mut a = vec!["[Du hast bert und cara hinzugefügt]".to_owned()];
+    let mut b = vec!["[anna hat dich hinzugefügt]".to_owned()];
+    let mut c = b.clone();
+    assert_eq!(verlauf(&anna, &g).await, a);
+    assert_eq!(verlauf(&bert, &g).await, b);
+    assert_eq!(verlauf(&cara, &g).await, c);
+
+    // Several at once; the new ones see only their own joining.
+    anna.k
+        .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ad, ae])
+        .await
+        .unwrap();
+    // Renaming is no line.
+    anna.k
+        .gruppe_umbenennen(g.clone(), "Kreis".into())
+        .await
+        .unwrap();
+    a.push("[Du hast dora und emil hinzugefügt]".into());
+    b.push("[anna hat dora und emil hinzugefügt]".into());
+    c.push("[anna hat dora und emil hinzugefügt]".into());
+    let mut d = vec!["[anna hat dich hinzugefügt]".to_owned()];
+    assert_eq!(verlauf(&anna, &g).await, a);
+    assert_eq!(verlauf(&bert, &g).await, b);
+    assert_eq!(verlauf(&cara, &g).await, c);
+    assert_eq!(verlauf(&dora, &g).await, d);
+    assert_eq!(verlauf(&emil, &g).await, d);
+
+    entferne(&anna, &g, "cara").await;
+    a.push("[Du hast cara entfernt]".into());
+    b.push("[anna hat cara entfernt]".into());
+    c.push("[anna hat dich entfernt]".into());
+    d.push("[anna hat cara entfernt]".into());
+    assert_eq!(verlauf(&anna, &g).await, a);
+    assert_eq!(verlauf(&bert, &g).await, b);
+    assert_eq!(verlauf(&cara, &g).await, c);
+
+    // Dora leaves, Bert commits it: nobody reads that Bert did something.
+    assert_eq!(verlauf(&dora, &g).await, d);
+    dora.k.gruppe_verlassen(g.clone()).await.unwrap();
+    a.push("[dora hat die Gruppe verlassen]".into());
+    b.push("[dora hat die Gruppe verlassen]".into());
+    d.push("[Du hast die Gruppe verlassen]".into());
+    assert_eq!(verlauf(&bert, &g).await, b);
+    assert_eq!(verlauf(&anna, &g).await, a);
+    assert_eq!(verlauf(&dora, &g).await, d);
+
+    // Not unread, no send state, not selectable in a report.
+    let zeilen = bert.k.chats().await.unwrap();
+    let zeile = zeilen.iter().find(|z| z.gruppe == g).unwrap();
+    assert_eq!(zeile.ungelesen, 0);
+    let ids: Vec<String> = bert
+        .k
+        .nachrichten(g.clone())
+        .await
+        .unwrap()
+        .into_iter()
+        .inspect(|n| assert!(n.system && n.sendestatus.is_none()))
+        .map(|n| n.id)
+        .collect();
+    let f = bert
+        .k
+        .nachrichten_melden(g.clone(), ids, Meldegrund::Spam, String::new())
+        .await
+        .unwrap_err();
+    assert_eq!(f.text(), "Wähle mindestens eine Nachricht aus.");
+
+    // They expire like messages.
+    bert.k.ansehen(g.clone()).await.unwrap();
+    bert.k.uhr_vorstellen(25 * 3_600_000);
+    assert!(bert.k.fegen_fuer_tests().await.unwrap() >= 4);
+    assert!(bert.k.nachrichten(g).await.unwrap().is_empty());
+}
+
+/// Offline catch-up keeps the delivery order even with a wrong clock; fetching everything again
+/// after a lost ack changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppenzeilen_reihenfolge_und_wiederholung() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let (cara, _, netz) = s.konto_beobachtet("cara").await;
+    let dora = s.konto("dora").await;
+    let ab = kontakt(&anna, &bert).await;
+    let ac = kontakt(&anna, &cara).await;
+    let ad = kontakt(&anna, &dora).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab, ac])
+        .await
+        .unwrap()
+        .gruppe;
+    bert.k.synchronisieren().await.unwrap();
+    cara.k.synchronisieren().await.unwrap();
+
+    netz.offline.store(true, Ordering::SeqCst);
+    cara.k.relais_trennen_fuer_tests().await;
+    sende(&anna, &g, "eins").await;
+    anna.k
+        .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ad])
+        .await
+        .unwrap();
+    sende(&anna, &g, "zwei").await;
+    entferne(&anna, &g, "dora").await;
+    bert.k.synchronisieren().await.unwrap();
+    sende(&bert, &g, "drei").await;
+
+    netz.offline.store(false, Ordering::SeqCst);
+    cara.k.uhr_vorstellen(3_600_000);
+    let soll = [
+        "[anna hat dich hinzugefügt]",
+        "eins",
+        "[anna hat dora hinzugefügt]",
+        "zwei",
+        "[anna hat dora entfernt]",
+        "drei",
+    ];
+    assert_eq!(verlauf(&cara, &g).await, soll);
+    assert_eq!(
+        verlauf(&anna, &g).await,
+        [
+            "[Du hast bert und cara hinzugefügt]",
+            "eins",
+            "[Du hast dora hinzugefügt]",
+            "zwei",
+            "[Du hast dora entfernt]",
+            "drei",
+        ]
+    );
+
+    // Lost ack: the server hands out what it still has once more.
+    for x in [&anna, &cara] {
+        let vorher = verlauf(x, &g).await;
+        s.z.db().execute("DELETE FROM lesemarken", []).unwrap();
+        assert_eq!(verlauf(x, &g).await, vorher);
+        assert_eq!(verlauf(x, &g).await, vorher);
+    }
+}
+
+/// The server took the commit, its answer got lost: the line comes once, with the next fetch.
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppenzeile_nach_verlorener_antwort() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let ab = kontakt(&anna, &bert).await;
+    let ac = kontakt(&anna, &cara).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab])
+        .await
+        .unwrap()
+        .gruppe;
+    verlauf(&bert, &g).await;
+    anna.k.synchronisieren().await.unwrap();
+    anna.k.einwerfen_stoeren(Stoerung::AntwortVerloren);
+    let r = anna
+        .k
+        .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ac])
+        .await;
+    assert!(r.is_err());
+    anna.k.einwerfen_stoeren(Stoerung::Keine);
+    let soll = ["[Du hast bert hinzugefügt]", "[Du hast cara hinzugefügt]"];
+    assert_eq!(verlauf(&anna, &g).await, soll);
+    assert_eq!(verlauf(&anna, &g).await, soll);
+    assert_eq!(
+        verlauf(&bert, &g).await,
+        ["[anna hat dich hinzugefügt]", "[anna hat cara hinzugefügt]"]
+    );
+    assert_eq!(verlauf(&cara, &g).await, ["[anna hat dich hinzugefügt]"]);
+}
+
+/// Two devices per account: the own other device reads „Du hast …“; pairing a device or an
+/// update is no line for anyone.
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppenzeilen_zwei_geraete() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let ab = kontakt(&anna, &bert).await;
+    let ac = kontakt(&anna, &cara).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab.clone()])
+        .await
+        .unwrap()
+        .gruppe;
+    verlauf(&bert, &g).await;
+    let anna2 = s.koppeln(&anna.k).await;
+    let bert2 = s.koppeln(&bert.k).await;
+    for x in [&anna, &bert, &anna2, &bert2, &anna, &bert] {
+        x.k.synchronisieren().await.unwrap();
+    }
+    assert_eq!(
+        verlauf(&anna, &g).await,
+        ["[Du hast bert hinzugefügt]"],
+        "paired devices are no members"
+    );
+    assert_eq!(verlauf(&bert, &g).await, ["[anna hat dich hinzugefügt]"]);
+    let leer: [&str; 0] = [];
+    assert_eq!(verlauf(&anna2, &g).await, leer);
+    assert_eq!(verlauf(&bert2, &g).await, leer);
+
+    anna.k
+        .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ac])
+        .await
+        .unwrap();
+    assert_eq!(verlauf(&anna2, &g).await, ["[Du hast cara hinzugefügt]"]);
+    assert_eq!(verlauf(&bert2, &g).await, ["[anna hat cara hinzugefügt]"]);
+
+    // A group created on one own device: no „hat dich hinzugefügt“ on the other one.
+    let neu = anna
+        .k
+        .gruppe_anlegen("Neu".into(), vec![ab])
+        .await
+        .unwrap()
+        .gruppe;
+    assert_eq!(verlauf(&anna2, &neu).await, leer);
+    assert_eq!(verlauf(&bert2, &neu).await, ["[anna hat dich hinzugefügt]"]);
 }

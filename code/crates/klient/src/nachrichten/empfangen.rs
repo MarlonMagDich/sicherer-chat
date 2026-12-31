@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::inhalt::{Chat, Chatregel, Einmal, Inhalt, Nachricht, Zustellung, regel_uebernehmen};
 use super::teilnahme::{self, Partner, Teilnahme};
-use super::{Lauf, chat_laden, chat_sichern, steuerung};
+use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen, steuerung};
 use crate::api::{aus_b64, b64};
 use crate::fehler::Ergebnis;
 use crate::gruppen::liste::{self, gruppenname_sauber, mitglieder_gruppieren};
@@ -108,8 +108,11 @@ async fn eintraege_verarbeiten(
         };
         letzte = Some(seq);
         if c.eigene_seqs.contains(&seq) {
+            geaendert |= gruppenzeilen::eigene_geliefert(c, seq);
+            c.reihe.bis = c.reihe.bis.max(seq);
             continue;
         }
+        c.reihe.bis = c.reihe.bis.max(seq);
         let daten = x.get("daten").and_then(Value::as_str).unwrap_or("");
         let commit = x.get("commit").and_then(Value::as_bool) == Some(true);
         if commit && c.offener_commit.as_ref().is_some_and(|o| o.daten == daten) {
@@ -239,10 +242,13 @@ fn verarbeiten(
             c.vorschlaege = true;
             return Ok(false);
         }
-        Empfangen::Gruppe(Eingang::Commit { entfernt, .. }) => {
+        Empfangen::Gruppe(Eingang::Commit {
+            entfernt, wechsel, ..
+        }) => {
             // A foreign commit discards an own pending one (kern) and stored proposals.
             c.offener_commit = None;
             c.vorschlaege = false;
+            gruppenzeilen_setzen(l, c, &wechsel)?;
             nach_commit(l, c, entfernt)?;
             return Ok(true);
         }
@@ -386,6 +392,7 @@ fn inhalt_anwenden(
         einmal: einmal.then(Einmal::default),
         unbekannt,
         system: false,
+        systemart: Default::default(),
         fehler: false,
         gemeldet: false,
     };
@@ -407,17 +414,34 @@ fn inhalt_anwenden(
         l.eingegangen.insert(c.gruppe.clone());
         steuerung::tippen_beendet(l, c, t, absender_fuer_tippen.as_ref());
     }
+    gruppenzeilen::geliefert(c, n.zeit);
     c.nachrichten.push(n);
     c.nachrichten.sort_by_key(|n| n.zeit);
     c.aktivitaet = c.aktivitaet.max(jetzt);
     Ok(true)
 }
 
+/// Group lines of a merged commit (AE-29); 1:1 chats and the Konto-Gruppe have none.
+fn gruppenzeilen_setzen(
+    l: &mut Lauf<'_>,
+    c: &mut Chat,
+    w: &kern::gruppe::Kontowechsel,
+) -> Ergebnis<()> {
+    if matches!(
+        teilnahme::teilnahme(l.e, &c.gruppe)?.partner,
+        Partner::Gruppe(_)
+    ) {
+        gruppenzeilen::commit_anwenden(l, c, w)?;
+    }
+    Ok(())
+}
+
 /// Merge after the server's ack; the mailbox token moves to the new epoch.
 pub async fn commit_bestaetigt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
     let g = aus_b64(&c.gruppe)?;
     let offen = c.offener_commit.take();
-    if let Err(f) = l.e.kern.bestaetigt(&g) {
+    let r = l.e.kern.bestaetigt(&g);
+    if let Err(f) = r {
         // The kern has no pending commit (its state and the chat record diverged, PA-02):
         // resync. Already past the commit's epoch → it was merged; else the group moved on.
         let Some(o) = offen else { return Err(f.into()) };
@@ -429,6 +453,7 @@ pub async fn commit_bestaetigt(l: &mut Lauf<'_>, c: &mut Chat) -> Ergebnis<()> {
         konto::speichern(l.e)?;
         return chat_sichern(l, c);
     }
+    gruppenzeilen_setzen(l, c, &r?)?;
     c.update = super::epochen::update_erfolgt(l.jetzt());
     if let Some(o) = offen {
         c.welcome_ausgang.extend(o.umschlaege);

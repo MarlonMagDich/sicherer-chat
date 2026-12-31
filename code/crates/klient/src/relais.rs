@@ -78,6 +78,8 @@ pub enum Stoerung {
     AbholenHaengt = 4,
     /// `tippt` reaches the relay, but its reply is held until the hook changes.
     TipptAntwortHaengt = 5,
+    /// `einwerfen` reaches the server, but its answer is lost (network error, AE-29).
+    AntwortVerloren = 6,
 }
 
 /// The reply to a request sent with [`Relais::abschicken`], awaited with [`Relais::antwort`].
@@ -179,6 +181,10 @@ impl Relais {
         }
         if tx.send((nachricht, ok)).is_err() {
             self.trennen_von(&tx).await;
+            return Err(KlientFehler::netzwerk());
+        }
+        if typ == "einwerfen" && s == Stoerung::AntwortVerloren as u8 {
+            let _ = tokio::time::timeout(ZEITLIMIT, rx).await;
             return Err(KlientFehler::netzwerk());
         }
         let haengt = typ == "tippt" && s == Stoerung::TipptAntwortHaengt as u8;

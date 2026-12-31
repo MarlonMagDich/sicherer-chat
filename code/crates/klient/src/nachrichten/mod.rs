@@ -12,6 +12,7 @@
 
 pub mod empfangen;
 pub mod epochen;
+pub mod gruppenzeilen;
 pub mod inhalt;
 pub mod senden;
 pub mod steuerung;
@@ -33,6 +34,7 @@ use crate::selbstloeschen::{self, Regel, loeschzeit};
 use crate::sperre::Entsperrt;
 use crate::tippen::Tippsignal;
 use crate::{Klient, beziehung, einmal, geraeteabgleich, kontogruppe};
+use gruppenzeilen::Systemart;
 use inhalt::{Chat, Nachricht, Zustellung, chat_name, datei_name};
 
 /// One operation on the unlocked state.
@@ -148,6 +150,7 @@ pub fn chat_laden(l: &Lauf<'_>, gruppe: &str) -> Ergebnis<Chat> {
         quittungen_bekannt: Some(Default::default()),
         tippt_seit_einwurf: 0,
         vorbereitet: None,
+        reihe: Default::default(),
     })
 }
 
@@ -314,8 +317,10 @@ pub struct NachrichtAnsicht {
     pub unbekannt: bool,
     /// Time until the message deletes itself (ms).
     pub loescht_in_ms: u64,
-    /// System line (screenshot notice, AE-20): show `text` centered, no bubble, no menu.
+    /// System line (`systemart`): show `text` centered, no bubble, no menu.
     pub system: bool,
+    /// Kind of a system line, `None` for messages.
+    pub systemart: Option<Systemart>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -429,6 +434,7 @@ fn ansicht_mit(
         unbekannt: n.unbekannt,
         loescht_in_ms: loeschzeit(n.empfangen, n.angesehen, &regel(e, c)).saturating_sub(jetzt),
         system: n.system,
+        systemart: n.system.then_some(n.systemart),
     }
 }
 
@@ -445,7 +451,7 @@ pub fn uebersicht(l: &Lauf<'_>) -> Ergebnis<Vec<Chatzeile>> {
         ungelesen: c
             .nachrichten
             .iter()
-            .filter(|n| !n.eigen && n.angesehen.is_none())
+            .filter(|n| !n.eigen && n.angesehen.is_none() && !n.ist_gruppenzeile())
             .count() as u32,
         aktivitaet_ms: c.aktivitaet.max(angelegt),
         beendet: c.beendet,

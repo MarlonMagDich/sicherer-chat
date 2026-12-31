@@ -63,6 +63,7 @@ pub fn einreihen(
         einmal: einmal.then(Default::default),
         unbekannt: false,
         system: false,
+        systemart: Default::default(),
         fehler: false,
         gemeldet: false,
     };

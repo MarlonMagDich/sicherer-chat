@@ -71,10 +71,15 @@ pub async fn umschlag_verarbeiten(l: &mut Lauf<'_>, umschlag: &[u8]) -> Ergebnis
         }
         Rahmenweg::Gruppe => {
             let jetzt = l.jetzt();
-            if crate::gruppen::liste::welcome_annehmen(l.e, &r.welcome, &r.geheimnis, jetzt)?
-                .is_some()
+            if let Some((g, einladend)) =
+                crate::gruppen::liste::welcome_annehmen(l.e, &r.welcome, &r.geheimnis, jetzt)?
             {
                 l.kontakte_geaendert = true;
+                if let Some(wer) = einladend {
+                    let mut c = chat_laden(l, &g.gruppe)?;
+                    gruppenzeilen::beitritt_anwenden(l, &mut c, &wer)?;
+                    chat_sichern(l, &c)?;
+                }
             }
             return Ok(None);
         }

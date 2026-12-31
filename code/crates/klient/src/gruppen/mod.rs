@@ -22,6 +22,7 @@ use crate::kontakte::{self, Gruppenpostfach, Kontakt, Kontaktzustand};
 use crate::konto;
 use crate::nachrichten::empfangen::{abholen_jetzt, welcomes_senden};
 use crate::nachrichten::epochen::Commitausgang;
+use crate::nachrichten::gruppenzeilen;
 use crate::nachrichten::inhalt::{Chat, MAX_EIGENE_SEQS, Umschlagziel};
 use crate::nachrichten::senden::{Erzeugt, commit_jetzt};
 use crate::nachrichten::teilnahme::{self, Teilnahme};
@@ -202,7 +203,7 @@ async fn anlegen_in(
     let pakete: Vec<&[u8]> = geraete.pakete.iter().map(Vec::as_slice).collect();
     let a = l.e.kern.hinzufuegen(g, &pakete)?;
     // No mailbox exists yet, so nobody can race this commit: merge it right away.
-    l.e.kern.bestaetigt(g)?;
+    let wechsel = l.e.kern.bestaetigt(g)?;
     let p = l.e.kern.postfach(g)?;
     konto::speichern(l.e)?;
     l.relais
@@ -236,6 +237,7 @@ async fn anlegen_in(
     let mut c = chat_laden(l, &e.gruppe)?;
     c.welcome_ausgang = umschlaege;
     c.aktivitaet = jetzt;
+    gruppenzeilen::commit_anwenden(l, &mut c, &wechsel)?;
     konto::speichern(l.e)?;
     chat_sichern(l, &c)?;
     let _ = welcomes_senden(l, &mut c).await;

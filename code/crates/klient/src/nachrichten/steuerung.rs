@@ -25,6 +25,7 @@ use crate::nachrichten::inhalt::{Chat, Inhalt, MAX_BESCHREIBUNG, Nachricht, date
 
 /// Acknowledged ids kept per member before unknown ones are dropped (BA-33 R3).
 pub const MAX_GELESEN_DURCH: usize = 4096;
+use crate::nachrichten::gruppenzeilen::{self, Systemart};
 use crate::nachrichten::teilnahme::{Partner, Teilnahme};
 use crate::nachrichten::{Lauf, chat_laden, chat_sichern, senden, teilnahme};
 use crate::tippen::Tippsignal;
@@ -111,7 +112,14 @@ pub fn anzeigename(t: &Teilnahme, absender: Option<&Absender>) -> String {
     }
 }
 
-fn systemzeile(l: &Lauf<'_>, id: String, zeit: u64, eigen: bool, text: String) -> Nachricht {
+pub(super) fn systemzeile(
+    l: &Lauf<'_>,
+    art: Systemart,
+    id: String,
+    zeit: u64,
+    eigen: bool,
+    text: String,
+) -> Nachricht {
     let jetzt = l.jetzt();
     Nachricht {
         id,
@@ -129,6 +137,7 @@ fn systemzeile(l: &Lauf<'_>, id: String, zeit: u64, eigen: bool, text: String) -
         einmal: None,
         unbekannt: false,
         system: true,
+        systemart: art,
         fehler: false,
         // System lines never take part in read receipts.
         gemeldet: false,
@@ -174,7 +183,14 @@ pub async fn bildschirmfoto_melden(
         }
         let id = neue_id()?;
         let zeit = l.jetzt();
-        let n = systemzeile(l, id.clone(), zeit, true, foto_text(true, "", beschreibung));
+        let n = systemzeile(
+            l,
+            Systemart::Bildschirmfoto,
+            id.clone(),
+            zeit,
+            true,
+            foto_text(true, "", beschreibung),
+        );
         c.nachrichten.push(n);
         c.aktivitaet = c.aktivitaet.max(zeit);
         c.steuer_ausgang.push(
@@ -205,7 +221,9 @@ pub fn bildschirmfoto_anwenden(
     if c.nachrichten.iter().any(|n| n.id == id) {
         return Ok(false);
     }
-    let n = systemzeile(l, id, zeit, eigen, foto_text(eigen, wer, beschreibung));
+    let text = foto_text(eigen, wer, beschreibung);
+    let n = systemzeile(l, Systemart::Bildschirmfoto, id, zeit, eigen, text);
+    gruppenzeilen::geliefert(c, zeit);
     c.nachrichten.push(n);
     c.nachrichten.sort_by_key(|n| n.zeit);
     c.aktivitaet = c.aktivitaet.max(l.jetzt());

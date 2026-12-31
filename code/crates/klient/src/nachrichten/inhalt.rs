@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::dateien::{Dateiinfo, dateiinfo_lesen};
+use crate::nachrichten::gruppenzeilen::{Reihe, Systemart};
 use crate::selbstloeschen::{Regel, regel_lesen};
 
 /// Highest content version this core understands.
@@ -92,9 +93,13 @@ pub struct Nachricht {
     /// Content of a newer version this core cannot show (placeholder).
     #[serde(default)]
     pub unbekannt: bool,
-    /// System line (screenshot notice, AE-20): `text` is the finished German line.
+    /// System line (screenshot notice AE-20, group line AE-29): `text` is the finished German
+    /// line.
     #[serde(default)]
     pub system: bool,
+    /// Kind of a system line; meaningless for messages.
+    #[serde(default)]
+    pub systemart: Systemart,
     /// Own message that cannot be sent (chat ended or disturbed, server refused it).
     #[serde(default)]
     pub fehler: bool,
@@ -200,6 +205,16 @@ pub struct Chat {
     /// sender-ratchet generations an offline member would have to skip.
     #[serde(default)]
     pub vorbereitet: Option<Vorbereitet>,
+    /// Delivery order for the group lines (AE-29).
+    #[serde(default)]
+    pub reihe: Reihe,
+}
+
+impl Nachricht {
+    /// Line about someone added, left or removed (AE-29): no message, counts nowhere as one.
+    pub fn ist_gruppenzeile(&self) -> bool {
+        self.system && self.systemart == Systemart::Gruppe
+    }
 }
 
 pub fn chat_name(gruppe: &str) -> String {

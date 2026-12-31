@@ -175,7 +175,7 @@ impl Klient {
         for n in chat
             .nachrichten
             .iter()
-            .filter(|n| !n.eigen && nachrichten.contains(&n.id))
+            .filter(|n| !n.eigen && !n.ist_gruppenzeile() && nachrichten.contains(&n.id))
         {
             let (von, identitaet) = match &kontakt {
                 Some(k) => (k.name.clone(), k.identitaet.clone()),

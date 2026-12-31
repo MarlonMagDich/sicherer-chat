@@ -136,13 +136,14 @@ pub fn entfernen(t: &Tresor, gruppe: &str) -> Ergebnis<()> {
 
 /// Joins a group from a Welcome (envelope frame `gruppe`, secret = mailbox id). Accepted only
 /// for a real group of ≤ 50 accounts whose Welcome was created by an admin who is a known
-/// contact – by account identity – or this account; anything else is dropped (PA-04).
+/// contact – by account identity – or this account; anything else is dropped (PA-04). Returns the
+/// group and the username of the inviting account (`None`: an own device).
 pub fn welcome_annehmen(
     e: &mut Entsperrt,
     welcome: &[u8],
     postfach_id: &[u8],
     jetzt: u64,
-) -> Ergebnis<Option<Gruppeneintrag>> {
+) -> Ergebnis<Option<(Gruppeneintrag, Option<String>)>> {
     if postfach_id.len() != 32 {
         return Ok(None);
     }
@@ -151,7 +152,7 @@ pub fn welcome_annehmen(
     if zu_gruppe(&e.tresor, &id)?.is_some() {
         return Ok(None);
     }
-    let r = (|| -> Ergebnis<Option<Gruppeneintrag>> {
+    let r = (|| -> Ergebnis<Option<(Gruppeneintrag, Option<String>)>> {
         if kontakte::zu_gruppe(&e.tresor, &id)?.is_some() {
             return Ok(None);
         }
@@ -164,17 +165,18 @@ pub fn welcome_annehmen(
             return Ok(None);
         }
         let kontakte = kontakte::alle(&e.tresor)?;
-        let vertraut = mitglieder
+        let Some(von) = mitglieder
             .iter()
             .find(|m| m.leaves.contains(&absender))
-            .is_some_and(|m| {
+            .filter(|m| {
                 m.admin && (m.eigen || kontakte.iter().any(|k| k.identitaet == m.identitaet))
-            });
-        if !vertraut {
+            })
+        else {
             return Ok(None);
-        }
+        };
+        let einladend = (!von.eigen).then(|| von.name.clone());
         let p = e.kern.postfach(&g)?;
-        Ok(Some(speichern(
+        let eintrag = speichern(
             &e.tresor,
             Gruppeneintrag {
                 gruppe: id.clone(),
@@ -189,7 +191,8 @@ pub fn welcome_annehmen(
                 angelegt: jetzt,
                 verlassen: None,
             },
-        )?))
+        )?;
+        Ok(Some((eintrag, einladend)))
     })();
     if !matches!(r, Ok(Some(_))) {
         let _ = e.kern.gruppe_loeschen(&g);

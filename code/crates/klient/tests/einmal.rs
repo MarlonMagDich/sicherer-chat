@@ -140,7 +140,8 @@ async fn einmal_datei_und_gruppe() {
 
     for (k, geraet) in [(&b, &bert), (&c, &cara)] {
         k.synchronisieren().await.unwrap();
-        let m = k.nachrichten(g.clone()).await.unwrap();
+        let mut m = k.nachrichten(g.clone()).await.unwrap();
+        m.retain(|n| !n.system);
         // Placeholder: neither caption nor file details before opening.
         assert!(m[0].einmal && m[0].datei.is_none() && m[0].text.is_empty());
         let f = k.datei_laden(g.clone(), m[0].id.clone()).await.unwrap_err();
@@ -170,7 +171,8 @@ async fn einmal_datei_und_gruppe() {
         );
     }
     a.synchronisieren().await.unwrap();
-    let m = a.nachrichten(g.clone()).await.unwrap();
+    let mut m = a.nachrichten(g.clone()).await.unwrap();
+    m.retain(|n| !n.system);
     let mut von = m[0].geoeffnet_von.clone();
     von.sort();
     assert_eq!(von, vec!["bert".to_owned(), "cara".to_owned()]);
