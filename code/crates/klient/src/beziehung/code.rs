@@ -59,6 +59,12 @@ pub async fn code_einloesen(
     if code.is_empty() {
         return Err(fehler("Bitte gib einen Code ein."));
     }
+    // FE-15: checked here, the server would use the own code up.
+    if lokal_lesen(e)?.codes.iter().any(|c| c.wert == code) {
+        return Err(fehler(
+            "Das ist dein eigener Code. Schick ihn der Person, die du hinzufügen möchtest.",
+        ));
+    }
     let v = api
         .mit(
             e,
@@ -66,7 +72,8 @@ pub async fn code_einloesen(
             "/api/kontaktcodes/einloesen",
             Some(&json!({ "code": code })),
         )
-        .await?;
+        .await
+        .map_err(|f| ungueltig_erklaeren(f, &code))?;
     let name = feld(&v, "name")?.to_owned();
     let o = Aufbau {
         geheimnis: code.into_bytes(),
@@ -101,5 +108,25 @@ mod tests {
                 .all(ist_strich)
         );
         assert_eq!(code_normal(" \u{2013} "), "");
+    }
+}
+
+/// The server only says „invalid“; the expiry hour inside the code tells expired from used (FE-15).
+fn ungueltig_erklaeren(f: KlientFehler, code: &str) -> KlientFehler {
+    match f {
+        KlientFehler::Server { code: c, .. } if c == "code_ungueltig" => {
+            let text = match crate::einladungslink::ablauf_ms(code) {
+                None => "Das ist kein gültiger Kontaktcode. Prüfe, ob er vollständig ist.",
+                Some(bis) if bis <= jetzt_ms() => {
+                    "Dieser Code ist abgelaufen. Bitte deinen Kontakt um einen neuen."
+                }
+                Some(_) => "Dieser Code wurde schon benutzt. Bitte deinen Kontakt um einen neuen.",
+            };
+            KlientFehler::Server {
+                code: c,
+                text: text.into(),
+            }
+        }
+        f => f,
     }
 }

@@ -45,6 +45,7 @@ schritt "cargo fmt" cargo fmt --all --check
 schritt "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 schritt "cargo clippy wasm32" cargo clippy -p kern --target wasm32-unknown-unknown --locked -- -D warnings
 schritt "cargo test" env TMPDIR="$testtmp" bash tests/rust_tests.sh
+schritt "einladungsseite (chromium)" node tests/einladung_seite.mjs
 schritt "wasm-pack nodejs" wasm-pack build crates/kern --release --target nodejs \
   --out-dir "$knotenpaket" --no-pack
 schritt "kern wasm (node)" node crates/kern/tests/kern_node.mjs "$knotenpaket"

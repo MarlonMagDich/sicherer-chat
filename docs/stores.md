@@ -16,6 +16,10 @@ with `eintrag: true`. Icon 512×512, feature graphic 1024×500 and phone screens
 - Play App Signing on; upload key = access entry `android-upload-schluessel` (PKCS12 base64 in `keystore`, alias in
   `benutzer`, cert SHA-256 in field `sha256`). After the first upload, copy the **app signing** certificate SHA-256
   from Play Console → „App-Integrität“ into `assetlinks.json` before passkeys are switched on (`CHAT_PASSKEYS`).
+  FE-15: the app signing SHA-256 also comes from the API (`play-api.sh GET /generatedApks/<versionCode>`, field
+  `certificateSha256Hash`) and is in `crates/server/src/statisch.rs` (`ASSETLINKS`, so far only for invite links; passkeys
+  additionally need the relation `delegate_permission/common.get_login_creds`).
+- Invitation page `/einladung` (FE-15) names Android as a closed test and links the join page: change it at the public release.
 - Account deletion (Play „Datensicherheit“ → „Kontolöschung“): in-app „Einstellungen → Konto löschen“; web link
   `https://chat.marlonmagdich.de/datenschutz#loeschen` (steps, deleted and retained data).
 - Play Integrity: link the Google Cloud project under „App-Integrität“ (AU-18); the server checks the verdict

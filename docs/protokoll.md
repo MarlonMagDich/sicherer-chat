@@ -74,7 +74,7 @@ Test vectors: `crates/kern/tests/sicherheitsnummer.rs` (reproduced independently
 Note: the MLS group id is visible in PrivateMessage headers; it is random and not linked to accounts, but stable for the group's lifetime (mailbox ids rotate per epoch).
 
 ## Web-code integrity (BA-10) – historic
-**Historic since BA-17:** the web client is off (D-25); the server serves no `manifest.sig.json`, `versionen.json`, `/sw.js` or assets any more, only `/`, `/impressum`, `/datenschutz`, `/seiten_1.css` and `/api/*`. Native apps rely on store signing, the reproducible Android build (AE-08) and attestation (BA-21). The release key and `kern::release` stay; BA-21 reuses the hybrid signature scheme for device confirmations. Kept below as the record of what was built.
+**Historic since BA-17:** the web client is off (D-25); the server serves no `manifest.sig.json`, `versionen.json`, `/sw.js` or assets any more, only `/`, `/impressum`, `/datenschutz`, `/einladung` (FE-15, with `/einladung_1.js` and the two `/.well-known/` app files), `/seiten_2.css` and `/api/*`. Native apps rely on store signing, the reproducible Android build (AE-08) and attestation (BA-21). The release key and `kern::release` stay; BA-21 reuses the hybrid signature scheme for device confirmations. Kept below as the record of what was built.
 
 - Release key (access entry `release-signatur`): secret = Ed25519 seed ‖ ML-DSA-65 seed (64 bytes); public = Ed25519 (32) ‖ ML-DSA-65 (1952), compiled into `web/src/release-schluessel.ts`.
 - `/manifest.sig.json` = `{"manifest": "<JSON text>", "signatur": "<base64>"}`; signature = Ed25519 (64) ‖ ML-DSA-65 (3309), both over `"sicherer-chat/release/v1" ‖ manifest text` (ML-DSA context = the same label); valid only if both verify.

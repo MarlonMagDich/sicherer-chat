@@ -10,6 +10,7 @@ pub mod ausgang;
 pub mod beziehung;
 pub mod dateien;
 pub mod eigeneswelcome;
+pub mod einladungslink;
 pub mod einmal;
 pub mod entsperren;
 pub mod fehler;

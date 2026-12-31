@@ -64,12 +64,21 @@ async fn qr_name_und_code() {
 
     // Code: creator joins automatically, unverified.
     let code = d.kontaktcode_erstellen().await.unwrap();
+    // Own code: refused locally and not used up (FE-15).
+    let f = d.kontaktcode_einloesen(code.clone()).await.unwrap_err();
+    assert!(f.text().starts_with("Das ist dein eigener Code."));
     let k = a.kontaktcode_einloesen(code.to_lowercase()).await.unwrap();
     assert_eq!((k.name.as_str(), k.weg), ("dora", Weg::Code));
     let neu = d.eingang_abholen().await.unwrap();
     assert_eq!((neu[0].name.as_str(), neu[0].weg), ("anna", Weg::Code));
     let f = a.kontaktcode_einloesen(code).await.unwrap_err();
     assert_eq!(f.code(), Some("code_ungueltig"));
+    assert!(f.text().starts_with("Dieser Code wurde schon benutzt."));
+    let alt = "003s-z000-0000-0000-0000-0000-0000-0000";
+    let f = a.kontaktcode_einloesen(alt.into()).await.unwrap_err();
+    assert!(f.text().starts_with("Dieser Code ist abgelaufen."));
+    let f = a.kontaktcode_einloesen("abc".into()).await.unwrap_err();
+    assert!(f.text().starts_with("Das ist kein gültiger Kontaktcode."));
 
     // Errors in German.
     let f = a.kontakt_anfragen("anna".into()).await.unwrap_err();

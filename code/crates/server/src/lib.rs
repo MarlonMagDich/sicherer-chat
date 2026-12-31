@@ -85,6 +85,9 @@ pub struct Konfig {
     pub registrierung: Registrierung,
     /// `CHAT_AUFBEWAHRUNG_TAGE`, max days an undelivered item or blob is kept (D-06, default 4).
     pub aufbewahrung_tage: u64,
+    /// `CHAT_APPLE_APPS`, app ids `TEAMID.bundle`: which iOS app opens invite links (FE-15; the
+    /// attestation reads the same variable).
+    pub apple_apps: Vec<String>,
     /// `CHAT_VERTRAUTER_PROXY`, socket IP of `cloudflared`; only then `CF-Connecting-IP` counts.
     pub vertrauter_proxy: Option<IpAddr>,
     /// `CHAT_EINLADUNGEN_PRO_KONTO`, open registration invites per account (default 5).
@@ -136,6 +139,7 @@ impl Default for Konfig {
             daten: "./daten".into(),
             registrierung: Registrierung::Einladung,
             aufbewahrung_tage: 4,
+            apple_apps: Vec::new(),
             vertrauter_proxy: None,
             einladungen_pro_konto: 5,
             vapid: None,
@@ -229,8 +233,9 @@ impl Konfig {
                 })
                 .unwrap_or_default()
         };
+        k.apple_apps = liste("CHAT_APPLE_APPS");
         let mut echt = attest::Echt {
-            apple_apps: liste("CHAT_APPLE_APPS"),
+            apple_apps: k.apple_apps.clone(),
             apple_entwicklung: var("CHAT_APPLE_ENTWICKLUNG").as_deref() == Some("an"),
             google: None,
         };
@@ -453,6 +458,7 @@ async fn gesundheit() -> Json<Value> {
 
 /// Full router: API plus the static notice and legal pages, wrapped in the security headers.
 pub fn app(zustand: Zustand) -> Router {
+    let apple_apps = zustand.konfig.apple_apps.clone();
     let api = Router::new()
         .route("/api/gesundheit", get(gesundheit))
         .merge(konto::routen())
@@ -465,5 +471,5 @@ pub fn app(zustand: Zustand) -> Router {
         .merge(relais::routen())
         .merge(dateien::routen())
         .with_state(zustand);
-    statisch::mit_kopfzeilen(api.merge(statisch::router()))
+    statisch::mit_kopfzeilen(api.merge(statisch::router(&apple_apps)))
 }

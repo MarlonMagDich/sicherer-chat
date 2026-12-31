@@ -263,10 +263,42 @@ mod tests {
         }
     }
 
+    /// FE-15: the systems open invite links in the apps only with these two files.
+    #[tokio::test]
+    async fn zuordnung_der_apps() {
+        let lesen = |a: axum::response::Response| async {
+            assert_eq!(a.status(), StatusCode::OK);
+            assert_eq!(a.headers()["content-type"], "application/json");
+            let b = a.into_body().collect().await.unwrap().to_bytes();
+            serde_json::from_slice::<serde_json::Value>(&b).unwrap()
+        };
+        let v = lesen(holen("/.well-known/assetlinks.json").await).await;
+        assert_eq!(v[0]["target"]["package_name"], "de.marlonmagdich.chat");
+        let apple = "/.well-known/apple-app-site-association";
+        assert_eq!(holen(apple).await.status(), StatusCode::NOT_FOUND);
+        let z = Zustand::neu(
+            Konfig {
+                apple_apps: vec!["TEAM123456.de.marlonmagdich.chat".into()],
+                ..Konfig::default()
+            },
+            server::db::im_speicher().unwrap(),
+            Arc::new(SystemUhr),
+        );
+        let a = server::app(z)
+            .oneshot(Request::get(apple).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let d = &lesen(a).await["applinks"]["details"][0];
+        assert_eq!(d["appIDs"][0], "TEAM123456.de.marlonmagdich.chat");
+        assert_eq!(d["components"][0]["/"], "/einladung");
+        assert_eq!(d["components"][1]["#"], "kontakt=*");
+    }
+
     #[tokio::test]
     async fn statisch_mit_kopfzeilen() {
         for (pfad, text) in [
-            ("/", "gibt es bald als App für iPhone und Android"),
+            ("/", "gibt es als App für iPhone"),
+            ("/einladung", "Du bist zu mmd. chat eingeladen"),
             ("/impressum", "Angaben gemäß § 5 DDG"),
             ("/datenschutz", "Datenschutz"),
             ("/nutzungsbedingungen", "Null Toleranz"),
@@ -274,7 +306,15 @@ mod tests {
             let a = holen(pfad).await;
             assert_eq!(a.status(), StatusCode::OK, "{pfad}");
             let h = a.headers();
-            assert_eq!(h["content-security-policy"], server::statisch::CSP);
+            let skript = matches!(pfad, "/" | "/einladung");
+            assert_eq!(
+                h["content-security-policy"],
+                if skript {
+                    server::statisch::CSP_SKRIPT
+                } else {
+                    server::statisch::CSP
+                }
+            );
             assert!(h["content-type"].to_str().unwrap().starts_with("text/html"));
             assert!(
                 h["strict-transport-security"]
@@ -295,7 +335,9 @@ mod tests {
             assert!(body.starts_with("<!doctype html>"), "{pfad}");
             assert!(body.contains(text), "{pfad}");
             assert!(body.contains(server::statisch::STIL_PFAD), "{pfad}");
-            assert!(!body.contains("<script"), "{pfad}");
+            let eigenes = format!("<script src=\"{}\" defer>", server::statisch::SKRIPT_PFAD);
+            assert_eq!(body.matches("<script").count(), skript as usize, "{pfad}");
+            assert_eq!(body.contains(&eigenes), skript, "{pfad}");
         }
         let a = holen(server::statisch::STIL_PFAD).await;
         assert_eq!(a.status(), StatusCode::OK);
@@ -308,6 +350,12 @@ mod tests {
                 .to_str()
                 .unwrap()
                 .starts_with("text/css")
+        );
+        let a = holen(server::statisch::SKRIPT_PFAD).await;
+        assert_eq!(a.status(), StatusCode::OK);
+        assert_eq!(
+            a.headers()["cache-control"],
+            server::statisch::CACHE_UNVERAENDERLICH
         );
         // Old addresses redirect permanently.
         for (alt, neu) in [

@@ -1,5 +1,5 @@
 /* Notice and legal pages served by the server itself (BA-17). Base tokens from web/src/stil/tokens.css.
-   Cache busting: rename to seiten_2.css on every change and update the three pages. */
+   Cache busting: rename to seiten_3.css on every change and update all pages. */
 :root {
   --bg: #0c0c0e;
   --fl: #161619;
@@ -74,3 +74,18 @@ h2 {
 .hinweis p { color: var(--leise); font-size: 1.05rem; }
 .hinweis nav { margin-top: 3rem; font-size: .9rem; }
 .hinweis nav a { color: var(--leise); margin: 0 .5rem; }
+/* Invitation page (FE-15). */
+.einladung { padding-top: 10vh; }
+.einladung .aktionen { display: flex; flex-direction: column; gap: .75rem; margin: 1.75rem 0; }
+.einladung .knopf {
+  display: block; padding: .85rem 1.25rem; border: 1px solid var(--feld-rand); border-radius: var(--radius);
+  width: 100%; box-sizing: border-box;
+  background: transparent; color: var(--text); font: inherit; font-weight: 650; text-decoration: none; cursor: pointer;
+}
+.einladung .haupt { background: var(--knopf); border-color: var(--knopf); color: var(--knopf-text); }
+.einladung .code {
+  margin: 1.75rem 0; padding: 1rem; border: 1px solid var(--rand); border-radius: var(--radius-karte); background: var(--fl);
+}
+.einladung .code code { display: block; margin: .5rem 0 1rem; overflow-wrap: anywhere; text-wrap: balance; user-select: all; }
+.einladung .klein { font-size: .9rem; }
+.einladung [hidden] { display: none; }
