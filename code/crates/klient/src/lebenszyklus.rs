@@ -214,8 +214,23 @@ impl Klient {
         let arbeit = self.hintergrundarbeit();
         let r = self.synchronisieren_mit_eingang().await;
         self.vermerk_auffrischen().await;
+        self.schritte_abwarten().await;
         drop(arbeit);
         self.ruhen(false).await;
         r.map(|neu| !neu.is_empty())
+    }
+}
+
+impl Klient {
+    /// Server events that came in during the fetch are handled over its socket, at most 5 s.
+    /// Otherwise the background loop would open a new one right after [`Klient::ruhen`] and the
+    /// server would count the device as online (FE-15).
+    async fn schritte_abwarten(&self) {
+        let _ = tokio::time::timeout(Duration::from_secs(5), async {
+            while self.schritte.load(Ordering::SeqCst) > 0 || self.relais.ereignisse_warten() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
     }
 }

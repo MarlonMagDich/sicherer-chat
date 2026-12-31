@@ -125,6 +125,8 @@ pub struct Klient {
     /// Background work under way and running attachment uploads (`ausgang.rs`, FE-13).
     pub(crate) hintergrundarbeiten: std::sync::atomic::AtomicU32,
     pub(crate) uploads: std::sync::atomic::AtomicU32,
+    /// Steps of the background loop under way (server event or sweep, FE-15).
+    pub(crate) schritte: std::sync::atomic::AtomicU32,
 }
 
 impl Klient {
@@ -177,6 +179,7 @@ impl Klient {
             ausgang_laeuft: StdMutex::new(Default::default()),
             hintergrundarbeiten: Default::default(),
             uploads: Default::default(),
+            schritte: Default::default(),
         })
     }
 

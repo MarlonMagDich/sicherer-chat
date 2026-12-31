@@ -106,6 +106,11 @@ impl Relais {
         self.ereignisse.subscribe()
     }
 
+    /// Whether the background loop has not taken every event yet.
+    pub(crate) fn ereignisse_warten(&self) -> bool {
+        !self.ereignisse.is_empty()
+    }
+
     /// Sends request `typ` with `felder` and returns the reply (`ok: true`); a reply with
     /// `ok: false` becomes the server error of its `fehler` code.
     pub async fn anfrage(

@@ -140,6 +140,11 @@ impl Klient {
         })
     }
 
+    /// Whether chat `gruppe` still has something that can go out (false while locked).
+    pub(crate) async fn ausgang_wartet(&self, gruppe: &str) -> bool {
+        matches!(self.ausgang_lesen().await, Ok((_, chats)) if chats.iter().any(|g| g == gruppe))
+    }
+
     /// Sends until nothing is left, `frist` is over or `weiter` ends it. Returns what is left and
     /// whether it ended by itself (false: requests may still be under way).
     async fn ausgang_leeren(&self, frist: Duration, weiter: impl Fn() -> bool) -> (Rest, bool) {

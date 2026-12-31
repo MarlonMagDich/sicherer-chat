@@ -558,6 +558,7 @@ impl Klient {
                     },
                 };
                 let Some(k) = schwach.upgrade() else { return };
+                let _schritt = crate::ausgang::Zaehler::neu(&k.schritte);
                 let _ = k.hintergrund_schritt(ereignis).await;
                 // An event queued before going to the background still fetches (FE-11).
                 k.relais_im_hintergrund_schliessen().await;
@@ -705,7 +706,11 @@ impl Klient {
                 if matches!(r, Err(KlientFehler::Netzwerk { .. })) && fehlversuche < 5 {
                     tokio::time::sleep(crate::relais::wartezeit(fehlversuche, 0.5)).await;
                     fehlversuche += 1;
-                    continue;
+                    // Sent by a push fetch meanwhile: do not open the socket for nothing
+                    // (in the background the server would count the device as online, FE-15).
+                    if k.ausgang_wartet(&gruppe).await {
+                        continue;
+                    }
                 }
                 {
                     let mut laeuft = k.ausgang_laeuft.lock().unwrap_or_else(|e| e.into_inner());
