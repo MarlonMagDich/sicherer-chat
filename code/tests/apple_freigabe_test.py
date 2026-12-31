@@ -24,8 +24,7 @@ def lauf(sha, conclusion="success", status="completed"):
 # --- Decision: commit "neu"; "gleich" has the same Android state, "alt" another one ---
 def stand(tests, release, nebenzweig=False, marken=()):
     laeufe = {af.TESTS: tests, af.RELEASE: release}
-    return af.entscheide(nebenzweig, lambda w: ([x for x in laeufe[w] if x["head_sha"] == "neu"], laeufe[w]),
-                         lambda w, sha: sha == "gleich", marken)[0]
+    return af.entscheide(nebenzweig, laeufe.get, lambda w, sha: sha in ("neu", "gleich"), marken)[0]
 
 
 gruen = [lauf("neu")]
@@ -35,14 +34,15 @@ for erwartet, schlecht in (
         (af.WARTET, [lauf("neu", None, "in_progress")]), (af.WARTET, [lauf("neu", None, "queued")]),
         (af.FEHLT, []), (af.FEHLT, [lauf("alt")]),  # missing; green only for other inputs
         (af.ROT, [lauf("neu", "failure"), lauf("neu")]),  # the newest run decides
-        (af.ROT, [lauf("gleich"), lauf("neu", "failure")]),  # the commit's own run beats an equivalent one
-        (af.WARTET, [lauf("gleich"), lauf("neu", None, "in_progress")]),
+        (af.ROT, [lauf("gleich", "failure"), lauf("neu")]),  # also a newer one of an equivalent commit
+        (af.WARTET, [lauf("gleich", None, "in_progress"), lauf("neu")]),
         (af.ROT, [lauf("gleich", "failure"), lauf("gleich")])):
     assert stand(schlecht, gruen) == erwartet, schlecht
     assert stand(gruen, schlecht) == erwartet, schlecht
     assert stand(schlecht, gruen, nebenzweig=True) == erwartet, schlecht
-    # Outside main only a missing release run is accepted (D-42), never a red or unfinished one.
-    assert stand(gruen, schlecht, nebenzweig=True) == (af.LOS if erwartet == af.FEHLT else erwartet), schlecht
+    # Outside main the Play release does not count (D-42), whatever its state.
+    assert stand(gruen, schlecht, nebenzweig=True) == af.LOS, schlecht
+assert stand([lauf("gleich"), lauf("neu", "failure")], gruen) == af.LOS  # green again on an equivalent commit
 assert stand([lauf("alt", "failure"), lauf("gleich")], gruen) == af.LOS  # red for other inputs does not count
 assert stand([lauf("neu", None, "queued")], [lauf("neu", "failure")]) == af.ROT  # red beats waiting
 
@@ -61,8 +61,8 @@ geholt = []
 def seite(n):  # noqa: E302
     geholt.append(n)
     return {1: [lauf("alt")] * 100, 2: [lauf("gleich")], 3: [lauf("alt")]}.get(n, [])
-assert af.urteil([], af.seiten(seite), lambda sha: sha == "gleich")[0] == af.LOS and geholt == [1, 2]  # noqa: E305
-assert af.urteil([], af.seiten(seite), lambda sha: False)[0] == af.FEHLT
+assert af.urteil(af.seiten(seite), lambda sha: sha == "gleich")[0] == af.LOS and geholt == [1, 2]  # noqa: E305
+assert af.urteil(af.seiten(seite), lambda sha: False)[0] == af.FEHLT
 
 # --- Path lists match the workflows ---
 def ablauf(name):  # noqa: E302
@@ -120,9 +120,7 @@ elif "/statuses/" in ziel:
     print("{}")
 else:
     laeufe = daten["laeufe"].get(ziel.split("/workflows/")[1].split("/")[0], [])
-    if m := re.search("head_sha=(\\\\w+)", ziel):
-        laeufe = [x for x in laeufe if x["head_sha"] == m[1]]
-    elif not ziel.endswith("&page=1"):
+    if not ziel.endswith("&page=1"):
         laeufe = []
     print(json.dumps({"workflow_runs": laeufe}))
 '''
@@ -202,6 +200,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert starte(8, automatisch=False, NUR_TESTS="true")[:2] == (1, False)
     assert starte(9)[:2] == (0, True)  # tests alone do not block TestFlight
     assert starte(10)[:2] == (0, False)
+
+    # iOS change together with the checks of the Apple start (one push, no Android run): starts as well.
+    for datei in af.APPLE_PRUEFUNG:
+        assert (WURZEL / datei).is_file() and not any(af.passt(datei, af.ANDROID[w]) for w in af.ANDROID), datei
+        commit(datei, SKRIPT.read_text() + "# new\n" if datei.endswith("apple_freigabe.py") else None)
+    commit("code/ios/b.swift")
+    assert starte(20)[:2] == (0, True)
+
+    # Side branch: a red or running Play release on main does not matter, Android-Tests does.
+    commit("code/ios/c.swift")
+    for release in (rot, laeuft):
+        laeufe([ok], [release])
+        assert starte(21, automatisch=False, NEBENZWEIG="true", TROCKEN="true")[0] == 0
+        assert starte(21, automatisch=False)[:2] == (1, False)
+    laeufe([rot], [ok])
+    assert starte(21, automatisch=False, NEBENZWEIG="true")[:2] == (1, False)
 
     # Shared, vendored or unknown files: Android has to run again.
     vorher = git("rev-parse", "HEAD")

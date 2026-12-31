@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Gate before every macOS job (D-42, FE-11, BA-36): Apple starts only if Android is green, once per state.
 
-Per required Android workflow the newest run for the commit itself decides. Without one, the newest run of a
-commit that differs only in files that workflow does not build counts (iOS files, project notes, inputs of
-the other Android workflow only). Unknown files need their own Android run.
+Per required Android workflow the newest run with the same Android state decides: a run of the commit itself or
+of one that differs only in files that workflow does not build (iOS files, checks of the Apple start, project
+notes, inputs of the other Android workflow only). Unknown files need their own Android run.
 Exit 0: start (`start=true`), or on automatic starts nothing to do yet/any more (`start=false`). Exit 1: refused.
 Needs `gh` (GH_TOKEN: actions read, statuses write for --markieren) and a full git history."""
 import argparse
 import functools
-import itertools
 import json
 import os
 import subprocess
@@ -30,6 +29,9 @@ NUR_IOS = ("code/ios/**", "code/build/ios*", ".github/workflows/ios.yml", ".gith
 IOS = (*GEMEINSAM, *NUR_IOS, "code/build/testumgebung.sh")
 # Project notes: neither built nor checked (the Werkstatt commits a status after every run).
 NOTIZEN = ("docs/**", "bauabschnitte/**", "fehler/**", "aenderungen/**", "aufgaben/**", "ideen/**", "code/README.md")
+# Tools and checks of the Apple start itself; no Android workflow uses them.
+APPLE_PRUEFUNG = ("code/werkzeuge/apple_freigabe.py", "code/tests/apple_freigabe_test.py",
+                  "code/tests/apple_start_pruefen.py")
 
 LOS, WARTET, ROT, FEHLT, GESTARTET = "los", "wartet", "rot", "fehlt", "gestartet"
 MELDUNG = {
@@ -52,13 +54,12 @@ def passt(datei, muster):
 def ohne_belang(workflow, dateien):
     """True if none of the changed files can change the result of this Android workflow."""
     andere = {m for w, liste in ANDROID.items() if w != workflow for m in liste} - set(ANDROID[workflow])
-    return all(passt(d, (*NUR_IOS, *NOTIZEN, *andere)) for d in dateien)
+    return all(passt(d, (*NUR_IOS, *APPLE_PRUEFUNG, *NOTIZEN, *andere)) for d in dateien)
 
 
-def urteil(eigene, andere, gleich):
-    """eigene: runs of the commit itself, andere: of all commits, both newest first;
-    gleich(sha) -> same state for this workflow? -> (state, text)"""
-    lauf = next(itertools.chain(eigene, (x for x in andere if gleich(x["head_sha"]))), None)
+def urteil(laeufe, gleich):
+    """laeufe: runs of all commits, newest first; gleich(sha) -> same state for this workflow? -> (state, text)"""
+    lauf = next((x for x in laeufe if gleich(x["head_sha"])), None)
     if lauf is None:
         return FEHLT, "kein Lauf mit diesem Android-Stand"
     ort = f"Lauf {lauf['id']} ({lauf['head_sha'][:7]})"
@@ -68,16 +69,13 @@ def urteil(eigene, andere, gleich):
 
 
 def entscheide(nebenzweig, laeufe_von, gleich, marken=()):
-    """laeufe_von(workflow) -> (runs of the commit, runs of all commits);
+    """laeufe_von(workflow) -> runs of all commits, newest first;
     marken: names of start marks already set for these iOS inputs -> (state, [text])
 
-    Outside main `android.yml` (the Play release) does not run (D-42): only there a missing release run is
-    accepted, a red or unfinished one still refuses."""
+    Outside main only Android-Tests decides (D-42): `android.yml` is the Play release and runs only on main."""
     staende, texte = [], []
-    for w in (TESTS, RELEASE):
-        stand, text = urteil(*laeufe_von(w), functools.partial(gleich, w))
-        if nebenzweig and w == RELEASE and stand == FEHLT:
-            stand, text = LOS, "kein Lauf, außerhalb von main nicht nötig (D-42)"
+    for w in (TESTS,) if nebenzweig else (TESTS, RELEASE):
+        stand, text = urteil(laeufe_von(w), functools.partial(gleich, w))
         staende.append(stand)
         texte.append(f"{'ok' if stand == LOS else 'NICHT ok'} – {w}: {text}")
     stand = next((s for s in (ROT, FEHLT, WARTET) if s in staende), LOS)
@@ -124,12 +122,9 @@ def gleicher_stand(commit, wurzel):
     return gleich
 
 
-def laeufe_von(commit):
-    def laeufe(workflow):
-        basis = f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs?per_page=100"
-        return (gh(f"{basis}&head_sha={commit}")["workflow_runs"],
-                seiten(lambda n: gh(f"{basis}&page={n}")["workflow_runs"]))
-    return laeufe
+def laeufe_von(workflow):
+    basis = f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs?per_page=100"
+    return seiten(lambda n: gh(f"{basis}&page={n}")["workflow_runs"])
 
 
 def seiten(hole):
@@ -181,7 +176,7 @@ def ausgabe(**werte):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--commit", required=True)
-    p.add_argument("--nebenzweig", action="store_true", help="not main: tests only, a missing android.yml run is accepted")
+    p.add_argument("--nebenzweig", action="store_true", help="not main: tests only, only Android-Tests has to be green")
     p.add_argument("--nur-tests", action="store_true", help="start without TestFlight")
     p.add_argument("--automatisch", action="store_true", help="started by an event: waiting/already started is no failure")
     p.add_argument("--eintrag", action="store_true", help="listing upload: skips only the check for an earlier start")
@@ -209,7 +204,7 @@ def main():
         marken = set()
         if not a.eintrag:
             marken = gesetzte_marken(gleiche_ios_staende(commit, wurzel), a.markieren) & sperrende_marken(nur_tests)
-        stand, texte = entscheide(a.nebenzweig, laeufe_von(commit), gleicher_stand(commit, wurzel), marken)
+        stand, texte = entscheide(a.nebenzweig, laeufe_von, gleicher_stand(commit, wurzel), marken)
         print("\n".join(f"- {t}" for t in texte))
     print(f"\n{MELDUNG[stand]}")
     start = stand == LOS and not a.trocken
