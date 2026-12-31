@@ -198,6 +198,25 @@ mod tests {
         assert_eq!(gesundheit(&z).await, krank());
     }
 
+    /// The 503 carries exactly the headers of the 200 (only the body length differs).
+    #[tokio::test]
+    async fn gesundheit_kopfzeilen_gleich() {
+        let z = zustand();
+        let mut kopfzeilen = Vec::new();
+        for status in [StatusCode::OK, StatusCode::SERVICE_UNAVAILABLE] {
+            let anfrage = Request::get("/api/gesundheit").body(Body::empty()).unwrap();
+            let antwort = server::app(z.clone()).oneshot(anfrage).await.unwrap();
+            assert_eq!(antwort.status(), status);
+            let mut kopf = antwort.headers().clone();
+            kopf.remove("content-length");
+            let cache = kopf["cache-control"].to_str().unwrap();
+            assert!(cache.split(", ").any(|w| w == "no-store"), "{cache}");
+            kopfzeilen.push(kopf);
+            let _ = z.db().execute_batch("DROP TABLE einstellungen");
+        }
+        assert_eq!(kopfzeilen[0], kopfzeilen[1]);
+    }
+
     #[tokio::test]
     async fn gesundheit_trotz_vergifteter_sperre() {
         let z = zustand();
@@ -221,7 +240,8 @@ mod tests {
         let halter = std::thread::spawn(move || {
             let _sperre = z2.db();
             gesperrt.send(()).unwrap();
-            let _ = frei.recv();
+            // Released by itself, so a blocking handler fails the test instead of hanging it.
+            let _ = frei.recv_timeout(Duration::from_secs(5));
         });
         warten.await.unwrap();
         let start = Instant::now();
@@ -235,7 +255,7 @@ mod tests {
         assert!(dauer >= Duration::from_secs(2), "{dauer:?}");
         assert!(dauer < Duration::from_millis(2900), "{dauer:?}");
         assert!(nebenher < Duration::from_secs(1), "{nebenher:?}");
-        freigeben.send(()).unwrap();
+        let _ = freigeben.send(());
         halter.join().unwrap();
         assert_eq!(gesundheit(&z).await, gesund());
     }
