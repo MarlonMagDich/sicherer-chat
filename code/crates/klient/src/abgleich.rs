@@ -161,18 +161,25 @@ pub struct KontaktWert {
     pub angelegt: u64,
     /// Mailbox id of the contact group.
     pub postfach: String,
+    /// Own request still unanswered (AE-28). Written only while true, so an answered one looks
+    /// like the item of a version without the field.
+    pub angefragt: bool,
 }
 
 impl KontaktWert {
     pub fn json(&self) -> Value {
-        json!({
+        let mut w = json!({
             "name": self.name,
             "identitaet": self.identitaet,
             "zustand": self.zustand,
             "weg": self.weg,
             "angelegt": self.angelegt,
             "postfach": self.postfach,
-        })
+        });
+        if self.angefragt {
+            w["angefragt"] = json!(true);
+        }
+        w
     }
 }
 
@@ -199,6 +206,7 @@ pub fn kontakt_wert_lesen(w: &Value) -> Option<KontaktWert> {
         weg,
         angelegt,
         postfach: postfach.to_owned(),
+        angefragt: w.get("angefragt").and_then(Value::as_bool) == Some(true),
     })
 }
 
@@ -241,6 +249,7 @@ pub fn kontakt_wert(k: &Kontakt) -> KontaktWert {
         weg: k.weg,
         angelegt: k.angelegt,
         postfach: k.postfach.id.clone(),
+        angefragt: k.angefragt,
     }
 }
 
@@ -258,7 +267,10 @@ pub fn zustand_uebernehmen(k: &Kontakt, w: &KontaktWert) -> Option<Kontakt> {
     }
     neu.weg = w.weg;
     neu.angelegt = w.angelegt;
+    // An answer seen by one device counts for all; a late item never makes it open again.
+    neu.angefragt = k.angefragt && w.angefragt;
     (kontakt_wert(&neu).zustand != kontakt_wert(k).zustand
+        || neu.angefragt != k.angefragt
         || neu.weg != k.weg
         || neu.angelegt != k.angelegt)
         .then_some(neu)
@@ -302,6 +314,12 @@ mod tests {
         let w = json!({"name": "bob", "identitaet": "x", "zustand": "verifiziert", "weg": "qr", "angelegt": 3, "postfach": "a".repeat(43)});
         let k = kontakt_wert_lesen(&w).unwrap();
         assert_eq!(k.json(), w);
+        assert!(!k.angefragt);
+        let mut offen = w.clone();
+        offen["angefragt"] = json!(true);
+        let k = kontakt_wert_lesen(&offen).unwrap();
+        assert!(k.angefragt);
+        assert_eq!(k.json(), offen);
         let mut ungueltig = w;
         ungueltig["zustand"] = json!("schluessel_geaendert");
         assert!(kontakt_wert_lesen(&ungueltig).is_none());

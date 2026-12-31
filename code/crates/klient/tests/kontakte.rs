@@ -395,6 +395,36 @@ async fn mitglied_quittungen_aus_und_blockiert() {
     );
 }
 
+/// A device paired while the request is open shows „Angefragt“, then the contact; one paired
+/// after the acceptance shows the contact at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn mitglied_anfrage_und_kopplung() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let g = runde(&anna, &[&bert, &cara]).await;
+    let (id, _) = stand(&bert, &g, "cara").await;
+    let k = bert.k.mitglied_anfragen(g.clone(), id).await.unwrap();
+    let angefragt = Mitgliedsstand::Angefragt {
+        chat: k.gruppe.clone(),
+    };
+
+    let bert2 = s.koppeln(&bert.k).await;
+    for x in [&bert2, &bert, &bert2] {
+        x.k.synchronisieren().await.unwrap();
+        assert_eq!(stand(x, &g, "cara").await.1, angefragt);
+    }
+    cara.k.eingang_abholen().await.unwrap();
+    angenommen(&bert, &cara, &g, &k.gruppe).await;
+    angenommen_gesehen(&bert2, &g, &k.gruppe).await;
+
+    let bert3 = s.koppeln(&bert.k).await;
+    for x in [&bert3, &bert, &bert2, &bert3] {
+        angenommen_gesehen(x, &g, &k.gruppe).await;
+    }
+}
+
 async fn angenommen_gesehen(g: &Geraet, gruppe: &str, chat: &str) {
     g.k.synchronisieren().await.unwrap();
     assert_eq!(
