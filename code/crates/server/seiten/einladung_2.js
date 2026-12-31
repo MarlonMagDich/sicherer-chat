@@ -1,5 +1,5 @@
 // Invitation page (FE-15). The code is only in the fragment: it never reaches the server and
-// this script sends nothing. Cache busting: rename to einladung_2.js on every change.
+// this script sends nothing. Cache busting: rename to einladung_3.js on every change.
 "use strict";
 (() => {
   const treffer = /^#(kontakt|einladung)=([0-9A-Za-z-]{24,48})$/.exec(location.hash);
@@ -27,13 +27,13 @@
       : "Öffnet sich die App nicht? Tippe in mmd. chat auf „Konto erstellen“ und füge den Code ein. Er gilt nur einmal.";
   el("anleitung").hidden = false;
 
-  if (android || iphone) {
-    // Android: bound to our package, so no other app can take the code; without the app the
-    // browser stays on this page.
-    el("oeffnen").href = android
-      ? `intent://einladung/${art}/${code}#Intent;scheme=mmdchat;package=de.marlonmagdich.chat;` +
-        `S.browser_fallback_url=${encodeURIComponent(location.href)};end`
-      : `mmdchat://einladung/${art}/${code}`;
+  // Android only: bound to our package, so no other app can take the code; without the app the
+  // browser stays on this page. iPhone: any app may claim a URL scheme, and Safari does not open
+  // the app for a Universal Link to the same site, so there the code is copied by hand.
+  if (android) {
+    el("oeffnen").href =
+      `intent://einladung/${art}/${code}#Intent;scheme=mmdchat;package=de.marlonmagdich.chat;` +
+      `S.browser_fallback_url=${encodeURIComponent(location.href)};end`;
     el("oeffnen").hidden = false;
   }
   el("kopieren").addEventListener("click", async () => {

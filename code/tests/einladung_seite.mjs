@@ -52,11 +52,13 @@ try {
     assert.equal(l.ohne, false);
     assert.equal(l.breit, false, `${geraet}: overflow`);
     assert.deepEqual([l.iphone, l.android], [geraet !== "android", geraet !== "iphone"], geraet);
-    if (geraet === "iphone") assert.equal(l.oeffnen, `mmdchat://einladung/kontakt/${CODE}`);
-    if (geraet === "android") {
+    // Only Android can bind the link to our app; elsewhere no link carries the code.
+    if (geraet !== "android") {
+      assert.equal(l.oeffnen, null);
+      assert.equal(await p.evaluate((c) => [...document.links].some((a) => a.href.includes(c)), CODE), false, geraet);
+    } else {
       assert(l.oeffnen.startsWith(`intent://einladung/kontakt/${CODE}#Intent;scheme=mmdchat;package=de.marlonmagdich.chat;`));
     }
-    if (geraet === "rechner") assert.equal(l.oeffnen, null);
     if (ziel) await p.screenshot({ path: `${ziel}/einladung-${geraet}.png`, fullPage: true });
     // Without or with a broken code nothing of the fragment is shown.
     await p.goto(`${basis}/einladung#kontakt=<b>x</b>`);

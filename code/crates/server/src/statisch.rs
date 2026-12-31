@@ -28,7 +28,7 @@ const SEITEN_MIT_SKRIPT: [&str; 2] = ["/", "/einladung"];
 pub const STIL_PFAD: &str = "/seiten_2.css";
 
 /// Script of the invitation page; versioned like the stylesheet.
-pub const SKRIPT_PFAD: &str = "/einladung_1.js";
+pub const SKRIPT_PFAD: &str = "/einladung_2.js";
 
 /// Android App Links: SHA-256 of the Play **app signing** certificate (Play API
 /// `generatedApks`, docs/stores.md), not the upload key.
@@ -57,7 +57,7 @@ const IMPRESSUM: &str = include_str!("../seiten/impressum.html");
 const DATENSCHUTZ: &str = include_str!("../seiten/datenschutz.html");
 const NUTZUNGSBEDINGUNGEN: &str = include_str!("../seiten/nutzungsbedingungen.html");
 const EINLADUNG: &str = include_str!("../seiten/einladung.html");
-const SKRIPT: &str = include_str!("../seiten/einladung_1.js");
+const SKRIPT: &str = include_str!("../seiten/einladung_2.js");
 const STIL: &str = include_str!("../seiten/seiten_2.css");
 
 /// Cache-Control for content-hashed assets, API answers and everything else.

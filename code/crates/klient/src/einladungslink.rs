@@ -1,7 +1,8 @@
 //! Invite links (FE-15): `https://chat.marlonmagdich.de/einladung#kontakt=CODE` (contact) and
 //! `#einladung=CODE` (registration). The code stays in the fragment, which no browser sends to
 //! the server. Also read: the old form on the start page (`/#kontakt=…`) and the page's
-//! „In der App öffnen“ link `mmdchat://einladung/kontakt/CODE`.
+//! „In der App öffnen“ link `mmdchat://einladung/kontakt/CODE` (Android only, bound to our
+//! package; on iOS another app could claim the scheme, so the page never puts a code in it).
 
 use crate::beziehung::code_normal;
 
