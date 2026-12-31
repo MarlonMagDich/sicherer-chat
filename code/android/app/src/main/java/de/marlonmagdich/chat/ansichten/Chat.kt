@@ -140,7 +140,10 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                 LazyColumn(
                     Modifier.fillMaxSize().testTag("nachrichten"),
                     state = liste,
-                    contentPadding = PaddingValues(Tokens.Abstand.M.dp),
+                    contentPadding = PaddingValues(
+                        start = Tokens.Abstand.M.dp, top = Tokens.Abstand.M.dp, end = Tokens.Abstand.M.dp,
+                        bottom = (Tokens.Abstand.M - Tokens.Abstand.S).dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp),
                 ) {
                     if (nachrichten.isEmpty() && !modell.geladen) item(key = "geruest") { Geruest(Geruestart.BLASEN) }
@@ -165,6 +168,8 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
                             if (n.system) Systemzeile(n.text) else Blase(n, modell.istGruppe, modell)
                         }
                     }
+                    // Always there: while empty it only takes the spacing the bottom padding leaves out.
+                    item(key = "tippt") { Tippblase(app.tippende[gruppe].orEmpty(), modell.istGruppe, nachrichten.lastOrNull()?.id) }
                 }
             }
         }

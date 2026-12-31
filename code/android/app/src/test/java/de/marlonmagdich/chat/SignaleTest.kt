@@ -12,6 +12,7 @@ import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
 import de.marlonmagdich.chat.logik.Texte
 import de.marlonmagdich.chat.logik.Verlaufsende
 import de.marlonmagdich.chat.logik.Tippdrossel
+import de.marlonmagdich.chat.logik.Tipppunkte
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +73,15 @@ class SignaleTest {
         e.gescrollt(400, Verlaufsende.SPIEL)
         e.gescrollt(Verlaufsende.SPIEL, Verlaufsende.SPIEL)
         assertTrue("back at the end", e.nachziehen(1))
+    }
+
+    @Test
+    fun tipppunkte() {
+        assertEquals(0f, Tipppunkte.hoehe(0f, 0), 0.001f)
+        assertEquals(1f, Tipppunkte.hoehe(0.25f, 0), 0.001f)
+        assertEquals("rests for half the round", 0f, Tipppunkte.hoehe(0.75f, 0), 0.001f)
+        assertEquals("the second follows", 1f, Tipppunkte.hoehe(0.41f, 1), 0.001f)
+        assertTrue(Tipppunkte.hoehe(0.1f, 0) > Tipppunkte.hoehe(0.1f, 1))
     }
 
     @Test

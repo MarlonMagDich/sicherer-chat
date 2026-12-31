@@ -1,5 +1,7 @@
 package de.marlonmagdich.chat.logik
 
+import kotlin.math.cos
+import kotlin.math.PI
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,6 +52,24 @@ class Verlaufsende {
     companion object {
         /** Closer than this (dp/pt) still counts as „at the end“. */
         const val SPIEL = 48
+    }
+}
+
+/** Typing bubble (AE-27): three dots floating up one after the other. */
+object Tipppunkte {
+    const val ANZAHL = 3
+
+    /** One round of all dots. */
+    const val DAUER_MS = 1_200
+
+    /** Share of the round a dot is on its way up and down, and its delay after the previous one. */
+    private const val WEG = 0.5f
+    private const val VERSATZ = 0.16f
+
+    /** Height of dot [i] from 0 (rest) to 1 at [phase] (0–1) of the round. */
+    fun hoehe(phase: Float, i: Int): Float {
+        val p = (phase - i * VERSATZ).mod(1f)
+        return if (p >= WEG) 0f else (1 - cos(2 * PI.toFloat() * p / WEG)) / 2
     }
 }
 

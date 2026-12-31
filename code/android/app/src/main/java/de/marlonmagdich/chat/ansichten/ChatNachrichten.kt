@@ -1,5 +1,22 @@
 package de.marlonmagdich.chat.ansichten
 
+import de.marlonmagdich.chat.logik.Tipppunkte
+import de.marlonmagdich.chat.gestaltung.bewegungReduziert
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.key
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.text.style.TextAlign
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -106,6 +123,57 @@ fun Systemzeile(text: String) {
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = Tokens.Abstand.XS.dp).testTag("systemzeile"),
     )
+}
+
+/**
+ * Typing bubble at the end of the history (AE-27); empty while nobody types. The signal ends just
+ * before the message is there, so the bubble waits a moment before it fades: [letzte] (id of the
+ * last message) changes and the message takes its place at once.
+ */
+@Composable
+fun Tippblase(namen: List<String>, gruppe: Boolean, letzte: String?) {
+    var gezeigt by remember { mutableStateOf(namen) }
+    if (namen.isNotEmpty() && namen != gezeigt) gezeigt = namen
+    val ruhig = bewegungReduziert()
+    key(letzte) {
+        AnimatedVisibility(
+            namen.isNotEmpty(),
+            enter = if (ruhig) EnterTransition.None else fadeIn(tween(200)),
+            exit = if (ruhig) ExitTransition.None else fadeOut(tween(200, 250)) + shrinkVertically(tween(200, 350)),
+        ) {
+            val form = RoundedCornerShape(Tokens.RADIUS_KARTE.dp)
+            // One label, no live region: not read out again with every signal.
+            Column(
+                Modifier.padding(end = 40.dp).clearAndSetSemantics {
+                    testTag = "tippblase"
+                    contentDescription = Texte.tippt(gezeigt, true).orEmpty()
+                },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (gruppe) {
+                    Text(
+                        Texte.tippt(gezeigt, true).orEmpty(),
+                        style = Schrift.info.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Farbe.text,
+                    )
+                }
+                Row(
+                    Modifier.background(Farbe.flaeche, form).border(1.dp, Farbe.rand, form)
+                        .padding(horizontal = 14.dp, vertical = 15.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    val phase = if (ruhig) null else rememberInfiniteTransition(label = "tippen").animateFloat(
+                        0f, 1f, infiniteRepeatable(tween(Tipppunkte.DAUER_MS, easing = LinearEasing)), label = "phase",
+                    )
+                    repeat(Tipppunkte.ANZAHL) { i ->
+                        Box(
+                            Modifier.graphicsLayer { translationY = -5.dp.toPx() * (phase?.let { Tipppunkte.hoehe(it.value, i) } ?: 0f) }
+                                .size(8.dp).background(Farbe.leise, CircleShape),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Plain text with tappable web links (no Markdown interpretation). */
