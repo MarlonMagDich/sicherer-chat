@@ -131,6 +131,24 @@ public final class KontaktHinzufuegen {
         }
     }
 
+    /// Any scanned QR code (FE-16): an invite link is redeemed and never verifies, everything
+    /// else is read as the personal contact QR.
+    public func gescannt(_ text: String, ausFoto: Bool, jetzt: Date = Date()) async -> Bool {
+        guard !laeuft else { return false }
+        guard let l = einladungslinkLesen(text: text) else { return await qrGescannt(text, ausFoto: ausFoto) }
+        meldung = nil
+        fehler = nil
+        if l.art == .konto {
+            fehler = "Diese Einladung ist für ein neues Konto. Auf diesem Gerät gibt es schon eins."
+        } else if Double(l.ablaufMs) <= jetzt.timeIntervalSince1970 * 1000 {
+            fehler = "Dieser Einladungscode ist abgelaufen. Bitte deinen Kontakt um einen neuen."
+        } else if await codeEinloesen(l.code) {
+            meldung = "\(meldung ?? "") Eine Einladung verifiziert nicht: Vergleicht dafür die Sicherheitsnummer."
+            return true
+        }
+        return false
+    }
+
     public func codeEinloesen(_ eingabe: String) async -> Bool {
         var c = Codes.bereinigen(eingabe)
         if let r = c.range(of: "#kontakt=") { c = String(c[r.upperBound...]) }

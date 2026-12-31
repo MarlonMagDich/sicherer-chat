@@ -2,9 +2,11 @@ package de.marlonmagdich.chat.dienste
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,7 +19,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -116,8 +117,11 @@ fun QrScanner(gelesen: suspend (String, QrQuelle) -> Boolean) {
     val bereich = rememberCoroutineScope()
     var laeuft by remember { mutableStateOf(false) }
     var fehler by remember { mutableStateOf<String?>(null) }
+    /** Camera permission denied: offer the way into the system settings. */
+    var gesperrt by remember { mutableStateOf(false) }
     val kameraDa = remember { c.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     val erlaubnis = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        gesperrt = !ok
         if (ok) laeuft = true else fehler = "Ohne Kamerazugriff kannst du ein Foto des QR-Codes wählen. Den Zugriff kannst du in den Android-Einstellungen erlauben."
     }
     val foto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -139,22 +143,33 @@ fun QrScanner(gelesen: suspend (String, QrQuelle) -> Boolean) {
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(formFeld).semantics { contentDescription = "Kamerabild" },
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp)) {
-            if (kameraDa) {
-                Knopf(if (laeuft) "Kamera stoppen" else "Kamera starten", Modifier.weight(1f), Knopfart.ZWEIT) {
-                    fehler = null
-                    when {
-                        laeuft -> laeuft = false
-                        ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> laeuft = true
-                        else -> erlaubnis.launch(Manifest.permission.CAMERA)
-                    }
+        if (kameraDa) {
+            Knopf(if (laeuft) "Kamera stoppen" else "QR-Code scannen", Modifier.testTag("qr-scannen"), Knopfart.ZWEIT) {
+                fehler = null
+                gesperrt = false
+                when {
+                    laeuft -> laeuft = false
+                    ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> laeuft = true
+                    else -> erlaubnis.launch(Manifest.permission.CAMERA)
                 }
             }
-            Knopf("Foto wählen", Modifier.weight(1f), Knopfart.ZWEIT) {
-                foto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
+        }
+        Knopf("QR-Code aus Foto lesen", Modifier.testTag("qr-foto"), Knopfart.ZWEIT) {
+            foto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         Fehlerzeile(fehler)
+        if (gesperrt) {
+            Knopf("Android-Einstellungen öffnen", Modifier.testTag("kamera-einstellungen"), Knopfart.ZWEIT) {
+                try {
+                    c.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                } catch (_: Exception) {
+                    // No settings screen on this device: nothing to open.
+                }
+            }
+        }
     }
 }
 

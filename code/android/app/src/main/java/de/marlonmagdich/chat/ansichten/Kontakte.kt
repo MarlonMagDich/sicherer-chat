@@ -332,6 +332,16 @@ fun SicherheitsnummerKarte(modell: SicherheitsnummerModell, zustand: Kontaktzust
     }
 }
 
+/** Scanner of both ways to add a contact: reads personal QR codes and invitations (FE-16). */
+@Composable
+private fun KontaktScanner(modell: KontaktHinzufuegen) {
+    QrScanner { text, quelle ->
+        modell.gescannt(text, quelle == QrQuelle.FOTO)
+        true
+    }
+    if (modell.laeuft) Fliesstext("Bitte warten …", leise = true, klein = true)
+}
+
 /** In person by QR (port of KontaktQr.svelte). */
 @Composable
 fun KontaktQrAnsicht(app: AppModell, k: Klient) {
@@ -343,6 +353,13 @@ fun KontaktQrAnsicht(app: AppModell, k: Klient) {
         Blatt(Modifier.testTag("kontakt-qr")) {
             Titel("Persönlich hinzufügen")
             Fliesstext("Trefft ihr euch, scannt eine Person den QR-Code der anderen. Danach seid ihr gegenseitig verifiziert.")
+            // Scanner first: below the own QR code it was off the screen (FE-16).
+            Karte {
+                Kartentitel("Code deines Kontakts")
+                KontaktScanner(modell)
+                Meldungszeile(modell.meldung)
+                Fehlerzeile(modell.fehler)
+            }
             Karte {
                 Kartentitel("Mein QR-Code")
                 Fliesstext("Lass diesen Code von deinem Kontakt scannen. Er gilt 15 Minuten und nur einmal.", klein = true)
@@ -354,17 +371,6 @@ fun KontaktQrAnsicht(app: AppModell, k: Klient) {
                 }
                 Knopf("Neuen Code anzeigen", art = Knopfart.ZWEIT) { bereich.launch { modell.qrErzeugen() } }
             }
-            Karte {
-                Kartentitel("QR-Code scannen")
-                Fliesstext("Scanne den Code auf dem Gerät deines Kontakts.", klein = true)
-                QrScanner { text, quelle ->
-                    modell.qrGescannt(text, quelle == QrQuelle.FOTO)
-                    true
-                }
-                if (modell.laeuft) Fliesstext("Wird hinzugefügt …", leise = true, klein = true)
-            }
-            modell.meldung?.let { Fliesstext(it, farbe = Farbe.gut) }
-            Fehlerzeile(modell.fehler)
         }
     }
 }
@@ -399,6 +405,8 @@ fun KontaktCodeAnsicht(app: AppModell, k: Klient, vorgabe: String = "") {
     val bereich = rememberCoroutineScope()
     var eingabe by remember(vorgabe) { mutableStateOf(vorgabe) }
     var kopiert by remember { mutableStateOf<String?>(null) }
+    /** The last action was creating a code: its error belongs in the lower card. */
+    var erstellt by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Kopfzeile("Per Einladungscode")
         Blatt(Modifier.testTag("kontakt-code")) {
@@ -413,7 +421,15 @@ fun KontaktCodeAnsicht(app: AppModell, k: Klient, vorgabe: String = "") {
                 Knopf(
                     if (modell.laeuft) "Wird eingelöst …" else "Einlösen", Modifier.testTag("einloesen"),
                     aktiv = eingabe.isNotEmpty(), laeuft = modell.laeuft,
-                ) { bereich.launch { modell.codeEinloesen(eingabe) } }
+                ) {
+                    erstellt = false
+                    bereich.launch { modell.codeEinloesen(eingabe) }
+                }
+                KontaktScanner(modell)
+                if (!erstellt) {
+                    Meldungszeile(modell.meldung)
+                    Fehlerzeile(modell.fehler)
+                }
             }
             Karte {
                 Kartentitel("Eigenen Code erstellen")
@@ -448,10 +464,12 @@ fun KontaktCodeAnsicht(app: AppModell, k: Klient, vorgabe: String = "") {
                     },
                     Modifier.testTag("code-erstellen"),
                     art = Knopfart.ZWEIT, aktiv = !modell.laeuft,
-                ) { bereich.launch { modell.codeErstellen() } }
+                ) {
+                    erstellt = true
+                    bereich.launch { modell.codeErstellen() }
+                }
+                if (erstellt) Fehlerzeile(modell.fehler)
             }
-            Meldungszeile(modell.meldung)
-            Fehlerzeile(modell.fehler)
         }
     }
 }

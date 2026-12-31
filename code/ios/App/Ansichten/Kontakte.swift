@@ -214,6 +214,19 @@ struct SicherheitsnummerKarte: View {
     }
 }
 
+/// Scanner of both ways to add a contact: reads personal QR codes and invitations (FE-16).
+private struct KontaktScanner: View {
+    let modell: KontaktHinzufuegen
+
+    var body: some View {
+        QrScanner { text, quelle in
+            Task { _ = await modell.gescannt(text, ausFoto: quelle == .foto) }
+            return true
+        }
+        if modell.laeuft { Text("Bitte warten …").font(.info).foregroundStyle(Color.leise) }
+    }
+}
+
 /// In person by QR (port of KontaktQr.svelte).
 struct KontaktQrAnsicht: View {
     @Environment(AppModell.self) private var app
@@ -223,6 +236,14 @@ struct KontaktQrAnsicht: View {
         Blatt {
             Text("Persönlich hinzufügen").titel()
             Text("Trefft ihr euch, scannt eine Person den QR-Code der anderen. Danach seid ihr gegenseitig verifiziert.")
+            // Scanner first: below the own QR code it was off the screen (FE-16).
+            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
+                Text("Code deines Kontakts").font(.kartentitel)
+                KontaktScanner(modell: modell)
+                if let m = modell.meldung { Text(m).foregroundStyle(Color.gut).accessibilityIdentifier("meldung") }
+                Fehlerzeile(text: modell.fehler)
+            }
+            .karte()
             VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
                 Text("Mein QR-Code").font(.kartentitel)
                 Text("Lass diesen Code von deinem Kontakt scannen. Er gilt 15 Minuten und nur einmal.").font(.info)
@@ -233,18 +254,6 @@ struct KontaktQrAnsicht: View {
                 Button("Neuen Code anzeigen") { Task { await modell.qrErzeugen() } }.buttonStyle(.zweit)
             }
             .karte()
-            VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
-                Text("QR-Code scannen").font(.kartentitel)
-                Text("Scanne den Code auf dem Gerät deines Kontakts.").font(.info)
-                QrScanner { text, quelle in
-                    Task { _ = await modell.qrGescannt(text, ausFoto: quelle == .foto) }
-                    return true
-                }
-                if modell.laeuft { Text("Wird hinzugefügt …").font(.info).foregroundStyle(Color.leise) }
-            }
-            .karte()
-            if let m = modell.meldung { Text(m).foregroundStyle(Color.gut) }
-            Fehlerzeile(text: modell.fehler)
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await modell.qrErzeugen() }
@@ -278,6 +287,8 @@ struct KontaktCodeAnsicht: View {
     @State var modell: KontaktHinzufuegen
     @State var eingabe = ""
     @State private var kopiert: String?
+    /// The last action was creating a code: its error belongs in the lower card.
+    @State private var erstellt = false
 
     var body: some View {
         Blatt {
@@ -290,9 +301,17 @@ struct KontaktCodeAnsicht: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("kontaktcode")
                 }
-                Button(modell.laeuft ? "Wird eingelöst …" : "Einlösen") { Task { _ = await modell.codeEinloesen(eingabe) } }
-                    .buttonStyle(.haupt).disabled(modell.laeuft || eingabe.isEmpty)
-                    .accessibilityIdentifier("einloesen")
+                Button(modell.laeuft ? "Wird eingelöst …" : "Einlösen") {
+                    erstellt = false
+                    Task { _ = await modell.codeEinloesen(eingabe) }
+                }
+                .buttonStyle(.haupt).disabled(modell.laeuft || eingabe.isEmpty)
+                .accessibilityIdentifier("einloesen")
+                KontaktScanner(modell: modell)
+                if !erstellt {
+                    if let m = modell.meldung { Text(m).foregroundStyle(Color.gut).accessibilityIdentifier("meldung") }
+                    Fehlerzeile(text: modell.fehler)
+                }
             }
             .karte()
             VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
@@ -313,13 +332,13 @@ struct KontaktCodeAnsicht: View {
                     if let kopiert { Text(kopiert).font(.info).foregroundStyle(Color.gut) }
                 }
                 Button(modell.laeuft ? "Wird erstellt …" : (modell.code == nil ? "Code erstellen" : "Neuen Code erstellen")) {
+                    erstellt = true
                     Task { await modell.codeErstellen() }
                 }
                 .buttonStyle(.zweit).disabled(modell.laeuft)
+                if erstellt { Fehlerzeile(text: modell.fehler) }
             }
             .karte()
-            if let m = modell.meldung { Text(m).foregroundStyle(Color.gut).accessibilityIdentifier("meldung") }
-            Fehlerzeile(text: modell.fehler)
         }
         .navigationBarTitleDisplayMode(.inline)
     }

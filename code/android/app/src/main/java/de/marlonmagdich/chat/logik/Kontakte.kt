@@ -14,6 +14,7 @@ import uniffi.klient.Klient
 import uniffi.klient.Einladungsart
 import uniffi.klient.KontaktAnsicht
 import uniffi.klient.einladungslinkBauen
+import uniffi.klient.einladungslinkLesen
 import uniffi.klient.Kontaktzustand
 import uniffi.klient.QrPruefung
 import uniffi.klient.SicherheitsnummerAnsicht
@@ -165,6 +166,26 @@ class KontaktHinzufuegen(private val klient: Klient) {
                 fehler = Fehlertext.von(e, "Die Anfrage konnte nicht gesendet werden.")
             }
         }
+    }
+
+    /**
+     * Any scanned QR code (FE-16): an invite link is redeemed and never verifies, everything
+     * else is read as the personal contact QR.
+     */
+    suspend fun gescannt(text: String, ausFoto: Boolean, jetztMs: Long = System.currentTimeMillis()): Boolean {
+        if (laeuft) return false
+        val l = einladungslinkLesen(text) ?: return qrGescannt(text, ausFoto)
+        meldung = null
+        fehler = null
+        when {
+            l.art == Einladungsart.KONTO -> fehler = "Diese Einladung ist für ein neues Konto. Auf diesem Gerät gibt es schon eins."
+            l.ablaufMs.toLong() <= jetztMs -> fehler = "Dieser Einladungscode ist abgelaufen. Bitte deinen Kontakt um einen neuen."
+            codeEinloesen(l.code) -> {
+                meldung = "$meldung Eine Einladung verifiziert nicht: Vergleicht dafür die Sicherheitsnummer."
+                return true
+            }
+        }
+        return false
     }
 
     suspend fun codeEinloesen(eingabe: String): Boolean {

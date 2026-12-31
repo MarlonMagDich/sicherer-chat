@@ -16,6 +16,8 @@ struct QrScanner: View {
     @State private var laeuft = false
     @State private var fehler: String?
     @State private var foto: PhotosPickerItem?
+    /// Camera permission denied: offer the way into the system settings.
+    @State private var gesperrt = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Abstand.s) {
@@ -24,24 +26,35 @@ struct QrScanner: View {
                     if gelesen(text, .kamera) { laeuft = false }
                 } fehlgeschlagen: {
                     laeuft = false
-                    fehler = "Die Kamera ließ sich nicht öffnen. Du kannst stattdessen ein Foto des QR-Codes wählen."
+                    gesperrt = AVCaptureDevice.authorizationStatus(for: .video) == .denied
+                    fehler = gesperrt
+                        ? "Ohne Kamerazugriff kannst du ein Foto des QR-Codes wählen. Den Zugriff kannst du in den iPhone-Einstellungen erlauben."
+                        : "Die Kamera ließ sich nicht öffnen. Du kannst stattdessen ein Foto des QR-Codes wählen."
                 }
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.radius))
                 .accessibilityLabel("Kamerabild")
             }
-            HStack(spacing: Tokens.Abstand.s) {
-                if KameraVorschau.verfuegbar {
-                    Button(laeuft ? "Kamera stoppen" : "Kamera starten") {
-                        fehler = nil
-                        laeuft.toggle()
-                    }
-                    .buttonStyle(.zweit)
+            if KameraVorschau.verfuegbar {
+                Button(laeuft ? "Kamera stoppen" : "QR-Code scannen") {
+                    fehler = nil
+                    gesperrt = false
+                    laeuft.toggle()
                 }
-                PhotosPicker("Foto wählen", selection: $foto, matching: .images)
-                    .buttonStyle(.zweit)
+                .buttonStyle(.zweit)
+                .accessibilityIdentifier("qr-scannen")
             }
+            PhotosPicker("QR-Code aus Foto lesen", selection: $foto, matching: .images)
+                .buttonStyle(.zweit)
+                .accessibilityIdentifier("qr-foto")
             Fehlerzeile(text: fehler)
+            if gesperrt {
+                Button("iPhone-Einstellungen öffnen") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .buttonStyle(.zweit)
+                .accessibilityIdentifier("kamera-einstellungen")
+            }
         }
         .onChange(of: foto) { _, neu in
             guard let neu else { return }
