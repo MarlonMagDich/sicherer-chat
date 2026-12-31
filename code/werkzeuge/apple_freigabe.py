@@ -69,7 +69,7 @@ def urteil(laeufe, gleich):
 
 
 def entscheide(nebenzweig, laeufe_von, gleich, marken=()):
-    """laeufe_von(workflow) -> runs of all commits, newest first;
+    """laeufe_von(workflow) -> runs that count, of all commits, newest first;
     marken: names of start marks already set for these iOS inputs -> (state, [text])
 
     Outside main only Android-Tests decides (D-42): `android.yml` is the Play release and runs only on main."""
@@ -122,9 +122,14 @@ def gleicher_stand(commit, wurzel):
     return gleich
 
 
-def laeufe_von(workflow):
-    basis = f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs?per_page=100"
-    return seiten(lambda n: gh(f"{basis}&page={n}")["workflow_runs"])
+def laeufe_von(nebenzweig):
+    """On main only runs on main count: only their end starts the check again (`workflow_run` in ios.yml)."""
+    zweig = "" if nebenzweig else "&branch=main"
+
+    def laeufe(workflow):
+        basis = f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs?per_page=100{zweig}"
+        return seiten(lambda n: gh(f"{basis}&page={n}")["workflow_runs"])
+    return laeufe
 
 
 def seiten(hole):
@@ -204,7 +209,7 @@ def main():
         marken = set()
         if not a.eintrag:
             marken = gesetzte_marken(gleiche_ios_staende(commit, wurzel), a.markieren) & sperrende_marken(nur_tests)
-        stand, texte = entscheide(a.nebenzweig, laeufe_von, gleicher_stand(commit, wurzel), marken)
+        stand, texte = entscheide(a.nebenzweig, laeufe_von(a.nebenzweig), gleicher_stand(commit, wurzel), marken)
         print("\n".join(f"- {t}" for t in texte))
     print(f"\n{MELDUNG[stand]}")
     start = stand == LOS and not a.trocken

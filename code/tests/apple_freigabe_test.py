@@ -17,8 +17,8 @@ sys.path.insert(0, str(SKRIPT.parent))
 import apple_freigabe as af  # noqa: E402
 
 
-def lauf(sha, conclusion="success", status="completed"):
-    return {"id": 1, "head_sha": sha, "status": status, "conclusion": conclusion}
+def lauf(sha, conclusion="success", status="completed", zweig="main"):
+    return {"id": 1, "head_sha": sha, "head_branch": zweig, "status": status, "conclusion": conclusion}
 
 
 # --- Decision: commit "neu"; "gleich" has the same Android state, "alt" another one ---
@@ -120,6 +120,8 @@ elif "/statuses/" in ziel:
     print("{}")
 else:
     laeufe = daten["laeufe"].get(ziel.split("/workflows/")[1].split("/")[0], [])
+    if m := re.search("branch=(\\w+)", ziel):
+        laeufe = [x for x in laeufe if x["head_branch"] == m[1]]
     if not ziel.endswith("&page=1"):
         laeufe = []
     print(json.dumps({"workflow_runs": laeufe}))
@@ -216,6 +218,15 @@ with tempfile.TemporaryDirectory() as tmp:
         assert starte(21, automatisch=False)[:2] == (1, False)
     laeufe([rot], [ok])
     assert starte(21, automatisch=False, NEBENZWEIG="true")[:2] == (1, False)
+
+    # Main: a newer run with the same Android state on a side branch does not count, its end would start no new
+    # check (`workflow_run` listens to main only). A side branch counts its own runs.
+    for fremd in (lauf(basis, None, "in_progress", "zweig"), lauf(basis, "failure", zweig="zweig")):
+        laeufe([fremd, ok], [ok])
+        assert starte(22, TROCKEN="true")[0] == 0 and "Freigabe für Apple" in starte(22, TROCKEN="true")[2]
+        assert starte(22, automatisch=False, NEBENZWEIG="true")[:2] == (1, False)
+    laeufe([lauf(basis, zweig="zweig")], [ok])
+    assert starte(22)[:2] == (1, False)
 
     # Shared, vendored or unknown files: Android has to run again.
     vorher = git("rev-parse", "HEAD")
