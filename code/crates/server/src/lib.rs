@@ -375,23 +375,33 @@ impl Zustand {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Health check (D-45): the database can be read. Waits at most `DB_WARTEZEIT` for the
-    /// connection, without blocking a server thread; the error text is for the log only.
+    /// Health check (D-45): the database can be read. Takes at most `DB_WARTEZEIT` in total,
+    /// whether the connection, the file lock or the disk is slow; the queries run off the async
+    /// workers and hold the connection only while reading. The error text is for the log only.
     pub async fn db_pruefen(&self) -> Result<(), String> {
         let ende = tokio::time::Instant::now() + DB_WARTEZEIT;
-        loop {
-            // The guard is gone at the end of this statement, before the await below.
-            match self.db.try_lock() {
-                Ok(c) => return db::lesbar(&c).map_err(|e| e.to_string()),
-                Err(TryLockError::Poisoned(e)) => {
-                    return db::lesbar(&e.into_inner()).map_err(|e| e.to_string());
-                }
-                Err(TryLockError::WouldBlock) => {}
+        while tokio::time::Instant::now() < ende {
+            let z = self.clone();
+            let versuch = tokio::task::spawn_blocking(move || z.db_versuch());
+            match tokio::time::timeout_at(ende, versuch).await {
+                Ok(Ok(Ok(true))) => return Ok(()),
+                Ok(Ok(Ok(false))) => {}
+                Ok(Ok(Err(e))) => return Err(e.to_string()),
+                Ok(Err(e)) => return Err(e.to_string()),
+                Err(_) => break,
             }
-            if tokio::time::Instant::now() >= ende {
-                return Err("connection busy".into());
-            }
-            tokio::time::sleep(DB_ABSTAND).await;
+            let weiter = tokio::time::Instant::now() + DB_ABSTAND;
+            tokio::time::sleep_until(weiter.min(ende)).await;
+        }
+        Err("busy".into())
+    }
+
+    /// One read without waiting for a lock; `false` if the connection or the file is busy.
+    fn db_versuch(&self) -> rusqlite::Result<bool> {
+        match self.db.try_lock() {
+            Ok(c) => db::lesbar(&c),
+            Err(TryLockError::Poisoned(e)) => db::lesbar(&e.into_inner()),
+            Err(TryLockError::WouldBlock) => Ok(false),
         }
     }
 

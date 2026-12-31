@@ -240,6 +240,39 @@ mod tests {
         assert_eq!(gesundheit(&z).await, gesund());
     }
 
+    /// Another process locks the database file. Rollback journal, because WAL readers do not
+    /// wait for a writer. Single-threaded runtime as above.
+    #[tokio::test]
+    async fn gesundheit_wartet_begrenzt_auf_die_dateisperre() {
+        use std::time::{Duration, Instant};
+        let ordner = tempfile::tempdir().unwrap();
+        let pfad = ordner.path().join("chat.db");
+        let conn = server::db::oeffnen(&pfad).unwrap();
+        conn.execute_batch("PRAGMA journal_mode = DELETE").unwrap();
+        let z = Zustand::neu(Konfig::default(), conn, Arc::new(SystemUhr));
+        let fremd = rusqlite::Connection::open(&pfad).unwrap();
+        fremd.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let start = Instant::now();
+        let nebenher = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            start.elapsed()
+        };
+        let (antwort, nebenher) = tokio::join!(gesundheit(&z), nebenher);
+        let dauer = start.elapsed();
+        assert_eq!(antwort, krank());
+        assert!(dauer >= Duration::from_secs(2), "{dauer:?}");
+        assert!(dauer < Duration::from_millis(2900), "{dauer:?}");
+        assert!(nebenher < Duration::from_secs(1), "{nebenher:?}");
+        fremd.execute_batch("COMMIT").unwrap();
+        assert_eq!(gesundheit(&z).await, gesund());
+        // All other queries still wait for a lock as before.
+        let warten: i64 = z
+            .db()
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(warten, 5000);
+    }
+
     #[tokio::test]
     async fn keine_tor_vorgabe_mehr() {
         // D-34: Tor is always on in the apps; the BA-20 flag endpoint is gone (old builds

@@ -4,11 +4,15 @@
 //! as SHA-256 hashes.
 
 use std::path::Path;
+use std::time::Duration;
 
 use rusqlite::Connection;
 
 /// Seconds per day; all stored times are `secs / TAG`.
 pub const TAG: u64 = 86_400;
+
+/// How long a query waits for a lock another process holds on the database file.
+const SPERRE_WARTEN: Duration = Duration::from_secs(5);
 
 /// Day number of a unix time in seconds.
 pub fn tag(sekunden: u64) -> i64 {
@@ -274,8 +278,9 @@ fn einrichten(conn: &Connection) -> rusqlite::Result<()> {
     // the hourly cleanup forces one, so deleted ciphertext does not linger in `chat.db-wal`.
     conn.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;
-         PRAGMA busy_timeout = 5000; PRAGMA journal_size_limit = 0;",
+         PRAGMA journal_size_limit = 0;",
     )?;
+    conn.busy_timeout(SPERRE_WARTEN)?;
     migrieren(conn)
 }
 
@@ -318,9 +323,15 @@ pub fn migrieren_bis(conn: &Connection, bis: usize) -> rusqlite::Result<()> {
 }
 
 /// Reads from the database file (health check, D-45). A bare `SELECT 1` would never touch the
-/// file; an empty table is fine.
-pub fn lesbar(conn: &Connection) -> rusqlite::Result<()> {
-    conn.query_row("SELECT EXISTS(SELECT 1 FROM einstellungen)", [], |_| Ok(()))
+/// file; an empty table is fine. Never waits for a file lock: `false` if another process holds it.
+pub fn lesbar(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.busy_timeout(Duration::ZERO)?;
+    let ergebnis = conn.query_row("SELECT EXISTS(SELECT 1 FROM einstellungen)", [], |_| Ok(()));
+    conn.busy_timeout(SPERRE_WARTEN)?;
+    match ergebnis {
+        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => Ok(false),
+        sonst => sonst.map(|()| true),
+    }
 }
 
 /// Reads a setting from `einstellungen`.
