@@ -47,6 +47,13 @@ assert stand([lauf("gleich"), lauf("neu", "failure")], gruen) == af.LOS  # green
 assert stand([lauf("alt", "failure"), lauf("gleich")], gruen) == af.LOS  # red for other inputs does not count
 assert stand([lauf("neu", None, "queued")], [lauf("neu", "failure")]) == af.ROT  # red beats waiting
 
+# The summary and the CLI help are German (T02).
+for ergebnis, text in (("success", "erfolgreich"), ("failure", "fehlgeschlagen"), ("cancelled", "abgebrochen"),
+                       ("new_value", "unbekanntes Ergebnis")):
+    assert af.urteil([lauf("neu", ergebnis)], lambda sha: True)[1].endswith(f": {text}")
+hilfe = subprocess.run([sys.executable, SKRIPT, "--help"], capture_output=True, text=True, check=True).stdout
+assert hilfe.startswith("Aufruf: ") and not re.search(r"usage|options|show this|\b(the|start without|only)\b", hilfe), hilfe
+
 # Start marks: once per state; red stays red.
 assert stand(gruen, gruen, marken={af.MARKE}) == af.GESTARTET
 assert stand([lauf("neu", "failure")], gruen, marken={af.MARKE}) == af.ROT

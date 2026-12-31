@@ -38,6 +38,11 @@ MELDUNG = {
 }
 MARKE, MARKE_TESTS = "apple", "apple-tests"  # commit statuses: start with TestFlight / tests only
 GRUND_MIN = 10
+ERGEBNIS = {  # run conclusions of GitHub, as shown in the summary
+    "success": "erfolgreich", "failure": "fehlgeschlagen", "cancelled": "abgebrochen", "skipped": "übersprungen",
+    "timed_out": "Zeit überschritten", "action_required": "wartet auf Zustimmung", "neutral": "neutral",
+    "stale": "veraltet", "startup_failure": "Start fehlgeschlagen",
+}
 
 
 # --- Decision (no GitHub or git access) ---
@@ -59,7 +64,7 @@ def urteil(laeufe, gleich):
     ort = f"Lauf {lauf['id']} ({lauf['head_sha'][:7]})"
     if lauf["status"] != "completed":
         return WARTET, f"{ort} läuft noch"
-    return (LOS if lauf["conclusion"] == "success" else ROT), f"{ort}: {lauf['conclusion']}"
+    return (LOS if lauf["conclusion"] == "success" else ROT), f"{ort}: {ERGEBNIS.get(lauf['conclusion'], 'unbekanntes Ergebnis')}"
 
 
 def entscheide(nebenzweig, laeufe_von, gleich, marken=()):
@@ -172,17 +177,26 @@ def ausgabe(**werte):
             f.writelines(f"{k}={v}\n" for k, v in werte.items())
 
 
+class Hilfe(argparse.HelpFormatter):
+    def add_usage(self, usage, actions, groups, prefix=None):
+        super().add_usage(usage, actions, groups, "Aufruf: " if prefix is None else prefix)
+
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--commit", required=True)
-    p.add_argument("--nebenzweig", action="store_true", help="not main: tests only, only Android-Tests has to be green")
-    p.add_argument("--nur-tests", action="store_true", help="start without TestFlight")
-    p.add_argument("--automatisch", action="store_true", help="started by an event: waiting/already started is no failure")
-    p.add_argument("--eintrag", action="store_true", help="listing upload: skips only the check for an earlier start")
-    p.add_argument("--uebergehen", default="", metavar="REASON", help="skip the whole check, manual starts only")
-    p.add_argument("--trocken", action="store_true", help="only show the decision, never start or mark")
-    p.add_argument("--markieren", metavar="RUN_URL", help="mark the start as a commit status")
-    a = p.parse_args()
+    parser = argparse.ArgumentParser(
+        add_help=False, formatter_class=Hilfe,
+        description="Prüft vor jedem Apple-Start, ob Android für diesen Stand grün ist. Braucht ein angemeldetes `gh`.")
+    p = parser.add_argument_group("Optionen")
+    p.add_argument("-h", "--help", action="help", help="diese Hilfe zeigen")
+    p.add_argument("--commit", required=True, help="zu prüfender Commit")
+    p.add_argument("--nebenzweig", action="store_true", help="nicht main: nur Tests, nur Android-Tests muss grün sein")
+    p.add_argument("--nur-tests", action="store_true", help="Start ohne TestFlight")
+    p.add_argument("--automatisch", action="store_true", help="Start durch ein Ereignis: Warten/schon gestartet ist kein Fehler")
+    p.add_argument("--eintrag", action="store_true", help="Store-Eintrag hochladen: lässt nur die Prüfung auf einen früheren Start aus")
+    p.add_argument("--uebergehen", default="", metavar="GRUND", help="ganze Prüfung auslassen, nur beim Start von Hand")
+    p.add_argument("--trocken", action="store_true", help="nur die Entscheidung zeigen, nichts starten oder markieren")
+    p.add_argument("--markieren", metavar="LAUF_URL", help="Start als Commit-Status vermerken")
+    a = parser.parse_args()
 
     grund = " ".join(a.uebergehen.split())
     if grund and a.automatisch:
