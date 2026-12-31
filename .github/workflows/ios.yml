@@ -3,11 +3,25 @@
 # and screenshots are uploaded only on manual dispatch with `eintrag: true` (never submitted for review).
 # Secrets come from the vault via code/werkzeuge/github-secrets.sh: APPLE_TEAM_ID, ASC_KEY_ID,
 # ASC_ISSUER_ID, ASC_KEY_P8. Without them the job stops after the checks with a notice.
-# The only Apple entry point (D-42), started by hand: `freigabe` (Linux) checks that Android is green for
-# this commit, then iOS tests, then TestFlight (main only). Automatic starts come with BA-36.
+# The only Apple entry point (D-42, BA-36): `freigabe` (Linux) checks that Android is green, then iOS tests,
+# then TestFlight (main only). Starts by itself after the Android workflows on main and on iOS-only pushes to
+# main, always for the tip of main and once per iOS state (commit status `apple`). By hand: same check;
+# `uebergehen` with a reason skips it, `trocken` only shows the decision.
+# This file stays the entry point: its run number is the TestFlight build number.
 name: iOS
 
 on:
+  workflow_run:
+    workflows: [Android, Android-Tests]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: # NUR_IOS in code/werkzeuge/apple_freigabe.py
+      - "code/ios/**"
+      - "code/build/ios*"
+      - ".github/workflows/ios.yml"
+      - ".github/workflows/ios-tests.yml"
   workflow_dispatch:
     inputs:
       nur_tests:
@@ -15,50 +29,80 @@ on:
         type: boolean
         default: false
       eintrag:
-        description: "Also upload listing texts and screenshots (fastlane deliver, no submission)"
+        description: "Also upload listing texts and screenshots (fastlane deliver, no submission); starts again for a state already started"
+        type: boolean
+        default: false
+      uebergehen:
+        description: "Skip the check (Android green, not started yet): written reason, at least 10 characters"
+        type: string
+        default: ""
+      trocken:
+        description: "Dry run: only show the decision, start nothing"
         type: boolean
         default: false
 
 permissions:
   contents: read
 
-concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   freigabe:
+    # Own repository only. A skipped gate starts nothing: every job below needs its output.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # One check at a time per branch (automatic starts always judge main), so two Android workflows that
+    # finish together start Apple once. The newest waiting check replaces older ones.
+    concurrency:
+      group: ios-freigabe-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
+      statuses: write # start mark `apple` / `apple-tests`
+    outputs:
+      start: ${{ steps.pruefung.outputs.start }}
+      commit: ${{ steps.pruefung.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || 'refs/heads/main' }}
           fetch-depth: 0
 
-      - name: Android green for this commit?
+      - name: Android green, not started yet?
+        id: pruefung
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ github.sha }}
+          AUTOMATISCH: ${{ github.event_name != 'workflow_dispatch' }}
           NEBENZWEIG: ${{ github.ref != 'refs/heads/main' }}
+          NUR_TESTS: ${{ inputs.nur_tests || false }}
+          EINTRAG: ${{ inputs.eintrag || false }}
+          TROCKEN: ${{ inputs.trocken || false }}
+          UEBERGEHEN: ${{ inputs.uebergehen }}
+          LAUF: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -o pipefail
-          if [ "$NEBENZWEIG" = true ]; then zweig=(--nebenzweig); else zweig=(); fi
-          python3 code/werkzeuge/apple_freigabe.py --commit "$COMMIT" "${zweig[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          args=(--commit HEAD --markieren "$LAUF" "--uebergehen=$UEBERGEHEN")
+          [ "$AUTOMATISCH" != true ] || args+=(--automatisch)
+          [ "$NEBENZWEIG" != true ] || args+=(--nebenzweig)
+          [ "$NUR_TESTS" != true ] || args+=(--nur-tests)
+          [ "$EINTRAG" != true ] || args+=(--eintrag)
+          [ "$TROCKEN" != true ] || args+=(--trocken)
+          python3 code/werkzeuge/apple_freigabe.py "${args[@]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   tests:
     needs: freigabe
+    if: ${{ needs.freigabe.outputs.start == 'true' }}
     uses: ./.github/workflows/ios-tests.yml
     with:
-      commit: ${{ github.sha }}
+      commit: ${{ needs.freigabe.outputs.commit }}
 
   testflight:
     needs: [freigabe, tests]
-    if: ${{ !inputs.nur_tests && github.ref == 'refs/heads/main' }}
+    if: ${{ needs.freigabe.outputs.start == 'true' && !inputs.nur_tests && github.ref == 'refs/heads/main' }}
     runs-on: macos-15
+    concurrency: # one at a time, the newest waiting one wins
+      group: ios-testflight
+      cancel-in-progress: false
     timeout-minutes: 120
     defaults:
       run:
@@ -75,7 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.freigabe.outputs.commit }}
 
       - name: Secrets present?
         id: zugang

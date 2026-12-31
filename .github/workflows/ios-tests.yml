@@ -16,9 +16,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
+concurrency: # one at a time per branch, the newest waiting one wins
   group: ios-tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   ui:
