@@ -381,15 +381,21 @@ async fn tippen_wird_nie_gespeichert() {
         .await
         .unwrap();
     bert.k.abholen(chat.clone()).await.unwrap();
-    let zeilen = || -> i64 {
+    // Deposits ever made in group mailboxes: unlike the row count this ignores rows that the
+    // server deletes in the background once every device has acknowledged them (FE-17).
+    let einwuerfe = || -> i64 {
         s.z.db()
-            .query_row("SELECT COUNT(*) FROM nachrichten", [], |r| r.get(0))
+            .query_row(
+                "SELECT SUM(naechste_seq) FROM gruppen_postfaecher",
+                [],
+                |r| r.get(0),
+            )
             .unwrap()
     };
-    let vorher = zeilen();
+    let vorher = einwuerfe();
     bert.k.tippen(chat.clone(), true).await.unwrap();
     assert!(bis(|| async { !anna.k.tippt_gerade(chat.clone()).is_empty() }).await);
-    assert_eq!(zeilen(), vorher, "tippt never reaches the mailbox table");
+    assert_eq!(einwuerfe(), vorher, "tippt never reaches the mailbox table");
     // A later regular fetch shows no trace of it.
     anna.k.abholen(chat.clone()).await.unwrap();
     assert_eq!(anna.k.nachrichten(chat.clone()).await.unwrap().len(), 1);
