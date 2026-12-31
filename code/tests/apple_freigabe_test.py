@@ -4,6 +4,7 @@ repo and the real gate step of ios.yml. No network."""
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,17 @@ def ablauf(name):  # noqa: E302
 
 for w in (af.TESTS, af.RELEASE):
     assert set(ablauf(w)[1]["push"]["paths"]) == set(af.ANDROID[w]), w
+# Every build script an Android workflow uses, also through other scripts, is in its list.
+for w in af.ANDROID:
+    offen, gesehen = [f".github/workflows/{w}"], set()
+    while offen:
+        datei = offen.pop()
+        gesehen.add(datei)
+        assert af.passt(datei, af.ANDROID[w]), (w, datei)
+        text = "\n".join(z for z in (WURZEL / datei).read_text().splitlines() if not z.lstrip().startswith("#"))
+        benutzt = re.findall(r"bash (?:\.\./)?((?:build|tests|werkzeuge)/[\w./-]+)|file: code/(\S+)", text)
+        offen += {f"code/{a or b}" for a, b in benutzt} - gesehen
+    assert {"code/build/android.sh", "code/build/bindings.sh"} <= gesehen, w
 ios, an = ablauf("ios.yml")
 assert set(an["push"]["paths"]) == set(af.NUR_IOS) and an["push"]["branches"] == ["main"]
 assert an["workflow_run"] == {"workflows": [ablauf(af.RELEASE)[0]["name"], ablauf(af.TESTS)[0]["name"]],
@@ -203,12 +215,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert starte(9)[:2] == (0, True)  # tests alone do not block TestFlight
     assert starte(10)[:2] == (0, False)
 
-    # iOS change together with the checks of the Apple start (one push, no Android run): starts as well.
-    for datei in af.APPLE_PRUEFUNG:
-        assert (WURZEL / datei).is_file() and not any(af.passt(datei, af.ANDROID[w]) for w in af.ANDROID), datei
-        commit(datei, SKRIPT.read_text() + "# new\n" if datei.endswith("apple_freigabe.py") else None)
-    commit("code/ios/b.swift")
-    assert starte(20)[:2] == (0, True)
+    # iOS change together with files that start no Android run (one push): Apple starts, nothing waits for Android.
+    for nr, datei in enumerate(("code/tests/pruefen.sh", "code/tests/apple_freigabe_test.py", "code/werkzeuge/neu.sh",
+                                "projekt.yaml")):
+        assert not any(af.passt(datei, af.ANDROID[w]) for w in af.ANDROID), datei
+        commit(datei)
+        commit("code/ios/b.swift", str(nr))
+        assert starte(30 + nr)[:2] == (0, True), datei
 
     # Side branch: a red or running Play release on main does not matter, Android-Tests does.
     commit("code/ios/c.swift")
@@ -228,10 +241,9 @@ with tempfile.TemporaryDirectory() as tmp:
     laeufe([lauf(basis, zweig="zweig")], [ok])
     assert starte(22)[:2] == (1, False)
 
-    # Shared, vendored or unknown files: Android has to run again.
+    # Shared or vendored files: Android has to run again.
     vorher = git("rev-parse", "HEAD")
-    for datei in ("code/crates/b.rs", "code/vendor/a.rs", "code/Cargo.toml", "code/tests/pruefen.sh",
-                  "code/build/neu.sh", "projekt.yaml"):
+    for datei in ("code/crates/b.rs", "code/vendor/a.rs", "code/Cargo.toml", "code/build/bindings.sh"):
         neu = commit(datei)
         laeufe([lauf(vorher)], [lauf(vorher)])
         r = starte(11)

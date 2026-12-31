@@ -2,8 +2,8 @@
 """Gate before every macOS job (D-42, FE-11, BA-36): Apple starts only if Android is green, once per state.
 
 Per required Android workflow the newest run with the same Android state decides: a run of the commit itself or
-of one that differs only in files that workflow does not build (iOS files, checks of the Apple start, project
-notes, inputs of the other Android workflow only). Unknown files need their own Android run.
+of one that differs in no file that starts this workflow (its path triggers, ANDROID). So a push that starts no
+Android run never waits for one.
 Exit 0: start (`start=true`), or on automatic starts nothing to do yet/any more (`start=false`). Exit 1: refused.
 Needs `gh` (GH_TOKEN: actions read, statuses write for --markieren) and a full git history."""
 import argparse
@@ -27,11 +27,6 @@ ANDROID = {
 }
 NUR_IOS = ("code/ios/**", "code/build/ios*", ".github/workflows/ios.yml", ".github/workflows/ios-tests.yml")
 IOS = (*GEMEINSAM, *NUR_IOS, "code/build/testumgebung.sh")
-# Project notes: neither built nor checked (the Werkstatt commits a status after every run).
-NOTIZEN = ("docs/**", "bauabschnitte/**", "fehler/**", "aenderungen/**", "aufgaben/**", "ideen/**", "code/README.md")
-# Tools and checks of the Apple start itself; no Android workflow uses them.
-APPLE_PRUEFUNG = ("code/werkzeuge/apple_freigabe.py", "code/tests/apple_freigabe_test.py",
-                  "code/tests/apple_start_pruefen.py")
 
 LOS, WARTET, ROT, FEHLT, GESTARTET = "los", "wartet", "rot", "fehlt", "gestartet"
 MELDUNG = {
@@ -52,9 +47,8 @@ def passt(datei, muster):
 
 
 def ohne_belang(workflow, dateien):
-    """True if none of the changed files can change the result of this Android workflow."""
-    andere = {m for w, liste in ANDROID.items() if w != workflow for m in liste} - set(ANDROID[workflow])
-    return all(passt(d, (*NUR_IOS, *APPLE_PRUEFUNG, *NOTIZEN, *andere)) for d in dateien)
+    """True if none of the changed files is an input of this Android workflow (would start it)."""
+    return not any(passt(d, ANDROID[workflow]) for d in dateien)
 
 
 def urteil(laeufe, gleich):

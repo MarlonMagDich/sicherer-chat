@@ -196,9 +196,8 @@ entry `pruefkontakt`); check with `… status`; after the review decision `… s
 - An App Store Connect app record cannot be created with the API key; it was created by hand (AU-04).
 - `.github/workflows/ios.yml` (macos-15): the only Apple entry point (D-42, BA-36). Order: job `freigabe` (Linux) → iOS tests → TestFlight.
   - Starts by itself on main when `Android` or `Android-Tests` finishes and on pushes with iOS files, always for the tip
-    of main. `freigabe` lets it through only if the newest run of each is green, counting runs of the commit and of those
-    whose differences that workflow does not build (iOS files, checks of the Apple start, project notes); any other file,
-    also under `code/tests/` or `code/werkzeuge/`, needs a new Android run. Android still running: nothing starts, the check repeats when it finishes. Red or missing: run is red.
+    of main. `freigabe` lets it through only if the newest run of each on main is green, counting runs of the commit and
+    of those that differ in no file that starts that workflow (its `paths`). Android still running: nothing starts, the check repeats when it finishes. Red or missing: run is red.
   - Once per state: the commit status `apple` (`apple-tests` for tests alone) marks the start; no second start until an
     iOS input changes. Repeat a failed or unassigned macOS job with `gh run rerun <id> --failed`, not with a new start.
   - By hand (`gh workflow run ios.yml --ref main -f …`), same check: `nur_tests=true` stops after the tests (always so
