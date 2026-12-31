@@ -1,24 +1,22 @@
 #!/usr/bin/env bash
-# Installs/updates the daily backup timer on the LXC (called by `nach_deploy`, BA-11 T06).
+# Runs on the LXC before every rollout (`nach_deploy` in projekt.yaml, BA-43): dumps the DB for the
+# rollback, before the new server migrates it; a failure stops the deploy. No backups of our own (PBS only).
 set -euo pipefail
 cd "$(dirname "$0")"
 command -v sqlite3 >/dev/null || { echo "sqlite3 missing on the LXC" >&2; exit 1; }
-# The sandboxed unit (ProtectSystem=strict, ReadWritePaths) does not start without this directory.
-install -d -m 700 /var/backups/sicherer-chat
-changed=0
-for u in sicherer-chat-backup.service sicherer-chat-backup.timer; do
-	if ! cmp -s "systemd/$u" "/etc/systemd/system/$u"; then
-		install -m 644 "systemd/$u" "/etc/systemd/system/$u"
-		changed=1
-	fi
-done
-if ((changed)); then systemctl daemon-reload; fi
-systemctl enable --now sicherer-chat-backup.timer >/dev/null 2>&1
-echo "Backup timer active: $(systemctl is-active sicherer-chat-backup.timer)"
-# Backup before every rollout (runs before the new server migrates the DB); a failure stops the deploy.
-systemctl start sicherer-chat-backup.service || {
-	journalctl -u sicherer-chat-backup.service -n 5 --no-pager -o cat >&2
-	echo "Backup failed, rollout stopped" >&2
+# Remove the daily backup timer of BA-11.
+units=(sicherer-chat-backup.timer sicherer-chat-backup.service)
+if [[ -e "/etc/systemd/system/${units[0]}" || -e "/etc/systemd/system/${units[1]}" ]]; then
+	systemctl disable --now "${units[0]}"
+	rm -f "${units[@]/#//etc/systemd/system/}" /var/lib/systemd/timers/stamp-sicherer-chat-backup.timer
+	systemctl daemon-reload
+	echo "Daily backup timer removed"
+fi
+# Age limit of the dump, enforced by the system's daily tmpfiles cleanup.
+install -m 644 tmpfiles.d/sicherer-chat.conf /etc/tmpfiles.d/sicherer-chat.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/sicherer-chat.conf
+systemctl is-active --quiet systemd-tmpfiles-clean.timer || {
+	echo "systemd-tmpfiles-clean.timer is not active: dumps would never expire, rollout stopped" >&2
 	exit 1
 }
-echo "Backup before rollout: $(ls -1t /var/backups/sicherer-chat/chat-*.db 2>/dev/null | head -n 1)"
+bash ./backup.sh || { echo "Dump failed, rollout stopped" >&2; exit 1; }
