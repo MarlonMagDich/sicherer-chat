@@ -14,7 +14,12 @@ struct Wurzel: View {
             case .willkommen:
                 Willkommen()
             case .registrieren:
-                if let k = app.klient { RegistrierenAnsicht(modell: Registrierung(klient: k, einladung: app.links.konto?.code ?? "")) }
+                if let k = app.klient {
+                    RegistrierenAnsicht(modell: Registrierung(klient: k, einladung: app.links.konto?.code ?? "", linkAktuell: { [app] in
+                        app.links.pruefen()
+                        return app.links.konto?.code
+                    }))
+                }
             case .koppeln:
                 if let k = app.klient { KoppelnAnsicht(klient: k) }
             case .gesperrt:

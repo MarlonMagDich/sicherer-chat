@@ -91,7 +91,12 @@ private fun Phasenansicht(app: AppModell, phase: AppModell.Phase) {
         AppModell.Phase.Willkommen -> Willkommen(app)
         AppModell.Phase.Registrieren -> if (k != null) {
             val konto = app.links.konto?.code
-            val modell = remember(k) { Registrierung(k, bereich, konto.orEmpty()) }
+            val modell = remember(k) {
+                Registrierung(k, bereich, konto.orEmpty()) {
+                    app.links.pruefen()
+                    app.links.konto?.code
+                }
+            }
             LaunchedEffect(konto) { modell.linkUebernehmen(konto) }
             RegistrierenAnsicht(app, modell)
         }

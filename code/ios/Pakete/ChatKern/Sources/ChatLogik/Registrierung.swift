@@ -66,8 +66,12 @@ public final class Registrierung {
     private let klient: Klient
     private var pruefAuftrag: Task<Void, Never>?
 
-    public init(klient: Klient, einladung: String = "") {
+    /// Checks the waiting invite link now and returns its code; nil = expired (FE-15).
+    private let linkAktuell: (@MainActor () -> String?)?
+
+    public init(klient: Klient, einladung: String = "", linkAktuell: (@MainActor () -> String?)? = nil) {
         self.klient = klient
+        self.linkAktuell = linkAktuell
         self.einladung = einladung
         ausLink = einladung.isEmpty ? nil : einladung
         vorschlag = passphraseErzeugen()
@@ -85,6 +89,13 @@ public final class Registrierung {
             if schritt == .abfrage, !laeuft { schritt = .formular }
         }
         ausLink = code
+    }
+
+    /// Before every step that uses the code: false = the code from the link expired and was removed.
+    private func linkGilt() -> Bool {
+        guard let linkAktuell, let alt = ausLink, einladung == alt else { return true }
+        linkUebernehmen(linkAktuell())
+        return ausLink != nil
     }
 
     public var nameNormal: String { name.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -117,7 +128,7 @@ public final class Registrierung {
 
     /// „Weiter“ in the form: fresh questions.
     public func zurAbfrage() {
-        guard weiterMoeglich else { return }
+        guard weiterMoeglich, linkGilt() else { return }
         fehler = nil
         abfrage = Abfrage(vorschlag)
         antworten = [:]
@@ -131,7 +142,7 @@ public final class Registrierung {
 
     /// „Prüfen und Konto erstellen“: true when the account exists (store unlocked).
     public func pruefenUndErstellen() async -> Bool {
-        guard let abfrage, abfrageVollstaendig, !laeuft else { return false }
+        guard let abfrage, abfrageVollstaendig, !laeuft, linkGilt() else { return false }
         guard abfrage.bestanden(antworten) else {
             fehler = "Mindestens eine Antwort stimmt nicht. Schau dir deine Passphrase noch einmal an und speichere sie sicher."
             schritt = .formular

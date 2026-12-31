@@ -62,6 +62,46 @@ final class EinladungslinksTests: XCTestCase {
         XCTAssertEqual(getippt.einladung, "abcd")
     }
 
+    /// Expired between two checks of the timer: „Weiter“ and „Prüfen und Konto erstellen“ check themselves.
+    @MainActor func testAblaufBeimWeitergehen() async throws {
+        let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("links-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: ordner) }
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil, verzeichnis: ordner))
+        a.starten()
+        let k = try XCTUnwrap(a.klient)
+        for erstBeimErstellen in [false, true] {
+            let s = Speicher()
+            var jetzt = ablauf.addingTimeInterval(-1)
+            let l = Einladungslinks(speicher: s) { jetzt }
+            l.annehmen("\(seite)/einladung#einladung=\(code)")
+            let r = Registrierung(klient: k, einladung: try XCTUnwrap(l.konto).code, linkAktuell: {
+                l.pruefen()
+                return l.konto?.code
+            })
+            r.schritt = .formular
+            r.name = "anna"
+            r.verstanden = true
+            XCTAssertTrue(r.weiterMoeglich)
+            if erstBeimErstellen {
+                r.zurAbfrage()
+                XCTAssertEqual(r.schritt, .abfrage)
+                for f in try XCTUnwrap(r.abfrage).fragen { r.antworten[f.id] = f.antwort }
+                jetzt = ablauf
+                let erstellt = await r.pruefenUndErstellen()
+                XCTAssertFalse(erstellt)
+                XCTAssertNil(r.fehler, "no request sent")
+            } else {
+                jetzt = ablauf
+                r.zurAbfrage()
+                XCTAssertNil(r.abfrage)
+            }
+            XCTAssertEqual(r.schritt, .formular)
+            XCTAssertEqual(r.einladung, "")
+            XCTAssertNil(s.text)
+            XCTAssertTrue(l.hinweis!.contains("abgelaufen"))
+        }
+    }
+
     @MainActor func testAbgelaufenUndUnvollstaendig() async {
         let s = Speicher("\(seite)/einladung#kontakt=\(code)"), jetzt = ablauf
         let l = Einladungslinks(speicher: s) { jetzt }

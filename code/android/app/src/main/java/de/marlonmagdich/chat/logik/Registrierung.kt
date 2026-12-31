@@ -52,7 +52,13 @@ class Abfrage(v: Vorschlag, woerter: Int = 2, zufall: Random = java.security.Sec
  * Registration steps (port of the iOS `Registrierung`, BA-16 content): notification question →
  * notes → form (invite, name, generated passphrase) → recall check → account.
  */
-class Registrierung(private val klient: Klient, private val bereich: CoroutineScope, einladung: String = "") {
+class Registrierung(
+    private val klient: Klient,
+    private val bereich: CoroutineScope,
+    einladung: String = "",
+    /** Checks the waiting invite link now and returns its code; null = expired (FE-15). */
+    private val linkAktuell: (() -> String?)? = null,
+) {
     enum class Schritt { FRAGE, HINWEISE, FORMULAR, ABFRAGE }
 
     sealed interface NamePruefung {
@@ -112,6 +118,14 @@ class Registrierung(private val klient: Klient, private val bereich: CoroutineSc
         ausLink = code
     }
 
+    /** Before every step that uses the code: false = the code from the link expired and was removed. */
+    private fun linkGilt(): Boolean {
+        val pruefen = linkAktuell ?: return true
+        if (ausLink == null || einladung != ausLink) return true
+        linkUebernehmen(pruefen())
+        return ausLink != null
+    }
+
     val nameInfo: Pair<String, Ton>
         get() = when (val p = namePruefung) {
             NamePruefung.Leer -> "Unter diesem Namen finden dich deine Kontakte." to Ton.LEISE
@@ -136,7 +150,7 @@ class Registrierung(private val klient: Klient, private val bereich: CoroutineSc
 
     /** „Weiter“ in the form: fresh questions. */
     fun zurAbfrage() {
-        if (!weiterMoeglich) return
+        if (!weiterMoeglich || !linkGilt()) return
         fehler = null
         abfrage = Abfrage(vorschlag)
         antworten.clear()
@@ -151,7 +165,7 @@ class Registrierung(private val klient: Klient, private val bereich: CoroutineSc
     /** „Prüfen und Konto erstellen“: true when the account exists (store unlocked). */
     suspend fun pruefenUndErstellen(): Boolean {
         val a = abfrage ?: return false
-        if (!abfrageVollstaendig || laeuft) return false
+        if (!abfrageVollstaendig || laeuft || !linkGilt()) return false
         if (!a.bestanden(antworten)) {
             fehler = "Mindestens eine Antwort stimmt nicht. Schau dir deine Passphrase noch einmal an und speichere sie sicher."
             schritt = Schritt.FORMULAR

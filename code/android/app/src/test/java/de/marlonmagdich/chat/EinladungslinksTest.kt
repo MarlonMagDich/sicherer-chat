@@ -6,7 +6,9 @@ import de.marlonmagdich.chat.logik.Linkspeicher
 import de.marlonmagdich.chat.logik.Registrierung
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -68,6 +70,41 @@ class EinladungslinksTest {
         assertEquals("", r.einladung)
         assertEquals(Registrierung.Schritt.FORMULAR, r.schritt)
         assertEquals("abcd", getippt.einladung)
+    }
+
+    /** Expired between two checks of the timer: „Weiter“ and „Prüfen und Konto erstellen“ check themselves. */
+    @Test
+    fun ablaufBeimWeitergehen() = runBlocking {
+        val bereich = CoroutineScope(Dispatchers.Unconfined)
+        val a = AppModell(AppModell.Konfiguration("http://127.0.0.1:9", null, Files.createTempDirectory("links").toFile()), bereich)
+        a.starten()
+        for (erstBeimErstellen in listOf(false, true)) {
+            val s = Speicher()
+            var jetzt = ablauf - 1
+            val l = Einladungslinks(s) { jetzt }
+            l.annehmen("$seite/einladung#einladung=$code")
+            val r = Registrierung(a.klient!!, bereich, l.konto!!.code) { l.pruefen(); l.konto?.code }
+            r.schritt = Registrierung.Schritt.FORMULAR
+            r.nameSetzen("anna")
+            r.verstanden = true
+            assertTrue(r.weiterMoeglich)
+            if (erstBeimErstellen) {
+                r.zurAbfrage()
+                assertEquals(Registrierung.Schritt.ABFRAGE, r.schritt)
+                r.abfrage!!.fragen.forEach { r.antworten[it.id] = it.antwort }
+                jetzt = ablauf
+                assertFalse(r.pruefenUndErstellen())
+                assertNull("no request sent", r.fehler)
+            } else {
+                jetzt = ablauf
+                r.zurAbfrage()
+                assertNull(r.abfrage)
+            }
+            assertEquals(Registrierung.Schritt.FORMULAR, r.schritt)
+            assertEquals("", r.einladung)
+            assertNull(s.text)
+            assertTrue(l.hinweis!!.contains("abgelaufen"))
+        }
     }
 
     @Test
