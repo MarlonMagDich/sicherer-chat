@@ -14,7 +14,8 @@ bash build/testumgebung.sh "$umg" "$port" >/dev/null
 . "$umg/umgebung"
 trap 'kill $PIDS 2>/dev/null || true; rm -rf "$umg"' EXIT
 (cd ios/Pakete/ChatKern && CHAT_SERVER="$CHAT_SERVER" CHAT_EINLADUNG="$CHAT_EINLADUNG" \
-  CHAT_KONTAKTCODE="$CHAT_KONTAKTCODE" swift test -q 2>&1 | tail -n 40) >"$umg/test.log"
+  CHAT_KONTAKTCODE="$CHAT_KONTAKTCODE" swift test -q 2>&1 | tail -n 40) >"$umg/test.log" ||
+  { cat "$umg/test.log"; exit 1; }
 cat "$umg/test.log"
 grep -q "with 0 failures" "$umg/test.log"
 if grep -q "skipped" "$umg/test.log"; then echo "Ende-zu-Ende-Test übersprungen"; exit 1; fi
