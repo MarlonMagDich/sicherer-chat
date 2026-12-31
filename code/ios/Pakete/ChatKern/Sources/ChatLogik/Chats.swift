@@ -188,8 +188,8 @@ public final class ChatModell {
     nonisolated static func vorlaeufig(text: String, einmal: Bool) -> NachrichtAnsicht {
         NachrichtAnsicht(id: "lokal-\(UUID().uuidString)", eigen: true, text: einmal ? "" : text,
                          zeitMs: UInt64(Date().timeIntervalSince1970 * 1000), zustand: .wirdGesendet, sendestatus: .sendet,
-                         absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: einmal,
-                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false)
+                         absender: nil, absenderIdentitaet: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: einmal,
+                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false, systemart: nil)
     }
 
     /// „Erneut senden“ at a message that could not be sent (`Sendeanzeige.fehler`).

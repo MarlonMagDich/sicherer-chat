@@ -382,8 +382,8 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         fun vorlaeufig(text: String, einmal: Boolean) = NachrichtAnsicht(
             id = "lokal-${UUID.randomUUID()}", eigen = true, text = if (einmal) "" else text,
             zeitMs = System.currentTimeMillis().toULong(), zustand = Zustellung.WIRD_GESENDET, sendestatus = Sendestatus.SENDET,
-            absender = null, absenderMarke = "", absenderWarnung = null, datei = null, einmal = einmal,
-            geoeffnet = false, geoeffnetVon = emptyList(), unbekannt = false, loeschtInMs = 0uL, system = false,
+            absender = null, absenderIdentitaet = null, absenderMarke = "", absenderWarnung = null, datei = null, einmal = einmal,
+            geoeffnet = false, geoeffnetVon = emptyList(), unbekannt = false, loeschtInMs = 0uL, system = false, systemart = null,
         )
 
         /** Placeholder text of a one-time message bubble. */

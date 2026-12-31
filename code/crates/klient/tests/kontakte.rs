@@ -1,9 +1,10 @@
 //! T08: contacts over QR, username request and code; safety numbers; key change pause.
 mod gemeinsam;
 
-use gemeinsam::Testserver;
+use gemeinsam::{Geraet, Testserver};
 use klient::KlientFehler;
 use klient::kontakte::{self, Kontaktzustand, QrPruefung, Weg};
+use klient::mitgliedsstand::Mitgliedsstand;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn qr_name_und_code() {
@@ -195,4 +196,283 @@ async fn sicherheitsnummer_und_schluesselwechsel() {
             .zustand,
         Kontaktzustand::Verifiziert
     );
+}
+
+/// Anna's group „Runde“ with the contacts `mit`, joined by all; returns its id.
+async fn runde(anna: &Geraet, mit: &[&Geraet]) -> String {
+    let mut ids = Vec::new();
+    for x in mit {
+        let qr = x.k.eigener_kontakt_qr().await.unwrap();
+        let k = anna.k.kontakt_qr_scannen(qr, false).await.unwrap();
+        x.k.eingang_abholen().await.unwrap();
+        ids.push(k.gruppe);
+    }
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), ids)
+        .await
+        .unwrap()
+        .gruppe;
+    for x in mit {
+        x.k.synchronisieren().await.unwrap();
+    }
+    g
+}
+
+/// Identity and relation of member `name` as `g` sees it.
+async fn stand(g: &Geraet, gruppe: &str, name: &str) -> (String, Mitgliedsstand) {
+    let a = g.k.gruppe(gruppe.to_owned()).await.unwrap();
+    let m = a.mitglieder.into_iter().find(|m| m.name == name).unwrap();
+    (m.identitaet, m.stand)
+}
+
+/// AE-28: every relation, the way from the request to the contact, a declined request.
+#[tokio::test(flavor = "multi_thread")]
+async fn mitglied_anfragen_und_stand() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let dora = s.konto("dora").await;
+    let g = runde(&anna, &[&bert, &cara, &dora]).await;
+
+    let (ich, st) = stand(&bert, &g, "bert").await;
+    assert_eq!(st, Mitgliedsstand::Selbst);
+    let f = bert.k.mitglied_anfragen(g.clone(), ich).await.unwrap_err();
+    assert_eq!(f.text(), "Das bist du selbst.");
+    let (id_anna, st) = stand(&bert, &g, "anna").await;
+    assert!(matches!(st, Mitgliedsstand::Kontakt { .. }));
+    let f = bert
+        .k
+        .mitglied_anfragen(g.clone(), id_anna)
+        .await
+        .unwrap_err();
+    assert_eq!(f.text(), "anna ist schon ein Kontakt.");
+    let f = bert
+        .k
+        .mitglied_anfragen(g.clone(), "AAAA".into())
+        .await
+        .unwrap_err();
+    assert_eq!(f.text(), "Dieses Mitglied ist nicht in der Gruppe.");
+
+    // Request: „Angefragt“ here, „hat angefragt“ there; accepted → contact on both sides, at
+    // once with the announcement of the accepting side (receipts on).
+    let (id_cara, st) = stand(&bert, &g, "cara").await;
+    assert_eq!(st, Mitgliedsstand::Keiner);
+    let k = bert
+        .k
+        .mitglied_anfragen(g.clone(), id_cara.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        (k.name.as_str(), k.zustand, k.weg),
+        ("cara", Kontaktzustand::Unverifiziert, Weg::Name)
+    );
+    let angefragt = Mitgliedsstand::Angefragt {
+        chat: k.gruppe.clone(),
+    };
+    bert.k.synchronisieren().await.unwrap();
+    assert_eq!(stand(&bert, &g, "cara").await.1, angefragt);
+    let f = bert
+        .k
+        .mitglied_anfragen(g.clone(), id_cara)
+        .await
+        .unwrap_err();
+    assert_eq!(f.text(), "Du hast cara schon angefragt.");
+    cara.k.eingang_abholen().await.unwrap();
+    let (id_bert, st) = stand(&cara, &g, "bert").await;
+    assert_eq!(
+        st,
+        Mitgliedsstand::FragtAn {
+            anfrage: k.gruppe.clone()
+        }
+    );
+    let f = cara
+        .k
+        .mitglied_anfragen(g.clone(), id_bert)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        f.text(),
+        "bert hat dich schon angefragt. Nimm die Anfrage an."
+    );
+    angenommen(&bert, &cara, &g, &k.gruppe).await;
+    assert_eq!(
+        cara.k.kontakte().await.unwrap()[1].zustand,
+        Kontaktzustand::Unverifiziert
+    );
+
+    // Declined: nothing changes for the one who asked.
+    let (id_dora, _) = stand(&bert, &g, "dora").await;
+    let k = bert.k.mitglied_anfragen(g.clone(), id_dora).await.unwrap();
+    dora.k.eingang_abholen().await.unwrap();
+    let a = dora.k.anfragen().await.unwrap().remove(0);
+    dora.k.anfrage_ablehnen(a.gruppe).await.unwrap();
+    dora.k.synchronisieren().await.unwrap();
+    bert.k.synchronisieren().await.unwrap();
+    assert_eq!(
+        stand(&bert, &g, "dora").await.1,
+        Mitgliedsstand::Angefragt { chat: k.gruppe }
+    );
+    assert_eq!(stand(&dora, &g, "bert").await.1, Mitgliedsstand::Keiner);
+}
+
+/// `cara` accepts the request in `chat`; the one who asked (`bert`) sees a contact without
+/// any message being sent.
+async fn angenommen(bert: &Geraet, cara: &Geraet, g: &str, chat: &str) {
+    cara.k.anfrage_annehmen(chat.to_owned()).await.unwrap();
+    let kontakt = Mitgliedsstand::Kontakt {
+        chat: chat.to_owned(),
+    };
+    assert_eq!(stand(cara, g, "bert").await.1, kontakt);
+    for _ in 0..100 {
+        bert.k.synchronisieren().await.unwrap();
+        if stand(bert, g, "cara").await.1 == kontakt {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("acceptance never arrived");
+}
+
+/// The announcement goes out with read receipts off too; blocked and same-named members; a
+/// second own device shows „Angefragt“ as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn mitglied_quittungen_aus_und_blockiert() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let dora = s.konto("dora").await;
+    let g = runde(&anna, &[&bert, &cara, &dora]).await;
+    let bert2 = s.koppeln(&bert.k).await;
+    bert2.k.synchronisieren().await.unwrap();
+    cara.k.quittungen_setzen(false).await.unwrap();
+    let (id, _) = stand(&bert, &g, "cara").await;
+    let k = bert.k.mitglied_anfragen(g.clone(), id).await.unwrap();
+    bert.k.synchronisieren().await.unwrap();
+    bert2.k.synchronisieren().await.unwrap();
+    let angefragt = Mitgliedsstand::Angefragt {
+        chat: k.gruppe.clone(),
+    };
+    assert_eq!(stand(&bert2, &g, "cara").await.1, angefragt);
+    cara.k.eingang_abholen().await.unwrap();
+    angenommen(&bert, &cara, &g, &k.gruppe).await;
+    angenommen_gesehen(&bert2, &g, &k.gruppe).await;
+
+    // Blocked (Dora's request to Bert ended by blocking her).
+    let (id_bert, _) = stand(&dora, &g, "bert").await;
+    dora.k.mitglied_anfragen(g.clone(), id_bert).await.unwrap();
+    bert.k.eingang_abholen().await.unwrap();
+    let a = bert.k.anfragen().await.unwrap().remove(0);
+    let kd = bert.k.anfrage_annehmen(a.gruppe).await.unwrap();
+    bert.k.kontakt_blockieren(kd.gruppe).await.unwrap();
+    let (id_dora, st) = stand(&bert, &g, "dora").await;
+    assert_eq!(st, Mitgliedsstand::Blockiert);
+    let f = bert
+        .k
+        .mitglied_anfragen(g.clone(), id_dora)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        f.text(),
+        "Du hast dora blockiert. Hebe zuerst die Blockierung auf."
+    );
+
+    // Another account that carries a contact's name.
+    {
+        let o = dora.k.offen_fuer_tests().await;
+        let mut k = kontakte::zu_name(&o.tresor, "anna").unwrap().unwrap();
+        k.identitaet = "AAAA".into();
+        kontakte::speichern(&o.tresor, k).unwrap();
+    }
+    let (id, st) = stand(&dora, &g, "anna").await;
+    assert_eq!(st, Mitgliedsstand::Namensgleich);
+    let f = dora.k.mitglied_anfragen(g, id).await.unwrap_err();
+    assert_eq!(
+        f.text(),
+        "Du hast schon einen anderen Kontakt mit dem Namen anna."
+    );
+}
+
+async fn angenommen_gesehen(g: &Geraet, gruppe: &str, chat: &str) {
+    g.k.synchronisieren().await.unwrap();
+    assert_eq!(
+        stand(g, gruppe, "cara").await.1,
+        Mitgliedsstand::Kontakt {
+            chat: chat.to_owned()
+        }
+    );
+}
+
+/// The server hands out another account's keys under the member's name: warning, and nothing
+/// leaves the device. Also without network and with the account gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn mitglied_anfragen_falscher_schluessel() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let (bert, _, netz) = s.konto_beobachtet("bert").await;
+    let cara = s.konto("cara").await;
+    let emil = s.konto("emil").await;
+    let g = runde(&anna, &[&bert, &cara]).await;
+    let (id, _) = stand(&bert, &g, "cara").await;
+
+    netz.offline
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let f = bert
+        .k
+        .mitglied_anfragen(g.clone(), id.clone())
+        .await
+        .unwrap_err();
+    assert!(matches!(f, KlientFehler::Netzwerk { .. }));
+    netz.offline
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+
+    let umbenennen = |von: &str, zu: &str| {
+        s.z.db()
+            .execute("UPDATE konten SET name = ?2 WHERE name = ?1", [von, zu])
+            .unwrap()
+    };
+    assert_eq!(umbenennen("cara", "weg"), 1);
+    let f = bert
+        .k
+        .mitglied_anfragen(g.clone(), id.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(f.text(), "Dieses Konto gibt es nicht mehr.");
+
+    assert_eq!(umbenennen("emil", "cara"), 1);
+    netz.gesendet.lock().unwrap().clear();
+    let f = bert
+        .k
+        .mitglied_anfragen(g.clone(), id.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        f.text(),
+        "Achtung: Der Server nennt für cara andere Schlüssel als die Gruppe. Die Anfrage wurde nicht gesendet."
+    );
+    let gesendet = netz.gesendet.lock().unwrap().clone();
+    assert!(
+        gesendet
+            .iter()
+            .any(|x| x.contains("/api/schluesselpakete/cara")),
+        "the lookup itself is recorded"
+    );
+    assert!(
+        !gesendet
+            .iter()
+            .any(|x| x.contains("gruppe_anlegen") || x.contains("\"anfrage\"")),
+        "{gesendet:?}"
+    );
+    assert_eq!(stand(&bert, &g, "cara").await.1, Mitgliedsstand::Keiner);
+    emil.k.eingang_abholen().await.unwrap();
+    assert!(emil.k.anfragen().await.unwrap().is_empty());
+
+    // Right key again: the request goes through.
+    umbenennen("cara", "emil");
+    umbenennen("weg", "cara");
+    bert.k.mitglied_anfragen(g, id).await.unwrap();
+    cara.k.eingang_abholen().await.unwrap();
+    assert_eq!(cara.k.anfragen().await.unwrap().len(), 1);
 }

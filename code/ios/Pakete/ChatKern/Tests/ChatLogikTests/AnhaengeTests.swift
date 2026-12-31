@@ -33,9 +33,9 @@ final class AnhaengeTests: XCTestCase {
         XCTAssertEqual(Texte.aufnahme(42), "0:42 · noch 4:18")
         XCTAssertEqual(Texte.aufnahme(300), "5:00 · noch 0:00")
         let d = DateiAnsicht(name: "sprachnachricht.m4a", typ: "audio/mp4", groesse: 900, vorschau: nil, lokal: true, dauer: 42)
-        let n = NachrichtAnsicht(id: "n1", eigen: true, text: "", zeitMs: 0, zustand: .gesendet, sendestatus: .gesendet, absender: nil, absenderMarke: "",
+        let n = NachrichtAnsicht(id: "n1", eigen: true, text: "", zeitMs: 0, zustand: .gesendet, sendestatus: .gesendet, absender: nil, absenderIdentitaet: nil, absenderMarke: "",
                                  absenderWarnung: nil, datei: d, einmal: false, geoeffnet: false, geoeffnetVon: [],
-                                 unbekannt: false, loeschtInMs: 0, system: false)
+                                 unbekannt: false, loeschtInMs: 0, system: false, systemart: nil)
         let zeile = Chatzeile(gruppe: "g", titel: "anna", art: .kontakt, letzte: n, ungelesen: 0, aktivitaetMs: 0,
                               pausiert: false, beendet: false, gestoert: false, ohneBildschirmschutz: [])
         XCTAssertEqual(Texte.vorschau(zeile), "Du: Sprachnachricht (0:42)")

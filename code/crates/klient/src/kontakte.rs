@@ -81,6 +81,10 @@ pub struct Kontakt {
     /// „hat ein neues Gerät hinzugefügt“ until [`Klient::neues_geraet_gesehen`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub neues_geraet: bool,
+    /// Own request by name and nothing received from the other side yet (AE-28): „Angefragt“.
+    /// A declined request stays that way, the requester is not told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub angefragt: bool,
 }
 
 /// Contact as shown in the UI.
@@ -320,6 +324,7 @@ mod tests {
             weg: Weg::Qr,
             angelegt: 0,
             neues_geraet: false,
+            angefragt: false,
         }
     }
 
@@ -383,6 +388,7 @@ use std::sync::Arc;
 
 use crate::Klient;
 use crate::beziehung::{self, AnfrageAnsicht};
+use crate::mitgliedsstand::Mitgliedsstand;
 
 fn ansichten(l: &[Kontakt]) -> Vec<KontaktAnsicht> {
     l.iter().map(KontaktAnsicht::from).collect()
@@ -425,22 +431,52 @@ impl Klient {
 
     /// Contact request by exact username (lands under „Anfragen“ on the other side).
     pub async fn kontakt_anfragen(&self, name: String) -> Ergebnis<KontaktAnsicht> {
-        let mut o = self.offen().await?;
+        let o = self.offen().await?;
         let name = name.trim().to_lowercase();
-        let k = beziehung::aufbauen(
-            &self.api,
-            &self.relais,
-            &mut o,
-            &name,
-            Weg::Name,
-            beziehung::Aufbau::default(),
-        )
-        .await?;
-        self.abgleich_mit(&mut o).await;
-        self.kontakte_geaendert();
-        drop(o);
-        self.quittungen_neue_chats().await;
-        Ok((&k).into())
+        self.anfrage_senden(o, &name, beziehung::Aufbau::default())
+            .await
+    }
+
+    /// Contact request to the member `identitaet` of `gruppe` (AE-28), only to exactly the
+    /// identity shown there. Neither the group nor its members learn of it; the contact is
+    /// unverified like any request by name.
+    pub async fn mitglied_anfragen(
+        &self,
+        gruppe: String,
+        identitaet: String,
+    ) -> Ergebnis<KontaktAnsicht> {
+        let o = self.offen().await?;
+        let g = crate::gruppen::liste::zu_gruppe(&o.tresor, &gruppe)?
+            .ok_or_else(|| KlientFehler::eingabe("Gruppe nicht gefunden."))?;
+        let m = g
+            .mitglieder
+            .iter()
+            .find(|m| m.identitaet == identitaet)
+            .ok_or_else(|| KlientFehler::eingabe("Dieses Mitglied ist nicht in der Gruppe."))?;
+        let name = &m.name;
+        let grund = match crate::mitgliedsstand::Lage::laden(&o)?.von(m) {
+            Mitgliedsstand::Keiner => None,
+            Mitgliedsstand::Selbst => Some("Das bist du selbst.".to_owned()),
+            Mitgliedsstand::Blockiert => Some(format!(
+                "Du hast {name} blockiert. Hebe zuerst die Blockierung auf."
+            )),
+            Mitgliedsstand::Kontakt { .. } => Some(format!("{name} ist schon ein Kontakt.")),
+            Mitgliedsstand::Angefragt { .. } => Some(format!("Du hast {name} schon angefragt.")),
+            Mitgliedsstand::FragtAn { .. } => Some(format!(
+                "{name} hat dich schon angefragt. Nimm die Anfrage an."
+            )),
+            Mitgliedsstand::Namensgleich => Some(format!(
+                "Du hast schon einen anderen Kontakt mit dem Namen {name}."
+            )),
+        };
+        if let Some(text) = grund {
+            return Err(KlientFehler::eingabe(&text));
+        }
+        let aufbau = beziehung::Aufbau {
+            identitaet: Some(aus_b64(&identitaet)?),
+            ..Default::default()
+        };
+        self.anfrage_senden(o, name, aufbau).await
     }
 
     /// New contact invite code (24 h, single use).
@@ -499,6 +535,9 @@ impl Klient {
         let k = beziehung::annehmen(&mut o, &gruppe)?;
         self.abgleich_mit(&mut o).await;
         self.kontakte_geaendert();
+        drop(o);
+        // The announcement tells the other side at once that its request was accepted (D-47).
+        self.quittungen_neue_chats().await;
         Ok((&k).into())
     }
 
@@ -600,6 +639,22 @@ impl Klient {
 }
 
 impl Klient {
+    /// Sends a request by name and announces the receipt setting into the new chat.
+    async fn anfrage_senden(
+        &self,
+        mut o: tokio::sync::MappedMutexGuard<'_, crate::sperre::Entsperrt>,
+        name: &str,
+        aufbau: beziehung::Aufbau,
+    ) -> Ergebnis<KontaktAnsicht> {
+        let k =
+            beziehung::aufbauen(&self.api, &self.relais, &mut o, name, Weg::Name, aufbau).await?;
+        self.abgleich_mit(&mut o).await;
+        self.kontakte_geaendert();
+        drop(o);
+        self.quittungen_neue_chats().await;
+        Ok((&k).into())
+    }
+
     /// Queues changed sync items (contacts) and sends them to the own other devices.
     pub(crate) async fn abgleich_mit(&self, e: &mut crate::sperre::Entsperrt) {
         let v = self.versatz.load(std::sync::atomic::Ordering::Relaxed);

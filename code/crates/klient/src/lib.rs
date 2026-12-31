@@ -26,6 +26,7 @@ pub mod kontogruppe;
 pub mod kopplung;
 pub mod lebenszyklus;
 pub mod melden;
+pub mod mitgliedsstand;
 pub mod nachrichten;
 pub mod netz;
 pub mod notfall;

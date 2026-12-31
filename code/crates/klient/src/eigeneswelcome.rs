@@ -12,7 +12,7 @@ use crate::fehler::Ergebnis;
 use crate::gruppen::liste::{
     self, Gruppeneintrag, MAX_MITGLIEDER, gruppenname_sauber, mitglieder_gruppieren,
 };
-use crate::kontakte::{self, Gruppenpostfach, Kontakt, KontaktGeraet};
+use crate::kontakte::{self, Gruppenpostfach, Kontakt, KontaktGeraet, Weg};
 use crate::konto;
 use crate::kontogruppe;
 use crate::nachrichten::Lauf;
@@ -197,6 +197,8 @@ fn aufnehmen(
                     weg: w.weg,
                     angelegt: w.angelegt,
                     neues_geraet: false,
+                    // Still the epoch the request was made in: this account asked by name.
+                    angefragt: w.weg == Weg::Name && p.epoche == 1,
                 },
             )?;
         }

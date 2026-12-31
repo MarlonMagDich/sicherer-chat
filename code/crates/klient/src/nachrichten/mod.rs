@@ -302,6 +302,8 @@ pub struct NachrichtAnsicht {
     pub sendestatus: Option<Sendestatus>,
     /// Group chats: the contact's name for a known account, else the credential username.
     pub absender: Option<String>,
+    /// Group chats: the sender's account identity (base64url), as in `MitgliedAnsicht`.
+    pub absender_identitaet: Option<String>,
     /// „Gruppenmitglied“ for senders who are not contacts, else empty.
     pub absender_marke: String,
     /// „Anderes Konto als dein Kontakt“ when a non-contact is named like a contact (PC-01).
@@ -411,6 +413,7 @@ fn ansicht_mit(
         zustand: n.zustand,
         sendestatus: sendestatus(n, gelesen),
         absender,
+        absender_identitaet: n.absender_identitaet.clone(),
         absender_marke: marke,
         absender_warnung: warnung,
         datei: n

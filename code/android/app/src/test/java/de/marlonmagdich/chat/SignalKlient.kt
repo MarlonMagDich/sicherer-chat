@@ -124,8 +124,8 @@ class SignalKlient : Klient(NoHandle) {
     companion object {
         fun nachricht(id: String, text: String, status: Sendestatus?) = NachrichtAnsicht(
             id = id, eigen = status != null, text = text, zeitMs = 1_766_400_000_000uL, zustand = null, sendestatus = status,
-            absender = null, absenderMarke = "", absenderWarnung = null, datei = null, einmal = false,
-            geoeffnet = false, geoeffnetVon = emptyList(), unbekannt = false, loeschtInMs = 0uL, system = false,
+            absender = null, absenderIdentitaet = null, absenderMarke = "", absenderWarnung = null, datei = null, einmal = false,
+            geoeffnet = false, geoeffnetVon = emptyList(), unbekannt = false, loeschtInMs = 0uL, system = false, systemart = null,
         )
 
         fun chat(titel: String, text: String?, zeit: ULong = 1uL, ungelesen: UInt = 0u, art: Chatart = Chatart.KONTAKT) = Chatzeile(

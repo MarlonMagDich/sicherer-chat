@@ -20,6 +20,7 @@ use crate::beziehung::{Rahmen, Rahmenweg, geraete_abrufen, rahmen_kodieren};
 use crate::fehler::{Ergebnis, KlientFehler};
 use crate::kontakte::{self, Gruppenpostfach, Kontakt, Kontaktzustand};
 use crate::konto;
+use crate::mitgliedsstand::{Lage, Mitgliedsstand};
 use crate::nachrichten::empfangen::{abholen_jetzt, welcomes_senden};
 use crate::nachrichten::epochen::Commitausgang;
 use crate::nachrichten::gruppenzeilen;
@@ -530,6 +531,8 @@ pub struct MitgliedAnsicht {
     pub zustand: Kontaktzustand,
     /// „Anderes Konto als dein Kontakt“ for a non-contact named like a contact (PC-01).
     pub warnung: Option<String>,
+    /// What tapping the member offers (AE-28).
+    pub stand: Mitgliedsstand,
     pub geraete: u32,
 }
 
@@ -544,7 +547,8 @@ pub struct GruppeAnsicht {
     pub angelegt_ms: u64,
 }
 
-fn gruppe_ansicht(e: &Gruppeneintrag, kontakte: &[Kontakt]) -> GruppeAnsicht {
+fn gruppe_ansicht(e: &Gruppeneintrag, lage: &Lage) -> GruppeAnsicht {
+    let kontakte = lage.kontakte();
     GruppeAnsicht {
         gruppe: e.gruppe.clone(),
         name: e.name.clone(),
@@ -590,6 +594,7 @@ fn gruppe_ansicht(e: &Gruppeneintrag, kontakte: &[Kontakt]) -> GruppeAnsicht {
                     marke,
                     zustand,
                     warnung,
+                    stand: lage.von(m),
                     geraete: m.geraete.len() as u32,
                 }
             })
@@ -611,18 +616,18 @@ impl Klient {
             return Ok(Vec::new());
         }
         mit_lauf!(self, l, {
-            let kontakte = kontakte::alle(&l.e.tresor)?;
+            let lage = Lage::laden(l.e)?;
             Ok(liste::alle(&l.e.tresor)?
                 .iter()
-                .map(|e| gruppe_ansicht(e, &kontakte))
+                .map(|e| gruppe_ansicht(e, &lage))
                 .collect::<Vec<_>>())
         })
     }
 
     pub async fn gruppe(&self, gruppe: String) -> Ergebnis<GruppeAnsicht> {
         mit_lauf!(self, l, {
-            let kontakte = kontakte::alle(&l.e.tresor)?;
-            Ok(gruppe_ansicht(&eintrag(&l, &gruppe)?, &kontakte))
+            let lage = Lage::laden(l.e)?;
+            Ok(gruppe_ansicht(&eintrag(&l, &gruppe)?, &lage))
         })
     }
 
@@ -636,8 +641,8 @@ impl Klient {
             let k = kontakte_zu(&l, &kontakte)?;
             let e = anlegen(&mut l, &name, &k).await?;
             crate::kontogruppe::abgleichen(&mut l)?;
-            let alle = kontakte::alle(&l.e.tresor)?;
-            Ok(gruppe_ansicht(&e, &alle))
+            let lage = Lage::laden(l.e)?;
+            Ok(gruppe_ansicht(&e, &lage))
         })
     }
 

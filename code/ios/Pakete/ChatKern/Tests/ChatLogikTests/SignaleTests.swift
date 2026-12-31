@@ -121,8 +121,8 @@ private final class FalscherKlient: Klient, @unchecked Sendable {
 final class SignaleTests: XCTestCase {
     static func nachricht(id: String = "n", text: String = "Hallo", status: Sendestatus?) -> NachrichtAnsicht {
         NachrichtAnsicht(id: id, eigen: status != nil, text: text, zeitMs: 1, zustand: nil, sendestatus: status,
-                         absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false,
-                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false)
+                         absender: nil, absenderIdentitaet: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false,
+                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false, systemart: nil)
     }
 
     func testTippdrossel() {

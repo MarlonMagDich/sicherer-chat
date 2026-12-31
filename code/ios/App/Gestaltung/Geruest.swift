@@ -38,8 +38,8 @@ struct Pulsprobe: View {
     @State private var hoehen: [CGFloat] = [0, 0, 0]
     private let nachricht = NachrichtAnsicht(
         id: "probe", eigen: true, text: "Wird gerade gesendet", zeitMs: 1, zustand: nil, sendestatus: .sendet,
-        absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false, geoeffnet: false,
-        geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false)
+        absender: nil, absenderIdentitaet: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false, geoeffnet: false,
+        geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false, systemart: nil)
 
     var body: some View {
         VStack(spacing: Tokens.Abstand.m) {

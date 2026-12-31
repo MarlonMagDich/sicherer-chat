@@ -250,6 +250,9 @@ fn verarbeiten(
             c.vorschlaege = false;
             gruppenzeilen_setzen(l, c, &wechsel)?;
             nach_commit(l, c, entfernt)?;
+            if wechsel.durch.identitaet != l.e.kern.identitaet()? {
+                anfrage_beantwortet(l, &c.gruppe)?;
+            }
             return Ok(true);
         }
         Empfangen::Gruppe(Eingang::Anwendung { .. }) => return Ok(false),
@@ -276,6 +279,9 @@ fn verarbeiten(
         Partner::Konto if !eigen => return Ok(false),
         // Groups: every current member may send (the kern checked leaf and co-signature).
         _ => {}
+    }
+    if !eigen {
+        anfrage_beantwortet(l, &c.gruppe)?;
     }
     let Some(inhalt) = Inhalt::lesen(&daten) else {
         return Ok(false);
@@ -419,6 +425,16 @@ fn inhalt_anwenden(
     c.nachrichten.sort_by_key(|n| n.zeit);
     c.aktivitaet = c.aktivitaet.max(jetzt);
     Ok(true)
+}
+
+/// The contact of chat `gruppe` sent something: an own request to it was accepted (AE-28).
+fn anfrage_beantwortet(l: &mut Lauf<'_>, gruppe: &str) -> Ergebnis<()> {
+    if let Some(mut k) = crate::kontakte::zu_gruppe(&l.e.tresor, gruppe)?.filter(|k| k.angefragt) {
+        k.angefragt = false;
+        crate::kontakte::speichern(&l.e.tresor, k)?;
+        l.kontakte_geaendert = true;
+    }
+    Ok(())
 }
 
 /// Group lines of a merged commit (AE-29); 1:1 chats and the Konto-Gruppe have none.

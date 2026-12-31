@@ -89,8 +89,8 @@ private final class Listenablauf {
 
     private func nachricht(_ text: String) -> NachrichtAnsicht {
         NachrichtAnsicht(id: "probe", eigen: false, text: text, zeitMs: 1, zustand: nil, sendestatus: nil,
-                         absender: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false,
-                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false)
+                         absender: nil, absenderIdentitaet: nil, absenderMarke: "", absenderWarnung: nil, datei: nil, einmal: false,
+                         geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false, systemart: nil)
     }
 }
 

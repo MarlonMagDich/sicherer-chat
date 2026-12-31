@@ -88,6 +88,10 @@ fn lesen(t: &Tresor) -> Ergebnis<Vec<Blockiert>> {
 }
 
 /// Whether contact requests from `identitaet` (base64url) are discarded.
+pub fn blockierte_identitaeten(t: &Tresor) -> Ergebnis<Vec<String>> {
+    Ok(lesen(t)?.into_iter().map(|b| b.identitaet).collect())
+}
+
 pub fn ist_blockiert(t: &Tresor, identitaet: &str) -> Ergebnis<bool> {
     Ok(lesen(t)?.iter().any(|b| b.identitaet == identitaet))
 }

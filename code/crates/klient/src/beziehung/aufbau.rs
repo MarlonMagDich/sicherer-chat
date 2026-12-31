@@ -61,6 +61,9 @@ pub struct Aufbau {
     pub geheimnis: Vec<u8>,
     /// Expected identity fingerprint from an in-person QR (mismatch → abort, nothing sent).
     pub fingerabdruck: Option<[u8; 16]>,
+    /// Expected account identity (TLS) of a group member (AE-28); any other key from the server
+    /// → abort with a warning, nothing sent.
+    pub identitaet: Option<Vec<u8>>,
     /// The QR came from a photo, not a live scan → „unverifiziert“ on both sides (PC-03).
     pub aus_foto: bool,
 }
@@ -84,7 +87,11 @@ pub async fn aufbauen(
     }
     let geraete = match geraete_abrufen(api, e, name).await {
         Err(f) if f.code() == Some("nicht_gefunden") => {
-            return Err(fehler("Diesen Benutzernamen gibt es nicht."));
+            return Err(fehler(if o.identitaet.is_some() {
+                "Dieses Konto gibt es nicht mehr."
+            } else {
+                "Diesen Benutzernamen gibt es nicht."
+            }));
         }
         r => r?,
     };
@@ -92,6 +99,18 @@ pub async fn aufbauen(
         .iter()
         .map(|g| e.kern.paket_info(&g.paket))
         .collect::<Result<Vec<_>, _>>()?;
+    if let Some(soll) = &o.identitaet {
+        if infos.is_empty() {
+            return Err(fehler(&format!(
+                "{name} hat gerade kein erreichbares Gerät."
+            )));
+        }
+        if infos.iter().any(|i| i.identitaet != *soll) {
+            return Err(fehler(&format!(
+                "Achtung: Der Server nennt für {name} andere Schlüssel als die Gruppe. Die Anfrage wurde nicht gesendet."
+            )));
+        }
+    }
     let Some(identitaet) = infos.first().map(|i| i.identitaet.clone()) else {
         return Err(fehler("Die Schlüssel dieses Kontos sind widersprüchlich."));
     };
@@ -272,6 +291,7 @@ async fn aufbauen_in_gruppe(
         weg,
         angelegt: jetzt_ms(),
         neues_geraet: false,
+        angefragt: weg == Weg::Name,
     };
     let k = kontakte::speichern(&e.tresor, k)?;
     konto::speichern(e)?;
@@ -290,6 +310,7 @@ pub async fn qr_scannen(
     let o = Aufbau {
         geheimnis: q.geheimnis.to_vec(),
         fingerabdruck: Some(q.fingerabdruck),
+        identitaet: None,
         aus_foto,
     };
     aufbauen(api, relais, e, &q.name, Weg::Qr, o).await

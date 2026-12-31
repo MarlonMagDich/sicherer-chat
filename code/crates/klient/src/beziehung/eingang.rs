@@ -204,6 +204,7 @@ async fn annehmen_pruefen(
         weg,
         angelegt: jetzt_ms(),
         neues_geraet: false,
+        angefragt: false,
     };
     let k = kontakte::speichern(&e.tresor, k)?;
     konto::speichern(e)?;
@@ -269,6 +270,7 @@ pub fn annehmen(e: &mut Entsperrt, gruppe: &str) -> Ergebnis<Kontakt> {
         weg: Weg::Name,
         angelegt: jetzt_ms(),
         neues_geraet: false,
+        angefragt: false,
     };
     let k = kontakte::speichern(&e.tresor, k)?;
     l.anfragen.retain(|x| x.gruppe != gruppe);
