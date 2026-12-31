@@ -63,4 +63,12 @@ soll 0 "restore healthy" bash restore.sh "$dump"
 soll 0 "check passes after rollback" p
 [[ "$(sqlite3 "$CHAT_DB" 'SELECT v FROM t')" == 1 ]] || { echo "FAIL dump not live"; exit 1; }
 [[ "$(sqlite3 "$(ls "$T"/z/chat-vor-*.db)" 'SELECT v FROM t')" == 2 ]] || { echo "FAIL replaced DB lost"; exit 1; }
+# Real expiry: the shipped rule with only path and owner replaced, cleaned by the real systemd-tmpfiles.
+mkdir -m 700 "$T/ablauf"
+sed "s|/var/backups/sicherer-chat 0700 root root|$T/ablauf 0700 $(id -un) $(id -gn)|" "$CHAT_TMPFILES" >"$T/regel.conf"
+grep -q "^d $T/ablauf .* m:5d$" "$T/regel.conf" || { echo "FAIL rule not redirected"; exit 1; }
+touch -d '121 hours ago' "$T/ablauf/chat-alt.db"
+touch -d '119 hours ago' "$T/ablauf/chat-jung.db"
+soll 0 "tmpfiles clean" systemd-tmpfiles --clean "$T/regel.conf"
+[[ "$(ls "$T/ablauf")" == chat-jung.db ]] || { echo "FAIL expiry: $(ls "$T/ablauf")"; exit 1; }
 echo "dump_test: ok"
