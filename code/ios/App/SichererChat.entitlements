@@ -8,6 +8,7 @@
 	<array>
 		<string>webcredentials:chat.marlonmagdich.de</string>
 		<string>applinks:chat.marlonmagdich.de</string>
+		<string>applinks:chat-app.marlonmagdich.de</string>
 	</array>
 	<key>com.apple.developer.devicecheck.appattest-environment</key>
 	<string>production</string>

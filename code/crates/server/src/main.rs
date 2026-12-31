@@ -284,14 +284,30 @@ mod tests {
             server::db::im_speicher().unwrap(),
             Arc::new(SystemUhr),
         );
-        let a = server::app(z)
-            .oneshot(Request::get(apple).body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        let d = &lesen(a).await["applinks"]["details"][0];
-        assert_eq!(d["appIDs"][0], "TEAM123456.de.marlonmagdich.chat");
-        assert_eq!(d["components"][0]["/"], "/einladung");
-        assert_eq!(d["components"][1]["#"], "kontakt=*");
+        let app = server::app(z);
+        let holen_von = |host: &str, pfad: &str| {
+            let r = Request::get(pfad).header("host", host).body(Body::empty());
+            app.clone().oneshot(r.unwrap())
+        };
+        let uebergabe = server::statisch::UEBERGABE_HOST;
+        for host in ["chat.marlonmagdich.de", uebergabe] {
+            let a = holen_von(host, apple).await.unwrap();
+            let d = &lesen(a).await["applinks"]["details"][0];
+            assert_eq!(d["appIDs"][0], "TEAM123456.de.marlonmagdich.chat");
+            assert_eq!(d["components"][0]["/"], "/einladung");
+            assert_eq!(d["components"][1]["#"], "kontakt=*");
+        }
+        // The handoff host only leads back to the invitation page; no pages, no API.
+        let a = holen_von(uebergabe, "/einladung").await.unwrap();
+        assert_eq!(a.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(
+            a.headers()["location"],
+            "https://chat.marlonmagdich.de/einladung?app=fehlt"
+        );
+        for pfad in ["/", "/impressum", "/api/gesundheit"] {
+            let a = holen_von(uebergabe, pfad).await.unwrap();
+            assert_eq!(a.status(), StatusCode::NOT_FOUND, "{pfad}");
+        }
     }
 
     #[tokio::test]

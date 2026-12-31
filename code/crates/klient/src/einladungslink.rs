@@ -1,12 +1,14 @@
 //! Invite links (FE-15): `https://chat.marlonmagdich.de/einladung#kontakt=CODE` (contact) and
 //! `#einladung=CODE` (registration). The code stays in the fragment, which no browser sends to
 //! the server. Also read: the old form on the start page (`/#kontakt=…`) and the page's
-//! „In der App öffnen“ link `mmdchat://einladung/kontakt/CODE` (Android only, bound to our
-//! package; on iOS another app could claim the scheme, so the page never puts a code in it).
+//! „In der App öffnen“ links: Android `mmdchat://einladung/kontakt/CODE` (bound to our package),
+//! iPhone a Universal Link on a second own host (another app could claim the scheme there).
 
 use crate::beziehung::code_normal;
 
 const SEITE: &str = "https://chat.marlonmagdich.de";
+/// Same as `UEBERGABE_HOST` in the server.
+const UEBERGABE: &str = "https://chat-app.marlonmagdich.de/einladung#";
 const SCHEMA: &str = "mmdchat://einladung/";
 const ALPHABET: &str = "0123456789abcdefghjkmnpqrstvwxyz";
 
@@ -64,6 +66,8 @@ pub fn einladungslink_lesen(text: String) -> Option<Einladungslink> {
     let t = text.trim();
     let rest = if let Some(r) = t.strip_prefix(SCHEMA) {
         r.replacen('/', "=", 1)
+    } else if let Some(r) = t.strip_prefix(UEBERGABE) {
+        r.to_owned()
     } else {
         let (pfad, teil) = t.strip_prefix(SEITE)?.split_once('#')?;
         if !matches!(pfad, "" | "/" | "/einladung") {
@@ -94,6 +98,10 @@ mod tests {
         let ablauf = ablauf_ms(CODE).unwrap();
         assert_eq!(ablauf, 499_584 * 3_600_000);
         for (link, art) in [
+            (
+                format!("https://chat-app.marlonmagdich.de/einladung#kontakt={CODE}"),
+                Einladungsart::Kontakt,
+            ),
             (
                 format!("{SEITE}/einladung#kontakt={CODE}"),
                 Einladungsart::Kontakt,

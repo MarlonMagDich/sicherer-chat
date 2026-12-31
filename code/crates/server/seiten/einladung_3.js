@@ -1,5 +1,5 @@
 // Invitation page (FE-15). The code is only in the fragment: it never reaches the server and
-// this script sends nothing. Cache busting: rename to einladung_3.js on every change.
+// this script sends nothing. Cache busting: rename to einladung_4.js on every change.
 "use strict";
 (() => {
   const treffer = /^#(kontakt|einladung)=([0-9A-Za-z-]{24,48})$/.exec(location.hash);
@@ -27,9 +27,15 @@
       : "Öffnet sich die App nicht? Tippe in mmd. chat auf „Konto erstellen“ und füge den Code ein. Er gilt nur einmal.";
   el("anleitung").hidden = false;
 
-  // Android only: bound to our package, so no other app can take the code; without the app the
-  // browser stays on this page. iPhone: any app may claim a URL scheme, and Safari does not open
-  // the app for a Universal Link to the same site, so there the code is copied by hand.
+  // Both ways are bound to our app, so no other app can take the code.
+  // iPhone: Universal Link on a second own host, because Safari does not open the app for a link
+  // to the same site. Without the app that host redirects back here with ?app=fehlt; the browser
+  // keeps the fragment and never sends it. Android: intent bound to our package.
+  if (iphone) {
+    el("oeffnen").href = `https://chat-app.marlonmagdich.de/einladung#${art}=${code}`;
+    el("oeffnen").hidden = false;
+    el("app-fehlt").hidden = new URLSearchParams(location.search).get("app") !== "fehlt";
+  }
   if (android) {
     el("oeffnen").href =
       `intent://einladung/${art}/${code}#Intent;scheme=mmdchat;package=de.marlonmagdich.chat;` +

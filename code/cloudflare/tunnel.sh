@@ -20,6 +20,8 @@ umask 077
 CF_API="https://api.cloudflare.com/client/v4"
 CF_ZONE_NAME="marlonmagdich.de"
 CF_HOSTNAME="chat.marlonmagdich.de"
+# FE-15: second host for the iPhone's „In der App öffnen“ (server: UEBERGABE_HOST), no page rules needed
+CF_UEBERGABE="chat-app.marlonmagdich.de"
 CF_ZUGANG="gemeinsam/cloudflare-api"
 TUNNEL_NAME="sicherer-chat"
 ZUGANG_TUNNEL="cloudflare-tunnel"
@@ -90,13 +92,15 @@ case "${1:-}" in
 		echo "Page rule deleted: $muster"
 	done < <(eigene_regeln)
 	tid="$(tunnel_id)"
-	rec="$(cf GET "/zones/$CF_ZONE/dns_records?name=$CF_HOSTNAME" | jq -c '.result[0] // empty')"
-	if [[ -n "$rec" && -n "$tid" && "$(jq -r '.content' <<<"$rec")" == "$tid.cfargotunnel.com" ]]; then
-		cf DELETE "/zones/$CF_ZONE/dns_records/$(jq -r '.id' <<<"$rec")" >/dev/null
-		echo "DNS deleted: $CF_HOSTNAME"
-	elif [[ -n "$rec" ]]; then
-		echo "DNS $CF_HOSTNAME does not point to tunnel $TUNNEL_NAME – left untouched" >&2
-	fi
+	for host in "$CF_HOSTNAME" "$CF_UEBERGABE"; do
+		rec="$(cf GET "/zones/$CF_ZONE/dns_records?name=$host" | jq -c '.result[0] // empty')"
+		if [[ -n "$rec" && -n "$tid" && "$(jq -r '.content' <<<"$rec")" == "$tid.cfargotunnel.com" ]]; then
+			cf DELETE "/zones/$CF_ZONE/dns_records/$(jq -r '.id' <<<"$rec")" >/dev/null
+			echo "DNS deleted: $host"
+		elif [[ -n "$rec" ]]; then
+			echo "DNS $host does not point to tunnel $TUNNEL_NAME – left untouched" >&2
+		fi
+	done
 	if [[ -n "$tid" ]]; then
 		cf DELETE "/accounts/$CF_ACCOUNT/cfd_tunnel/$tid/connections" >/dev/null || true
 		cf DELETE "/accounts/$CF_ACCOUNT/cfd_tunnel/$tid" >/dev/null
@@ -123,11 +127,12 @@ fi
 
 # WebSockets need no extra origin setting in cloudflared; noTLSVerify is irrelevant (plain HTTP
 # on the compose network). Long-lived WebSocket connections are kept by cloudflared itself.
-config="$(jq -n --arg h "$CF_HOSTNAME" --arg s "$SERVICE" '{config: {ingress: [
+config="$(jq -n --arg h "$CF_HOSTNAME" --arg u "$CF_UEBERGABE" --arg s "$SERVICE" '{config: {ingress: [
 	{hostname: $h, service: $s, originRequest: {}},
+	{hostname: $u, service: $s, originRequest: {}},
 	{service: "http_status:404"}]}}')"
 cf PUT "/accounts/$CF_ACCOUNT/cfd_tunnel/$tid/configurations" "$config" >/dev/null
-echo "Ingress set: $CF_HOSTNAME -> $SERVICE, catch-all 404"
+echo "Ingress set: $CF_HOSTNAME, $CF_UEBERGABE -> $SERVICE, catch-all 404"
 
 if werkstatt-zugang wert "$ZUGANG_TUNNEL" passwort >/dev/null 2>&1; then
 	echo "Access entry $ZUGANG_TUNNEL exists (unchanged)"
@@ -140,18 +145,20 @@ else
 fi
 
 target="$tid.cfargotunnel.com"
-rec="$(cf GET "/zones/$CF_ZONE/dns_records?name=$CF_HOSTNAME" | jq -c '.result[0] // empty')"
-dns="$(jq -n --arg n "$CF_HOSTNAME" --arg c "$target" \
-	'{type: "CNAME", name: $n, content: $c, proxied: true, ttl: 1, comment: "sicherer-chat BA-11 tunnel"}')"
-if [[ -z "$rec" ]]; then
-	cf POST "/zones/$CF_ZONE/dns_records" "$dns" >/dev/null
-	echo "DNS created: $CF_HOSTNAME CNAME $target (proxied)"
-elif [[ "$(jq -r '.type' <<<"$rec")" == "CNAME" && "$(jq -r '.content' <<<"$rec")" == "$target" ]]; then
-	echo "DNS exists: $CF_HOSTNAME CNAME $target"
-else
-	echo "DNS $CF_HOSTNAME exists with other content – not overwritten" >&2
-	exit 1
-fi
+for host in "$CF_HOSTNAME" "$CF_UEBERGABE"; do
+	rec="$(cf GET "/zones/$CF_ZONE/dns_records?name=$host" | jq -c '.result[0] // empty')"
+	dns="$(jq -n --arg n "$host" --arg c "$target" \
+		'{type: "CNAME", name: $n, content: $c, proxied: true, ttl: 1, comment: "sicherer-chat BA-11 tunnel"}')"
+	if [[ -z "$rec" ]]; then
+		cf POST "/zones/$CF_ZONE/dns_records" "$dns" >/dev/null
+		echo "DNS created: $host CNAME $target (proxied)"
+	elif [[ "$(jq -r '.type' <<<"$rec")" == "CNAME" && "$(jq -r '.content' <<<"$rec")" == "$target" ]]; then
+		echo "DNS exists: $host CNAME $target"
+	else
+		echo "DNS $host exists with other content – not overwritten" >&2
+		exit 1
+	fi
+done
 
 if [[ "$(cf GET "/zones/$CF_ZONE/settings/websockets" | jq -r '.result.value')" != "on" ]]; then
 	cf PATCH "/zones/$CF_ZONE/settings/websockets" '{"value":"on"}' >/dev/null

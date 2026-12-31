@@ -9,7 +9,7 @@
 use axum::{
     Router,
     extract::Request,
-    http::{HeaderMap, HeaderName, HeaderValue, header},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
     routing::get,
@@ -28,7 +28,7 @@ const SEITEN_MIT_SKRIPT: [&str; 2] = ["/", "/einladung"];
 pub const STIL_PFAD: &str = "/seiten_2.css";
 
 /// Script of the invitation page; versioned like the stylesheet.
-pub const SKRIPT_PFAD: &str = "/einladung_2.js";
+pub const SKRIPT_PFAD: &str = "/einladung_3.js";
 
 /// Android App Links: SHA-256 of the Play **app signing** certificate (Play API
 /// `generatedApks`, docs/stores.md), not the upload key.
@@ -57,7 +57,7 @@ const IMPRESSUM: &str = include_str!("../seiten/impressum.html");
 const DATENSCHUTZ: &str = include_str!("../seiten/datenschutz.html");
 const NUTZUNGSBEDINGUNGEN: &str = include_str!("../seiten/nutzungsbedingungen.html");
 const EINLADUNG: &str = include_str!("../seiten/einladung.html");
-const SKRIPT: &str = include_str!("../seiten/einladung_2.js");
+const SKRIPT: &str = include_str!("../seiten/einladung_3.js");
 const STIL: &str = include_str!("../seiten/seiten_2.css");
 
 /// Cache-Control for content-hashed assets, API answers and everything else.
@@ -175,5 +175,24 @@ pub async fn kopfzeilen(anfrage: Request, weiter: Next) -> Response {
 
 /// Applies [`kopfzeilen`] to a router.
 pub fn mit_kopfzeilen(r: Router) -> Router {
-    r.layer(middleware::from_fn(kopfzeilen))
+    r.layer(middleware::from_fn(uebergabe))
+        .layer(middleware::from_fn(kopfzeilen))
+}
+
+/// Second host for „In der App öffnen“ on the iPhone (FE-15): Safari opens the app for a Universal
+/// Link only from another site. It serves nothing but Apple's association file; without the app
+/// the browser ends on the invitation page again and keeps the code in the fragment.
+pub const UEBERGABE_HOST: &str = "chat-app.marlonmagdich.de";
+const UEBERGABE_ZURUECK: &str = "https://chat.marlonmagdich.de/einladung?app=fehlt";
+
+async fn uebergabe(anfrage: Request, weiter: Next) -> Response {
+    let host = anfrage.headers().get(header::HOST);
+    if host.is_none_or(|h| h.as_bytes() != UEBERGABE_HOST.as_bytes()) {
+        return weiter.run(anfrage).await;
+    }
+    match anfrage.uri().path() {
+        "/.well-known/apple-app-site-association" => weiter.run(anfrage).await,
+        "/einladung" => Redirect::temporary(UEBERGABE_ZURUECK).into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }

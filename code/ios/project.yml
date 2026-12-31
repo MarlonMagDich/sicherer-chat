@@ -34,6 +34,8 @@ targets:
         com.apple.developer.associated-domains:
           - webcredentials:chat.marlonmagdich.de
           - applinks:chat.marlonmagdich.de
+          # FE-15: „In der App öffnen“ on the invitation page (a Universal Link does not open from its own site).
+          - applinks:chat-app.marlonmagdich.de
     info:
       path: App/Info.plist
       properties:
@@ -42,7 +44,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
-        # FE-15: „In der App öffnen“ on the invitation page (a Universal Link does not open from its own site).
+        # FE-15: only read; the invitation page never puts a code in this scheme on the iPhone.
         CFBundleURLTypes:
           - CFBundleURLName: de.marlonmagdich.chat.einladung
             CFBundleURLSchemes: [mmdchat]

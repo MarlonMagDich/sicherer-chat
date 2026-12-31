@@ -52,12 +52,28 @@ try {
     assert.equal(l.ohne, false);
     assert.equal(l.breit, false, `${geraet}: overflow`);
     assert.deepEqual([l.iphone, l.android], [geraet !== "android", geraet !== "iphone"], geraet);
-    // Only Android can bind the link to our app; elsewhere no link carries the code.
-    if (geraet !== "android") {
+    // The code is only in links bound to our app: Android by package, iPhone by Universal Link.
+    if (geraet === "rechner") {
       assert.equal(l.oeffnen, null);
       assert.equal(await p.evaluate((c) => [...document.links].some((a) => a.href.includes(c)), CODE), false, geraet);
-    } else {
+    } else if (geraet === "android") {
       assert(l.oeffnen.startsWith(`intent://einladung/kontakt/${CODE}#Intent;scheme=mmdchat;package=de.marlonmagdich.chat;`));
+    } else {
+      const uebergabe = "https://chat-app.marlonmagdich.de/einladung";
+      assert.equal(l.oeffnen, `${uebergabe}#kontakt=${CODE}`);
+      assert.equal(await p.$eval("#app-fehlt", (e) => e.hidden), true);
+      // Fallback without the app: the handoff host redirects back (its answer: server test
+      // `zuordnung_der_apps`), the code is still there and was never part of a request.
+      await p.setRequestInterception(true);
+      p.on("request", (r) => r.url().startsWith(uebergabe)
+        ? r.respond({ status: 307, headers: { location: `${basis}/einladung?app=fehlt` } })
+        : r.continue());
+      await Promise.all([p.waitForNavigation(), p.click("#oeffnen")]);
+      assert.equal(await p.evaluate(() => location.search), "?app=fehlt");
+      assert.equal((await lage()).code, CODE);
+      assert.equal(await p.$eval("#app-fehlt", (e) => e.offsetParent !== null), true);
+      assert.equal(anfragen.filter((u) => u === uebergabe).length, 1);
+      anfragen.splice(anfragen.indexOf(uebergabe), 1);
     }
     if (ziel) await p.screenshot({ path: `${ziel}/einladung-${geraet}.png`, fullPage: true });
     // Without or with a broken code nothing of the fragment is shown.
