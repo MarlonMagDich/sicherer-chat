@@ -401,6 +401,7 @@ fn inhalt_anwenden(
         systemart: Default::default(),
         fehler: false,
         gemeldet: false,
+        fruehestens: 0,
     };
     if einmal {
         // The sender side (own other devices too) keeps only the placeholder; a message already
@@ -420,9 +421,9 @@ fn inhalt_anwenden(
         l.eingegangen.insert(c.gruppe.clone());
         steuerung::tippen_beendet(l, c, t, absender_fuer_tippen.as_ref());
     }
-    gruppenzeilen::geliefert(c, n.zeit);
+    n.fruehestens = gruppenzeilen::geliefert(c, n.zeit);
     c.nachrichten.push(n);
-    c.nachrichten.sort_by_key(|n| n.zeit);
+    c.nachrichten.sort_by_key(|n| n.platz());
     c.aktivitaet = c.aktivitaet.max(jetzt);
     Ok(true)
 }

@@ -141,6 +141,7 @@ pub(super) fn systemzeile(
         fehler: false,
         // System lines never take part in read receipts.
         gemeldet: false,
+        fruehestens: 0,
     }
 }
 
@@ -183,7 +184,7 @@ pub async fn bildschirmfoto_melden(
         }
         let id = neue_id()?;
         let zeit = l.jetzt();
-        let n = systemzeile(
+        let mut n = systemzeile(
             l,
             Systemart::Bildschirmfoto,
             id.clone(),
@@ -191,6 +192,7 @@ pub async fn bildschirmfoto_melden(
             true,
             foto_text(true, "", beschreibung),
         );
+        n.fruehestens = gruppenzeilen::fruehestens(&c);
         c.nachrichten.push(n);
         c.aktivitaet = c.aktivitaet.max(zeit);
         c.steuer_ausgang.push(
@@ -222,10 +224,10 @@ pub fn bildschirmfoto_anwenden(
         return Ok(false);
     }
     let text = foto_text(eigen, wer, beschreibung);
-    let n = systemzeile(l, Systemart::Bildschirmfoto, id, zeit, eigen, text);
-    gruppenzeilen::geliefert(c, zeit);
+    let mut n = systemzeile(l, Systemart::Bildschirmfoto, id, zeit, eigen, text);
+    n.fruehestens = gruppenzeilen::geliefert(c, zeit);
     c.nachrichten.push(n);
-    c.nachrichten.sort_by_key(|n| n.zeit);
+    c.nachrichten.sort_by_key(|n| n.platz());
     c.aktivitaet = c.aktivitaet.max(l.jetzt());
     Ok(true)
 }

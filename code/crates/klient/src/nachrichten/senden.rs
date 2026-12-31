@@ -12,7 +12,7 @@ use super::inhalt::{
     Zustellung, neue_id, regel_uebernehmen, regelzeit_gueltig,
 };
 use super::teilnahme::{self, Teilnahme};
-use super::{Lauf, chat_laden, chat_sichern};
+use super::{Lauf, chat_laden, chat_sichern, gruppenzeilen};
 use crate::api::{aus_b64, b64};
 use crate::dateien::Dateiinfo;
 use crate::fehler::{Ergebnis, KlientFehler};
@@ -66,6 +66,7 @@ pub fn einreihen(
         systemart: Default::default(),
         fehler: false,
         gemeldet: false,
+        fruehestens: gruppenzeilen::fruehestens(&c),
     };
     c.nachrichten.push(n.clone());
     c.aktivitaet = jetzt;

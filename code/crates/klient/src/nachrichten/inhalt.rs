@@ -106,6 +106,10 @@ pub struct Nachricht {
     /// Another member's message whose read receipt this device has queued (AE-23, BA-33 R3).
     #[serde(default)]
     pub gemeldet: bool,
+    /// Earliest place (ms) in the history: a message delivered after a group line stays after it
+    /// even if its sender's clock is behind. 0 = by `zeit` alone; never shown.
+    #[serde(default)]
+    pub fruehestens: u64,
 }
 
 /// Own commit deposited without a known outcome.
@@ -214,6 +218,11 @@ impl Nachricht {
     /// Line about someone added, left or removed (AE-29): no message, counts nowhere as one.
     pub fn ist_gruppenzeile(&self) -> bool {
         self.system && self.systemart == Systemart::Gruppe
+    }
+
+    /// Sort key of the history.
+    pub fn platz(&self) -> u64 {
+        self.zeit.max(self.fruehestens)
     }
 }
 

@@ -432,6 +432,61 @@ async fn gruppenzeilen_reihenfolge_und_wiederholung() {
     }
 }
 
+/// Catch-up over senders whose clocks disagree: every line stays between the messages delivered
+/// before and after it, also when the earlier message carries the later time.
+#[tokio::test(flavor = "multi_thread")]
+async fn gruppenzeilen_bei_verstellten_uhren() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let (cara, _, netz) = s.konto_beobachtet("cara").await;
+    let dora = s.konto("dora").await;
+    let ab = kontakt(&anna, &bert).await;
+    let ac = kontakt(&anna, &cara).await;
+    let ad = kontakt(&anna, &dora).await;
+    let g = anna
+        .k
+        .gruppe_anlegen("Runde".into(), vec![ab, ac])
+        .await
+        .unwrap()
+        .gruppe;
+    bert.k.synchronisieren().await.unwrap();
+    cara.k.synchronisieren().await.unwrap();
+
+    netz.offline.store(true, Ordering::SeqCst);
+    cara.k.relais_trennen_fuer_tests().await;
+    // Anna's clock is ten minutes ahead of Bert's.
+    anna.k.uhr_vorstellen(600_000);
+    sende(&anna, &g, "eins").await;
+    anna.k
+        .gruppe_mitglieder_hinzufuegen(g.clone(), vec![ad])
+        .await
+        .unwrap();
+    bert.k.synchronisieren().await.unwrap();
+    sende(&bert, &g, "zwei").await;
+    entferne(&anna, &g, "dora").await;
+    bert.k.synchronisieren().await.unwrap();
+    sende(&bert, &g, "drei").await;
+
+    netz.offline.store(false, Ordering::SeqCst);
+    let soll = [
+        "[anna hat dich hinzugefügt]",
+        "eins",
+        "[anna hat dora hinzugefügt]",
+        "zwei",
+        "[anna hat dora entfernt]",
+        "drei",
+    ];
+    assert_eq!(verlauf(&cara, &g).await, soll);
+    assert_eq!(verlauf(&bert, &g).await, soll);
+    // An own message written now comes last and stays there once it is read back.
+    sende(&cara, &g, "vier").await;
+    for _ in 0..2 {
+        assert_eq!(verlauf(&cara, &g).await.last().unwrap(), "vier");
+    }
+    assert_eq!(verlauf(&bert, &g).await.last().unwrap(), "vier");
+}
+
 /// The server took the commit, its answer got lost: the line comes once, with the next fetch.
 #[tokio::test(flavor = "multi_thread")]
 async fn gruppenzeile_nach_verlorener_antwort() {

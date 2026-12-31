@@ -30,9 +30,12 @@ pub enum Systemart {
 /// Place of the group lines in the delivery order of the mailbox.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reihe {
-    /// Time of the message delivered last.
+    /// Latest place of the messages delivered so far.
     #[serde(default)]
     pub letzte: Option<u64>,
+    /// Place of the last line a message was delivered after; later deliveries stay behind it.
+    #[serde(default)]
+    pub grenze: u64,
     /// Highest seq read; an own deposit fetched again after a lost ack does not count twice.
     #[serde(default)]
     pub bis: u64,
@@ -132,13 +135,13 @@ fn anhaengen(
     if c.nachrichten.iter().any(|n| n.id == id) {
         return false;
     }
-    let zuletzt = c.nachrichten.last().map_or(0, |n| n.zeit);
+    let zuletzt = c.nachrichten.last().map_or(0, |n| n.platz());
     let davor = c.reihe.letzte.unwrap_or(zuletzt);
     if c.reihe.offen.is_empty() {
         c.reihe.davor = davor;
     }
     let jetzt = l.jetzt();
-    // Not before the message delivered last, nor before an earlier line still waiting.
+    // Not before anything delivered so far, nor before an earlier line still waiting.
     let zeit = c
         .nachrichten
         .iter()
@@ -153,23 +156,37 @@ fn anhaengen(
         eigen,
         text,
     ));
-    c.nachrichten.sort_by_key(|n| n.zeit);
+    c.nachrichten.sort_by_key(|n| n.platz());
     c.reihe.offen.push(id);
     c.aktivitaet = c.aktivitaet.max(jetzt);
     true
 }
 
 /// A message with sender time `zeit` was delivered: lines waiting for their successor move
-/// before it, but not before the message that preceded them. The caller sorts afterwards.
-pub fn geliefert(c: &mut Chat, zeit: u64) {
+/// before it, but not before the messages that preceded them. Returns `fruehestens` for the
+/// message, which keeps it behind every line delivered before it. The caller sorts afterwards.
+#[must_use]
+pub fn geliefert(c: &mut Chat, zeit: u64) -> u64 {
     if !c.reihe.offen.is_empty() {
         let ziel = zeit.saturating_sub(1).max(c.reihe.davor);
         let offen = std::mem::take(&mut c.reihe.offen);
         for n in c.nachrichten.iter_mut().filter(|n| offen.contains(&n.id)) {
             n.zeit = n.zeit.min(ziel);
+            c.reihe.grenze = c.reihe.grenze.max(n.zeit);
         }
     }
-    c.reihe.letzte = Some(zeit);
+    let platz = zeit.max(c.reihe.grenze);
+    c.reihe.letzte = Some(c.reihe.letzte.map_or(platz, |l| l.max(platz)));
+    c.reihe.grenze
+}
+
+/// `fruehestens` of a new own message: behind every line shown now, until it is read back.
+pub fn fruehestens(c: &Chat) -> u64 {
+    c.nachrichten
+        .iter()
+        .filter(|n| c.reihe.offen.contains(&n.id))
+        .map(|n| n.zeit)
+        .fold(c.reihe.grenze, u64::max)
 }
 
 /// An own deposit was read back at its place `seq`. True if a line moved.
@@ -177,18 +194,16 @@ pub fn eigene_geliefert(c: &mut Chat, seq: u64) -> bool {
     if seq <= c.reihe.bis {
         return false;
     }
-    let Some(zeit) = c
-        .nachrichten
-        .iter()
-        .find(|n| n.seq == Some(seq))
-        .map(|n| n.zeit)
-    else {
+    let Some(i) = c.nachrichten.iter().position(|n| n.seq == Some(seq)) else {
         return false;
     };
-    let bewegt = !c.reihe.offen.is_empty();
-    geliefert(c, zeit);
+    let vorher = c.nachrichten[i].platz();
+    let mut bewegt = !c.reihe.offen.is_empty();
+    let zeit = c.nachrichten[i].zeit;
+    c.nachrichten[i].fruehestens = geliefert(c, zeit);
+    bewegt |= c.nachrichten[i].platz() != vorher;
     if bewegt {
-        c.nachrichten.sort_by_key(|n| n.zeit);
+        c.nachrichten.sort_by_key(|n| n.platz());
     }
     bewegt
 }
