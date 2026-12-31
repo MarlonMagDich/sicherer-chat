@@ -4,7 +4,7 @@
 # `sqlite3 .backup` is consistent while the server runs (WAL). Only daten/chat.db: blobs in
 # daten/dateien are ciphertext that expires after at most 4 days and are not dumped.
 # The DB holds no plaintext and no IPs (D-06/R-10); the dump stays root-only on the LXC. Only the latest
-# one is kept; tmpfiles.d/sicherer-chat.conf deletes it after 6 days (privacy page: 7 days).
+# one is kept; tmpfiles.d/sicherer-chat.conf deletes it after 5 days (privacy page: 7 days).
 set -euo pipefail
 umask 077
 DB="${CHAT_DB:-/opt/sicherer-chat/daten/chat.db}"
