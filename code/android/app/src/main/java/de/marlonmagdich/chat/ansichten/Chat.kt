@@ -1,5 +1,14 @@
 package de.marlonmagdich.chat.ansichten
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.CancellationException
+import de.marlonmagdich.chat.logik.Verlaufsende
+import de.marlonmagdich.chat.gestaltung.bewegungReduziert
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,6 +84,8 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
         onDispose { if (modell.offen != null) CoroutineScope(Dispatchers.Main).launch { modell.einmalSchliessen() } }
     }
 
+    // Above the sheets below: closing one returns to the same place.
+    val liste = rememberLazyListState()
     val offen = modell.offen
     if (offen != null) {
         EinmalAnsicht(offen.second) { bereich.launch { modell.einmalSchliessen() } }
@@ -91,12 +102,8 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
         AnhangVorschau(modell)
         return
     }
-    val liste = rememberLazyListState()
     val nachrichten = modell.anzeige
-    val letzte = nachrichten.lastOrNull()?.id
-    LaunchedEffect(letzte) {
-        if (letzte != null) liste.animateScrollToItem(nachrichten.lastIndex)
-    }
+    AmEndeBleiben(liste, modell)
 
     Column(Modifier.fillMaxSize().background(Farbe.hintergrund)) {
         Kopfzeile(modell.titel, untertitel = Texte.tippt(app.tippende[gruppe].orEmpty(), modell.istGruppe)) {
@@ -163,4 +170,45 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
         }
         ChatEingabe(modell, onBild = anhang.bild, onDatei = anhang.datei, onKamera = anhang.kamera)
     }
+}
+
+/** Follows the end of the history as [Verlaufsende] decides: at once on opening, then animated. */
+@Composable
+private fun AmEndeBleiben(liste: LazyListState, modell: ChatModell) {
+    val spiel = with(LocalDensity.current) { Verlaufsende.SPIEL.dp.roundToPx() }
+    val ruhig by rememberUpdatedState(bewegungReduziert())
+    LaunchedEffect(liste, modell) {
+        var geoeffnet = false
+        var bewegt = false
+        snapshotFlow {
+            Verlaufslage(liste.isScrollInProgress, bisEnde(liste), modell.ende.folgt, modell.anzeige.isNotEmpty())
+        }.collect { l ->
+            // Also the first standing state after a scroll: its last step may arrive only there.
+            if (l.scrollt || bewegt) modell.ende.gescrollt(l.abstand, spiel)
+            bewegt = l.scrollt
+            if (l.scrollt || !l.gefuellt) return@collect
+            if (modell.ende.nachziehen(l.abstand)) {
+                val ziel = liste.layoutInfo.totalItemsCount - 1
+                try {
+                    if (geoeffnet && !ruhig) liste.animateScrollToItem(ziel) else liste.scrollToItem(ziel)
+                } catch (e: CancellationException) {
+                    // The user took over the list; anything else ends this effect.
+                    currentCoroutineContext().ensureActive()
+                }
+            }
+            geoeffnet = true
+        }
+    }
+}
+
+private data class Verlaufslage(val scrollt: Boolean, val abstand: Int, val folgt: Boolean, val gefuellt: Boolean)
+
+/** Pixels below the visible part; more than any tolerance while the last message is out of view. */
+private fun bisEnde(liste: LazyListState): Int {
+    if (!liste.canScrollForward) return 0
+    val info = liste.layoutInfo
+    val unten = info.visibleItemsInfo.lastOrNull() ?: return 0
+    // The typing bubble is always the last item, empty while nobody types.
+    if (unten.index < info.totalItemsCount - 2) return Int.MAX_VALUE
+    return (unten.offset + unten.size + info.afterContentPadding - info.viewportEndOffset).coerceAtLeast(1)
 }

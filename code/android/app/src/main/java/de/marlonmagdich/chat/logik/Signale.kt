@@ -1,5 +1,8 @@
 package de.marlonmagdich.chat.logik
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import uniffi.klient.NachrichtAnsicht
 import uniffi.klient.Sendestatus
 
@@ -21,6 +24,32 @@ class Tippdrossel {
 
     companion object {
         const val ABSTAND_MS = 1_000L
+    }
+}
+
+/**
+ * Whether the history follows its end (AE-27, D-47): new messages and the typing bubble move it
+ * only if the user was at the end; opening the chat and sending always do.
+ */
+class Verlaufsende {
+    var folgt by mutableStateOf(true)
+        private set
+
+    /** The user scrolled and is now [abstand] away from the end. */
+    fun gescrollt(abstand: Int, spiel: Int) {
+        folgt = abstand <= spiel
+    }
+
+    fun gesendet() {
+        folgt = true
+    }
+
+    /** The content or the visible height changed: move to the end? */
+    fun nachziehen(abstand: Int): Boolean = folgt && abstand > 0
+
+    companion object {
+        /** Closer than this (dp/pt) still counts as „at the end“. */
+        const val SPIEL = 48
     }
 }
 

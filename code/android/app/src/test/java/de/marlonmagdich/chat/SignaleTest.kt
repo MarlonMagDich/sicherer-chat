@@ -10,6 +10,7 @@ import de.marlonmagdich.chat.logik.Quittungstexte
 import de.marlonmagdich.chat.logik.Sendeanzeige
 import de.marlonmagdich.chat.logik.SicherheitsEinstellungen
 import de.marlonmagdich.chat.logik.Texte
+import de.marlonmagdich.chat.logik.Verlaufsende
 import de.marlonmagdich.chat.logik.Tippdrossel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,20 @@ class SignaleTest {
         assertEquals("jonas tippt…", Texte.tippt(listOf("jonas"), true))
         assertEquals("jonas und mia tippen…", Texte.tippt(listOf("jonas", "mia"), true))
         assertEquals("3 Personen tippen…", Texte.tippt(listOf("a", "b", "c"), true))
+    }
+
+    @Test
+    fun verlaufsende() {
+        val e = Verlaufsende()
+        assertTrue("opening goes to the end", e.nachziehen(900))
+        assertFalse("already there", e.nachziehen(0))
+        e.gescrollt(400, Verlaufsende.SPIEL)
+        assertFalse("reading further up", e.nachziehen(900))
+        e.gesendet()
+        assertTrue("own message", e.nachziehen(900))
+        e.gescrollt(400, Verlaufsende.SPIEL)
+        e.gescrollt(Verlaufsende.SPIEL, Verlaufsende.SPIEL)
+        assertTrue("back at the end", e.nachziehen(1))
     }
 
     @Test

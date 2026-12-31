@@ -101,6 +101,9 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
     var geladen by mutableStateOf(false)
         private set
 
+    /** Whether the history follows its end; survives sheets opened over the chat. */
+    val ende = Verlaufsende()
+
     val istGruppe: Boolean get() = zeile?.art == Chatart.GRUPPE
     val titel: String get() = zeile?.titel ?: kontakt?.name ?: gruppeInfo?.name ?: ""
     val schluesselGeaendert: Boolean get() = kontakt?.zustand == Kontaktzustand.SCHLUESSEL_GEAENDERT
@@ -179,6 +182,7 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         if (!sendenMoeglich) return
         val text = entwurf.trim()
         ausgang = ausgang + (vorlaeufig(text, einmal) to text)
+        ende.gesendet()
         fehler = null
         entwurf = ""
         einmal = false
@@ -238,6 +242,7 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         fehler = null
         try {
             klient.dateiSenden(gruppe, NeueDatei(name, typ, inhalt, vorschau), text, alsEinmal)
+            ende.gesendet()
             entwurf = ""
             einmal = false
             laden()
@@ -279,6 +284,7 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         fehler = null
         return try {
             klient.dateienSenden(gruppe, a.anhaenge.map { NeueDatei(it.name, it.typ, it.inhalt, it.vorschau) }, text, a.einmal)
+            ende.gesendet()
             auswahl = null
             entwurf = ""
             einmal = false
@@ -301,6 +307,7 @@ class ChatModell(private val klient: Klient, val gruppe: String) {
         fehler = null
         return try {
             klient.sprachnachrichtSenden(gruppe, daten, "audio/mp4", sekunden.coerceIn(1, Texte.MAX_SPRACHE).toUInt(), alsEinmal)
+            ende.gesendet()
             einmal = false
             laden()
             true
