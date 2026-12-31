@@ -51,8 +51,10 @@
       <h2>4. Wo der Server steht</h2>
       <p>Den Server betreibe ich selbst auf eigener Hardware in Deutschland; es gibt keinen Hosting-Anbieter.
         Vor jeder Aktualisierung des Servers wird eine Kopie der Datenbank angelegt, damit sich ein Fehler rückgängig
-        machen lässt. Es gibt immer nur die neueste Kopie; sie bleibt auf dem Server und wird automatisch
-        gelöscht, normalerweise innerhalb von 7 Tagen. War der Server ausgeschaltet oder ist das Löschen
+        machen lässt. Normalerweise gibt es nur die neueste Kopie; sie bleibt auf dem Server und wird automatisch
+        gelöscht, normalerweise innerhalb von 7 Tagen. Wird eine Kopie zurückgespielt, bleibt zusätzlich der ersetzte
+        Stand der Datenbank erhalten, bis der Server wieder fehlerfrei läuft; danach bleibt nur der ersetzte Stand.
+        Gelingt das Zurückspielen nicht, bleiben beide, bis sie auf dieselbe Weise gelöscht werden. War der Server ausgeschaltet oder ist das Löschen
         fehlgeschlagen, wird es beim nächsten Durchlauf nachgeholt.</p>
       <p>Sicherungen des gesamten Servers sind zurzeit ausgesetzt. Frühere Sicherungen können noch auf meinem eigenen,
         derzeit ausgeschalteten Sicherungsgerät liegen und auch inzwischen gelöschte Daten enthalten. Ein Löschdatum
