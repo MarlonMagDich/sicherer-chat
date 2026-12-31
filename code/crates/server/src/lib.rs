@@ -32,7 +32,8 @@ pub mod webpush;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 
 use axum::extract::{FromRequest, FromRequestParts, Path as PfadTeil, Query, Request};
 use axum::http::request::Parts;
@@ -324,6 +325,11 @@ pub struct Innen {
     pub ws_verbindungen: Mutex<HashMap<String, u32>>,
 }
 
+/// Longest wait of the health check for the database connection; the container check gives up
+/// after 3 s (D-45).
+const DB_WARTEZEIT: Duration = Duration::from_secs(2);
+const DB_ABSTAND: Duration = Duration::from_millis(20);
+
 #[derive(Clone)]
 pub struct Zustand(Arc<Innen>);
 
@@ -366,6 +372,26 @@ impl Zustand {
     /// and makes each handler's transaction atomic with respect to all others.
     pub fn db(&self) -> MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Health check (D-45): the database can be read. Waits at most `DB_WARTEZEIT` for the
+    /// connection, without blocking a server thread; the error text is for the log only.
+    pub async fn db_pruefen(&self) -> Result<(), String> {
+        let ende = tokio::time::Instant::now() + DB_WARTEZEIT;
+        loop {
+            // The guard is gone at the end of this statement, before the await below.
+            match self.db.try_lock() {
+                Ok(c) => return db::lesbar(&c).map_err(|e| e.to_string()),
+                Err(TryLockError::Poisoned(e)) => {
+                    return db::lesbar(&e.into_inner()).map_err(|e| e.to_string());
+                }
+                Err(TryLockError::WouldBlock) => {}
+            }
+            if tokio::time::Instant::now() >= ende {
+                return Err("connection busy".into());
+            }
+            tokio::time::sleep(DB_ABSTAND).await;
+        }
     }
 
     /// Current unix time in seconds.

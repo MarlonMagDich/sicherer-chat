@@ -317,6 +317,12 @@ pub fn migrieren_bis(conn: &Connection, bis: usize) -> rusqlite::Result<()> {
     ergebnis
 }
 
+/// Reads from the database file (health check, D-45). A bare `SELECT 1` would never touch the
+/// file; an empty table is fine.
+pub fn lesbar(conn: &Connection) -> rusqlite::Result<()> {
+    conn.query_row("SELECT EXISTS(SELECT 1 FROM einstellungen)", [], |_| Ok(()))
+}
+
 /// Reads a setting from `einstellungen`.
 pub fn einstellung(conn: &Connection, schluessel: &str) -> rusqlite::Result<Option<String>> {
     use rusqlite::OptionalExtension;
