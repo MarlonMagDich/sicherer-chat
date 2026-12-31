@@ -250,18 +250,19 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn gesundheit_befehl_prueft_laufenden_server() {
-        let z = Zustand::neu(
-            Konfig::default(),
-            server::db::im_speicher().unwrap(),
-            Arc::new(SystemUhr),
-        );
+        let z = zustand();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let app = server::app(z).into_make_service_with_connect_info::<SocketAddr>();
+        let app = server::app(z.clone()).into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await });
         let laeuft = format!("0.0.0.0:{port}");
-        let ok = tokio::task::spawn_blocking(move || gesundheit_pruefen(&laeuft));
+        let ziel = laeuft.clone();
+        let ok = tokio::task::spawn_blocking(move || gesundheit_pruefen(&ziel));
         assert_eq!(ok.await.unwrap(), Ok(()));
+        // Running server with a broken database fails (D-45).
+        z.db().execute_batch("DROP TABLE einstellungen").unwrap();
+        let kaputt = tokio::task::spawn_blocking(move || gesundheit_pruefen(&laeuft));
+        assert_eq!(kaputt.await.unwrap(), Err("no 200".into()));
         // Closed port and a bad address fail.
         let frei = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let zu = format!("127.0.0.1:{}", frei.local_addr().unwrap().port());
