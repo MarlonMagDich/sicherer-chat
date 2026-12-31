@@ -152,6 +152,7 @@ class AppModell(val konfiguration: Konfiguration, private val bereich: Coroutine
     }
 
     fun zu(p: Phase) {
+        links.pruefen()
         phase = p
     }
 

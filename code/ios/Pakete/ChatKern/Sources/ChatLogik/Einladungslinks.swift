@@ -63,6 +63,16 @@ public final class Einladungslinks {
         return nil
     }
 
+    /// Drops waiting codes that expired while the app stayed open, also from the storage, and says so.
+    public func pruefen() {
+        let k = kontakt.flatMap { gueltig($0) ? $0 : nil }, r = konto.flatMap { gueltig($0) ? $0 : nil }
+        if k == kontakt, r == konto { return }
+        kontakt = k
+        konto = r
+        sichern()
+        hinweis = Self.abgelaufen
+    }
+
     /// The device has an account: a registration invite is of no use any more.
     func kontoVergessen() {
         guard konto != nil else { return }

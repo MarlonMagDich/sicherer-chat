@@ -43,6 +43,13 @@ struct Wurzel: View {
             VerbindungsproblemeAnsicht(schliessen: { app.torProblemSchliessen() })
         }
         .animation(.default, value: app.phase)
+        // Before there is an account, a waiting code can expire while these screens are up (FE-15).
+        .task(id: app.phase == .willkommen || app.phase == .registrieren) {
+            while !Task.isCancelled, app.phase == .willkommen || app.phase == .registrieren {
+                app.links.pruefen()
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
         .alert("Einladungslink", isPresented: Binding(get: { app.links.hinweis != nil },
                                                       set: { if !$0 { app.links.hinweis = nil } })) {
             Button("Verstanden") { app.links.hinweis = nil }

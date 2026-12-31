@@ -69,7 +69,22 @@ public final class Registrierung {
     public init(klient: Klient, einladung: String = "") {
         self.klient = klient
         self.einladung = einladung
+        ausLink = einladung.isEmpty ? nil : einladung
         vorschlag = passphraseErzeugen()
+    }
+
+    /// Code filled in from an invite link (FE-15).
+    private var ausLink: String?
+
+    /// The waiting invite link changed; nil = expired: its code leaves the field, a typed one stays.
+    public func linkUebernehmen(_ code: String?) {
+        if let code {
+            einladung = code
+        } else if let alt = ausLink, einladung == alt {
+            einladung = ""
+            if schritt == .abfrage, !laeuft { schritt = .formular }
+        }
+        ausLink = code
     }
 
     public var nameNormal: String { name.trimmingCharacters(in: .whitespaces).lowercased() }

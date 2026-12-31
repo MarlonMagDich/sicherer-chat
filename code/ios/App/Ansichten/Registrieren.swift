@@ -21,8 +21,8 @@ struct RegistrierenAnsicht: View {
                 }
             }
             .animation(.default, value: modell.schritt)
-            // An invite link opened while this screen is up (FE-15).
-            .onChange(of: app.links.konto) { _, neu in if let neu { modell.einladung = neu.code } }
+            // An invite link opened, or expired, while this screen is up (FE-15).
+            .onChange(of: app.links.konto) { _, neu in modell.linkUebernehmen(neu?.code) }
             // AE-20: back on the form with an error (e.g. wrong recall answer) → jump to the error.
             .onChange(of: modell.schritt) { _, _ in zumFehler(leser) }
             .onChange(of: modell.fehler) { _, _ in zumFehler(leser) }

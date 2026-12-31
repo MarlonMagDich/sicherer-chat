@@ -32,6 +32,36 @@ final class EinladungslinksTests: XCTestCase {
         XCTAssertNil(s.text)
     }
 
+    /// The app stays open past the expiry: storage and prefilled field are cleared, a typed code stays.
+    @MainActor func testAblaufBeiOffenerApp() async throws {
+        let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("links-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: ordner) }
+        let s = Speicher()
+        var jetzt = ablauf.addingTimeInterval(-1)
+        let l = Einladungslinks(speicher: s) { jetzt }
+        l.annehmen("\(seite)/einladung#einladung=\(code)")
+        let a = AppModell(konfiguration: .init(server: "http://127.0.0.1:9", onion: nil, verzeichnis: ordner))
+        a.starten()
+        let k = try XCTUnwrap(a.klient)
+        let r = Registrierung(klient: k, einladung: try XCTUnwrap(l.konto).code)
+        let getippt = Registrierung(klient: k, einladung: code)
+        getippt.einladung = "abcd"
+        l.pruefen()
+        XCTAssertEqual(l.konto?.code, code)
+        XCTAssertNil(l.hinweis)
+        r.schritt = .abfrage
+        jetzt = ablauf
+        l.pruefen()
+        XCTAssertNil(l.konto)
+        XCTAssertNil(s.text)
+        XCTAssertTrue(l.hinweis!.contains("abgelaufen"))
+        r.linkUebernehmen(l.konto?.code)
+        getippt.linkUebernehmen(l.konto?.code)
+        XCTAssertEqual(r.einladung, "")
+        XCTAssertEqual(r.schritt, .formular)
+        XCTAssertEqual(getippt.einladung, "abcd")
+    }
+
     @MainActor func testAbgelaufenUndUnvollstaendig() async {
         let s = Speicher("\(seite)/einladung#kontakt=\(code)"), jetzt = ablauf
         let l = Einladungslinks(speicher: s) { jetzt }

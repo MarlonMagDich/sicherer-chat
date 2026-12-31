@@ -60,6 +60,17 @@ class Einladungslinks(private val speicher: Linkspeicher?, private val jetztMs: 
         return null
     }
 
+    /** Drops waiting codes that expired while the app stayed open, also from the storage, and says so. */
+    fun pruefen() {
+        val k = kontakt?.takeIf(::gueltig)
+        val r = konto?.takeIf(::gueltig)
+        if (k == kontakt && r == konto) return
+        kontakt = k
+        konto = r
+        sichern()
+        hinweis = ABGELAUFEN
+    }
+
     /** The device has an account: a registration invite is of no use any more. */
     fun kontoVergessen() {
         if (konto == null) return

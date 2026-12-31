@@ -30,6 +30,7 @@ import de.marlonmagdich.chat.gestaltung.Warnkasten
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.Koppeln
 import de.marlonmagdich.chat.logik.Registrierung
+import kotlinx.coroutines.delay
 
 /** Switches between the screen families of [AppModell.Phase]. */
 @Composable
@@ -54,6 +55,17 @@ fun Wurzel(app: AppModell) {
             abbrechen = "Verstanden",
             onSchliessen = { Geraeteeinstellungen.warnungBestaetigt = true },
         )
+    }
+    // Before there is an account, a waiting code can expire while these screens are up (FE-15).
+    if ((phase == AppModell.Phase.Willkommen || phase == AppModell.Phase.Registrieren) &&
+        (app.links.konto != null || app.links.kontakt != null)
+    ) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                app.links.pruefen()
+                delay(10_000)
+            }
+        }
     }
     app.links.hinweis?.let {
         Rueckfrage(titel = "Einladungslink", text = it, bestaetigen = null, abbrechen = "Verstanden", onSchliessen = { app.links.hinweis = null })
@@ -80,7 +92,7 @@ private fun Phasenansicht(app: AppModell, phase: AppModell.Phase) {
         AppModell.Phase.Registrieren -> if (k != null) {
             val konto = app.links.konto?.code
             val modell = remember(k) { Registrierung(k, bereich, konto.orEmpty()) }
-            LaunchedEffect(konto) { if (konto != null) modell.einladungSetzen(konto) }
+            LaunchedEffect(konto) { modell.linkUebernehmen(konto) }
             RegistrierenAnsicht(app, modell)
         }
         AppModell.Phase.Koppeln -> if (k != null) KoppelnAnsicht(app, remember(k) { Koppeln(k, bereich) })

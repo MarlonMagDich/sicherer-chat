@@ -98,6 +98,20 @@ class Registrierung(private val klient: Klient, private val bereich: CoroutineSc
         namePruefen()
     }
 
+    /** Code filled in from an invite link (FE-15). */
+    private var ausLink: String? = einladung.ifEmpty { null }
+
+    /** The waiting invite link changed; null = expired: its code leaves the field, a typed one stays. */
+    fun linkUebernehmen(code: String?) {
+        if (code != null) {
+            einladungSetzen(code)
+        } else if (ausLink != null && einladung == ausLink) {
+            einladungSetzen("")
+            if (schritt == Schritt.ABFRAGE && !laeuft) schritt = Schritt.FORMULAR
+        }
+        ausLink = code
+    }
+
     val nameInfo: Pair<String, Ton>
         get() = when (val p = namePruefung) {
             NamePruefung.Leer -> "Unter diesem Namen finden dich deine Kontakte." to Ton.LEISE

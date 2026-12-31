@@ -117,7 +117,10 @@ public final class AppModell {
         }
     }
 
-    public func zu(_ p: Phase) { phase = p }
+    public func zu(_ p: Phase) {
+        links.pruefen()
+        phase = p
+    }
 
     /// The system handed over an invite link: remembered, in any phase. The main screen fills the
     /// contact code in, the registration its invite.

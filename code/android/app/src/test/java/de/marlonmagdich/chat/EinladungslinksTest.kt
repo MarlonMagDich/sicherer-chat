@@ -3,6 +3,7 @@ package de.marlonmagdich.chat
 import de.marlonmagdich.chat.logik.AppModell
 import de.marlonmagdich.chat.logik.Einladungslinks
 import de.marlonmagdich.chat.logik.Linkspeicher
+import de.marlonmagdich.chat.logik.Registrierung
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -40,6 +41,33 @@ class EinladungslinksTest {
         assertNotNull(s.text)
         neu.kontoVergessen()
         assertNull(s.text)
+    }
+
+    /** The app stays open past the expiry: storage and prefilled field are cleared, a typed code stays. */
+    @Test
+    fun ablaufBeiOffenerApp() {
+        val s = Speicher()
+        var jetzt = ablauf - 1
+        val l = Einladungslinks(s) { jetzt }
+        l.annehmen("$seite/einladung#einladung=$code")
+        val bereich = CoroutineScope(Dispatchers.Unconfined)
+        val a = AppModell(AppModell.Konfiguration("http://127.0.0.1:9", null, Files.createTempDirectory("links").toFile()), bereich)
+        a.starten()
+        val r = Registrierung(a.klient!!, bereich, l.konto!!.code)
+        val getippt = Registrierung(a.klient!!, bereich, l.konto!!.code).apply { einladungSetzen("abcd") }
+        l.pruefen()
+        assertEquals(code, l.konto?.code)
+        assertNull(l.hinweis)
+        r.schritt = Registrierung.Schritt.ABFRAGE
+        jetzt = ablauf
+        l.pruefen()
+        assertNull(l.konto)
+        assertNull(s.text)
+        assertTrue(l.hinweis!!.contains("abgelaufen"))
+        listOf(r, getippt).forEach { it.linkUebernehmen(l.konto?.code) }
+        assertEquals("", r.einladung)
+        assertEquals(Registrierung.Schritt.FORMULAR, r.schritt)
+        assertEquals("abcd", getippt.einladung)
     }
 
     @Test
