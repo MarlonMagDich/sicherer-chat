@@ -105,7 +105,8 @@ final class AblaufTests: XCTestCase {
         func ziehenIst(_ anfang: String) {
             ziehen.tap()
             let da = expectation(for: NSPredicate(format: "label BEGINSWITH %@", anfang), evaluatedWith: ziehen)
-            wait(for: [da], timeout: 5)
+            let ergebnis = XCTWaiter().wait(for: [da], timeout: 5)
+            XCTAssertEqual(ergebnis, .completed, "refresh probe: expected „\(anfang)“, is „\(ziehen.label)“")
         }
         let geruest = app.descendants(matching: .any)["geruest"].firstMatch
         let laden = app.descendants(matching: .any)["chats-laden"].firstMatch
@@ -158,8 +159,9 @@ final class AblaufTests: XCTestCase {
         gleich(gezogen, geladen, versatz: gezogen[0].minY - geladen[0].minY, "refreshing")
         // The control says it refreshes and is on screen, and its spinner is really drawn: pixels change there.
         ziehenIst("aktiv ")
-        let r = ziehen.label.split(separator: " ").compactMap { Double($0) }
-        XCTAssertEqual(r.count, 4)
+        let sonde = ziehen.label
+        let r = sonde.split(separator: " ").compactMap { Double($0) }
+        guard r.count == 4 else { return XCTFail("refresh probe without a frame: „\(sonde)“") }
         let rahmen = CGRect(x: r[0], y: r[1], width: r[2], height: min(r[3], gezogen[0].minY - r[1]))
         var bilder: [XCUIScreenshot] = []
         for _ in 0..<8 {
