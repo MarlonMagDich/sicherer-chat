@@ -382,13 +382,18 @@ impl Zustand {
         let ende = tokio::time::Instant::now() + DB_WARTEZEIT;
         while tokio::time::Instant::now() < ende {
             let z = self.clone();
-            let versuch = tokio::task::spawn_blocking(move || z.db_versuch());
-            match tokio::time::timeout_at(ende, versuch).await {
-                Ok(Ok(Ok(true))) => return Ok(()),
-                Ok(Ok(Ok(false))) => {}
+            let mut versuch = tokio::task::spawn_blocking(move || z.db_versuch(ende));
+            match tokio::time::timeout_at(ende, &mut versuch).await {
+                // A result that arrives together with the deadline is too late.
+                Ok(Ok(Ok(true))) if tokio::time::Instant::now() < ende => return Ok(()),
+                Ok(Ok(Ok(_))) => {}
                 Ok(Ok(Err(e))) => return Err(e.to_string()),
                 Ok(Err(e)) => return Err(e.to_string()),
-                Err(_) => break,
+                Err(_) => {
+                    // Drops an attempt that is still queued.
+                    versuch.abort();
+                    break;
+                }
             }
             let weiter = tokio::time::Instant::now() + DB_ABSTAND;
             tokio::time::sleep_until(weiter.min(ende)).await;
@@ -396,8 +401,12 @@ impl Zustand {
         Err("busy".into())
     }
 
-    /// One read without waiting for a lock; `false` if the connection or the file is busy.
-    fn db_versuch(&self) -> rusqlite::Result<bool> {
+    /// One read without waiting for a lock; `false` if the connection or the file is busy or
+    /// the attempt starts after `ende` (it may have been queued).
+    fn db_versuch(&self, ende: tokio::time::Instant) -> rusqlite::Result<bool> {
+        if tokio::time::Instant::now() >= ende {
+            return Ok(false);
+        }
         match self.db.try_lock() {
             Ok(c) => db::lesbar(&c),
             Err(TryLockError::Poisoned(e)) => db::lesbar(&e.into_inner()),
