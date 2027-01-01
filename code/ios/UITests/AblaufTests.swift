@@ -384,10 +384,21 @@ final class AblaufTests: XCTestCase {
     }
 
     /// Completely above the input bar: what lies behind it still counts as „hittable“.
+    /// Samples by hand: a predicate expectation may look only once or twice on a slow simulator; the
+    /// samples show whether the view itself was late.
     private func ganzZuSehen(_ e: XCUIElement, _ fall: String) {
-        let frei = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in e.frame.maxY <= self.eingabefeld.frame.minY }, object: nil)
-        XCTAssertEqual(XCTWaiter().wait(for: [frei], timeout: 5), .completed,
-                       "\(fall): ends at \(e.frame.maxY), input bar at \(eingabefeld.frame.minY)")
+        let beginn = Date()
+        var orte: [String] = []
+        repeat {
+            let unten = e.frame.maxY, leiste = eingabefeld.frame.minY
+            if unten <= leiste {
+                if !orte.isEmpty { print("\(fall): in view after \(orte)") }
+                return
+            }
+            orte.append(String(format: "%.1f s: %.0f > %.0f", Date().timeIntervalSince(beginn), unten, leiste))
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date().timeIntervalSince(beginn) < 5 || orte.count < 5
+        XCTFail("\(fall): not above the input bar: \(orte)")
     }
 
     /// BA-41: the dots of the typing bubble move, and stand still with „Bewegung reduzieren“.
