@@ -1,5 +1,13 @@
 package de.marlonmagdich.chat
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import de.marlonmagdich.chat.ansichten.Ziel
 import de.marlonmagdich.chat.ansichten.Navigation
 import de.marlonmagdich.chat.ansichten.LokaleNavigation
@@ -266,11 +274,11 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
     private val ziele = mutableStateListOf<Ziel>()
 
     /** Chat „g“ with [nachrichten], as group „Runde“ or 1:1 with anna. */
-    private fun chat(name: String?, gruppe: Boolean, nachrichten: List<NachrichtAnsicht>, schrift: Float = 1f) {
+    private fun chat(name: String?, gruppe: Boolean, nachrichten: List<NachrichtAnsicht>, schrift: Float = 1f, hoehe: Dp = Dp.Unspecified) {
         SignalKlient.setzen(app, "setKlient", Klient::class.java, k)
         k.chatzeilen = listOf(SignalKlient.chat("g", null, art = if (gruppe) Chatart.GRUPPE else Chatart.KONTAKT).copy(titel = if (gruppe) "Runde" else "anna"))
         k.gespeichert = nachrichten
-        bild(name) { MitNavigation(schrift) { ChatAnsicht(app, k, "g") } }
+        bild(name) { MitNavigation(schrift) { Box(Modifier.height(hoehe)) { ChatAnsicht(app, k, "g") } } }
     }
 
     @Composable
@@ -312,6 +320,22 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
         tippen("anna")
         ankommen(SignalKlient.nachricht("n31", "Da ist sie", null))
         assertTrue(textDa("Da ist sie"))
+        tippen()
+        regel.onNodeWithText("Da ist sie").assertIsDisplayed()
+    }
+
+    /** AE-27: an empty chat in a low window (keyboard open) with a large font: the bubble is above the input. */
+    @Test
+    fun tippblaseImLeerenChat() {
+        chat(null, false, emptyList(), schrift = 2f, hoehe = 430.dp)
+        assertTrue(textDa("Noch keine Nachrichten"))
+        tippen("anna")
+        speichern("tippblase-leer")
+        val blase = regel.onNodeWithTag("tippblase").assertIsDisplayed()
+        // Unclipped: what the list cuts off counts too.
+        val unten = blase.getUnclippedBoundsInRoot().bottom
+        assertTrue("bubble ends at $unten", unten <= regel.onNodeWithTag("nachrichten").getUnclippedBoundsInRoot().bottom)
+        ankommen(SignalKlient.nachricht("n1", "Da ist sie", null))
         tippen()
         regel.onNodeWithText("Da ist sie").assertIsDisplayed()
     }

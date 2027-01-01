@@ -105,7 +105,7 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
     }
     absender?.let { MitgliedDialog(app, k, gruppe, it) { absender = null } }
     val nachrichten = modell.anzeige
-    AmEndeBleiben(liste, modell)
+    AmEndeBleiben(liste, modell) { !app.tippende[gruppe].isNullOrEmpty() }
 
     Column(Modifier.fillMaxSize().background(Farbe.hintergrund)) {
         Kopfzeile(modell.titel, untertitel = Texte.tippt(app.tippende[gruppe].orEmpty(), modell.istGruppe)) {
@@ -181,14 +181,16 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
 
 /** Follows the end of the history as [Verlaufsende] decides: at once on opening, then animated. */
 @Composable
-private fun AmEndeBleiben(liste: LazyListState, modell: ChatModell) {
+private fun AmEndeBleiben(liste: LazyListState, modell: ChatModell, tippt: () -> Boolean) {
     val spiel = with(LocalDensity.current) { Verlaufsende.SPIEL.dp.roundToPx() }
     val ruhig by rememberUpdatedState(bewegungReduziert())
     LaunchedEffect(liste, modell) {
         var geoeffnet = false
         var bewegt = false
         snapshotFlow {
-            Verlaufslage(liste.isScrollInProgress, bisEnde(liste), modell.ende.folgt, modell.anzeige.isNotEmpty())
+            // An empty chat has an end as well once somebody types in it.
+            val gefuellt = modell.anzeige.isNotEmpty() || (modell.geladen && tippt())
+            Verlaufslage(liste.isScrollInProgress, bisEnde(liste), modell.ende.folgt, gefuellt)
         }.collect { l ->
             // Also the first standing state after a scroll: its last step may arrive only there.
             if (l.scrollt || bewegt) modell.ende.gescrollt(l.abstand, spiel)

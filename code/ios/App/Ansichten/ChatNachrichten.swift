@@ -62,7 +62,8 @@ struct NachrichtenListe: View {
             // During the change itself `scrollTo` still sees the old height, so it runs after the
             // layout, and once more when every animation is over, if it did not arrive.
             .task(id: nachziehen) {
-                guard nachziehen > 0, geoeffnet else { return }
+                // An empty chat has an end as well once somebody types in it.
+                guard nachziehen > 0, geoeffnet || (modell.geladen && !gezeigt.isEmpty) else { return }
                 try? await Task.sleep(for: .milliseconds(20))
                 if Task.isCancelled { return }
                 modell.ende.nachgezogen()
