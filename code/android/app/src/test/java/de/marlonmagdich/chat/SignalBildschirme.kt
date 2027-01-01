@@ -340,6 +340,45 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
         regel.onNodeWithText("Da ist sie").assertIsDisplayed()
     }
 
+    /** AE-27 with motion on: the dots move; the message takes the bubble's place without a jump back. */
+    @Test
+    fun tippblaseBewegt() {
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        chat(null, false, verlauf)
+        val uhr = regel.mainClock
+        // By hand: with the automatic clock the test rule stops endless animations.
+        uhr.autoAdvance = false
+        fun signal(vararg namen: String) {
+            k.tippende = namen.toList()
+            regel.runOnUiThread { app.meldenTippen("g") }
+        }
+        fun frames(n: Int, nach: () -> Unit = {}) = repeat(n) { uhr.advanceTimeByFrame(); regel.waitForIdle(); nach() }
+        signal("anna")
+        frames(90)
+        val blase = regel.onNodeWithTag("tippblase").assertIsDisplayed()
+        val bilder = (1..6).map {
+            frames(12)
+            val b = blase.captureToImage().asAndroidBitmap()
+            IntArray(b.width * b.height).also { p -> b.getPixels(p, 0, b.width, 0, 0, b.width, b.height) }.toList()
+        }
+        assertTrue("dots move", bilder.toSet().size >= 4)
+
+        fun ort() = regel.onNodeWithText("Nachricht Nummer 30").getUnclippedBoundsInRoot().top
+        val ende = blase.getUnclippedBoundsInRoot().bottom
+        val orte = mutableListOf(ort())
+        // As in the core: the signal ends just before the message is there.
+        signal()
+        frames(3) { orte += ort() }
+        k.gespeichert = k.gespeichert + SignalKlient.nachricht("n31", "Da ist sie", null)
+        regel.runOnUiThread { app.meldenChat("g") }
+        frames(60) { orte += ort() }
+        assertTrue(textDa("Da ist sie"))
+        assertFalse(da("tippblase"))
+        for ((a, b) in orte.zipWithNext()) assertTrue("no jump back: $orte", b <= a + 1.dp)
+        val neu = regel.onNodeWithText("Da ist sie").assertIsDisplayed().getUnclippedBoundsInRoot().bottom
+        assertTrue("$neu is not below $ende", neu <= ende + 1.dp)
+    }
+
     /** AE-27: reading further up, neither bubble nor message moves the history; an own message does. */
     @Test
     fun obenLesenBleibt() {
