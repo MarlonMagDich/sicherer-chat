@@ -175,6 +175,21 @@ final class SignaleTests: XCTestCase {
         e.gesendet()
         XCTAssertTrue(e.folgt, "own message")
 
+        // Second try only if the first one did not arrive and the user did not move the history.
+        var v = Verlaufsende()
+        _ = v.lage(versatz: 900, abstand: 0, inhalt: 1000)
+        XCTAssertFalse(v.verfehlt)
+        _ = v.lage(versatz: 900, abstand: 66, inhalt: 1066)
+        v.nachgezogen()
+        XCTAssertTrue(v.verfehlt, "still short of the end")
+        _ = v.lage(versatz: 966, abstand: 0, inhalt: 1066)
+        XCTAssertFalse(v.verfehlt, "arrived")
+        _ = v.lage(versatz: 950, abstand: 16, inhalt: 1066)
+        XCTAssertTrue(v.folgt)
+        XCTAssertFalse(v.verfehlt, "the user is dragging")
+        v.nachgezogen()
+        XCTAssertTrue(v.verfehlt)
+
         // Growth at the end is followed, whoever caused it, but only from the end.
         var w = Verlaufsende()
         XCTAssertFalse(w.lage(versatz: 0, abstand: 900, inhalt: 1000))

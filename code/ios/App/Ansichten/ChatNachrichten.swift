@@ -40,11 +40,10 @@ struct NachrichtenListe: View {
             // The keyboard makes the visible part smaller: the end stays in view.
             .background(GeometryReader { g in
                 Color.clear.onChange(of: g.size.height, initial: true) { _, h in
+                    // Not while it grows: the finger may be dragging the keyboard away, and scrolling
+                    // would leave the keyboard half open.
+                    if h < hoehe { nachziehen += 1 }
                     hoehe = h
-                    if geoeffnet {
-                        zumEnde(leser)
-                        nachziehen += 1
-                    }
                 }
             })
             .onChange(of: modell.anzeige.last?.id, initial: true) { _, id in
@@ -61,14 +60,15 @@ struct NachrichtenListe: View {
             }
             .onChange(of: gezeigt.isEmpty) { _, leer in if !leer { nachziehen += 1 } }
             // During the change itself `scrollTo` still sees the old height, so it runs after the
-            // layout, and once more when every animation is over (no effect if already at the end).
+            // layout, and once more when every animation is over, if it did not arrive.
             .task(id: nachziehen) {
-                guard nachziehen > 0 else { return }
+                guard nachziehen > 0, geoeffnet else { return }
                 try? await Task.sleep(for: .milliseconds(20))
                 if Task.isCancelled { return }
+                modell.ende.nachgezogen()
                 zumEnde(leser)
                 try? await Task.sleep(for: .milliseconds(600))
-                if Task.isCancelled { return }
+                if Task.isCancelled || !modell.ende.verfehlt { return }
                 zumEnde(leser, weich: false)
             }
             .task(id: namen) {

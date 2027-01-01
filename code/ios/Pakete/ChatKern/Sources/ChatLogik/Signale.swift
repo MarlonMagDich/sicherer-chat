@@ -58,6 +58,8 @@ public struct Verlaufsende: Equatable, Sendable {
     public private(set) var folgt = true
     private var letzterVersatz: Double?
     private var letzterAbstand = 0.0
+    /// The user scrolled up since the last move to the end, even if only within `spiel`.
+    private var zurueck = false
     private var letzterInhalt: Double?
 
     public init() {}
@@ -75,6 +77,7 @@ public struct Verlaufsende: Equatable, Sendable {
         letzterVersatz = versatz
         letzterAbstand = abstand
         letzterInhalt = inhalt
+        if versatz < vorher - 0.5, gleich { zurueck = true }
         if abs(versatz - vorher) > 0.5 {
             if abstand <= Self.spiel {
                 folgt = true
@@ -86,6 +89,13 @@ public struct Verlaufsende: Equatable, Sendable {
     }
 
     public mutating func gesendet() { folgt = true }
+
+    /// The view moves to the end now.
+    public mutating func nachgezogen() { zurueck = false }
+
+    /// The move did not arrive: try again? Never against the user, whose drag (also the one that
+    /// closes the keyboard) it would interrupt.
+    public var verfehlt: Bool { folgt && !zurueck && abs(letzterAbstand) > 1 }
 }
 
 /// Typing bubble (AE-27): three dots floating up one after the other.
