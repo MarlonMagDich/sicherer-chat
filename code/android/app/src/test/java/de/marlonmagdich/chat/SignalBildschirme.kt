@@ -464,6 +464,20 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
         regel.onNodeWithTag("tippblase").assertIsDisplayed()
     }
 
+    /** AE-28: member list and dialog with a large font. */
+    @Test
+    fun mitgliederGrosseSchrift() {
+        k.mitglieder = SignalKlient.alleStaende
+        k.admin = true
+        bild("mitglieder-gross") { MitNavigation(2f) { GruppeInfoAnsicht(app, k, "g") } }
+        regel.onNodeWithTag("mitglied-neu").performScrollTo()
+        speichern("mitglieder-gross-liste")
+        regel.onNodeWithTag("mitglied-neu").performClick()
+        regel.waitForIdle()
+        regel.onNodeWithTag("mitglied-aktion").assertIsDisplayed().assertTextContains("Als Kontakt hinzufügen")
+        speichern("mitglied-gross", dialog = true)
+    }
+
     /** AE-28: the member list offers what each state allows; admin actions stay. */
     @Test
     fun mitgliederAlsKontakte() {

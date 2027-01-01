@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -130,7 +131,7 @@ fun Rueckfrage(
     )
 }
 
-/** Menu picker (iOS `Picker` in menu style): label left, current value right. */
+/** Menu picker (iOS `Picker` in menu style): label left, current value right, below it if both do not fit. */
 @Composable
 fun <T> Menueauswahl(
     titel: String,
@@ -142,14 +143,15 @@ fun <T> Menueauswahl(
     onWahl: (T) -> Unit,
 ) {
     var offen by remember { mutableStateOf(false) }
-    Row(
+    FlowRow(
         modifier.fillMaxWidth().heightIn(min = Tokens.TIPPFLAECHE.dp)
             .clickable(enabled = aktiv, role = Role.DropdownList) { offen = true }
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Tokens.Abstand.S.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(titel, style = Schrift.text, color = Farbe.text, modifier = Modifier.weight(1f))
+        Text(titel, style = Schrift.text, color = Farbe.text, modifier = Modifier.padding(end = Tokens.Abstand.S.dp))
         Box {
             Text(
                 (optionen.firstOrNull { it.first == gewaehlt }?.second ?: "") + " ▾",
