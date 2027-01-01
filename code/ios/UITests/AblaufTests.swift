@@ -185,12 +185,6 @@ final class AblaufTests: XCTestCase {
         app.launch()
         let letzte = app.staticTexts["Hallo zusammen"]
         XCTAssertTrue(letzte.waitForExistence(timeout: 20))
-        /// Completely above the input bar: what lies behind it still counts as „hittable“.
-        func ganzZuSehen(_ e: XCUIElement, _ fall: String) {
-            let frei = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in e.frame.maxY <= self.eingabefeld.frame.minY }, object: nil)
-            XCTAssertEqual(XCTWaiter().wait(for: [frei], timeout: 5), .completed,
-                           "\(fall): ends at \(e.frame.maxY), input bar at \(eingabefeld.frame.minY)")
-        }
         ganzZuSehen(letzte, "opening shows the end")
         XCTAssertTrue(app.staticTexts["ben hat kim, mia und noch-ein-langer-benutzername hinzugefügt"].exists)
 
@@ -291,6 +285,110 @@ final class AblaufTests: XCTestCase {
         app.buttons["probe-neu"].tap()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(app.staticTexts[name].frame.minY, vorher.minY, accuracy: 1, "reading further up stays in place")
+    }
+
+    /// BA-41: large text, light and dark: chat with bubble, member sheet and member list; in an empty
+    /// chat with the keyboard open the bubble comes into view too.
+    func testGrosseSchrift() throws {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launchEnvironment["CHAT_CHAT"] = "1"
+        let blase = app.descendants(matching: .any)["tippblase"].firstMatch
+        for dunkel in [false, true] {
+            let fall = dunkel ? "dunkel" : "hell"
+            XCUIDevice.shared.appearance = dunkel ? .dark : .light
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Hallo zusammen"].waitForExistence(timeout: 20))
+            app.buttons["probe-tippen"].tap()
+            XCTAssertTrue(blase.waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 1)
+            ganzZuSehen(blase, "large text, \(fall)")
+            bild("33-gross-chat-\(fall)")
+            app.buttons["Gruppeninfo"].tap()
+            tippen(app.staticTexts["neu"].firstMatch)
+            let aktion = app.buttons["mitglied-aktion"]
+            XCTAssertTrue(aktion.waitForExistence(timeout: 5))
+            XCTAssertEqual(aktion.label, "Als Kontakt hinzufügen")
+            XCTAssertTrue(aktion.isHittable)
+            Thread.sleep(forTimeInterval: 1)
+            bild("34-gross-mitglied-\(fall)")
+            app.buttons["Schließen"].tap()
+            XCTAssertTrue(aktion.waitForNonExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 1)
+            bild("35-gross-mitglieder-\(fall)")
+            app.terminate()
+        }
+        app.launchEnvironment["CHAT_LEER"] = "1"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Noch keine Nachrichten. Schreib die erste."].waitForExistence(timeout: 20))
+        eingabefeld.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["probe-tippen"].tap()
+        XCTAssertTrue(blase.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        bild("36-gross-leer")
+        ganzZuSehen(blase, "empty chat")
+    }
+
+    /// BA-41/T09 with real accounts (crates/klient/examples/gruppenprobe.rs): the app is added to the
+    /// group of anna and ben, requests ben from the group, and sees ben type.
+    func testGruppeEndeZuEnde() throws {
+        guard let einladung = umgebung["CHAT_EINLADUNG_GRUPPE"], !einladung.isEmpty,
+              let code = umgebung["CHAT_KONTAKTCODE_GRUPPE"] else { throw XCTSkip("keine Gruppenprobe") }
+        app.launch()
+        registrieren(einladung: einladung, bilder: false)
+        kontaktPerCode(code, name: "anna", bilder: false)
+        tab("Chats")
+        // Added by anna while the app is open: the group and its lines arrive by themselves.
+        let gruppe = app.staticTexts["Runde"].firstMatch
+        XCTAssertTrue(gruppe.waitForExistence(timeout: 60))
+        gruppe.tap()
+        XCTAssertTrue(app.staticTexts["anna hat dich hinzugefügt"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Hallo aus der Runde"].waitForExistence(timeout: 30))
+
+        // Request from the sender name; ben accepts after a pause, the open sheet follows.
+        let ben = app.buttons.matching(NSPredicate(format: "identifier == 'absender' AND label BEGINSWITH 'ben'")).firstMatch
+        XCTAssertTrue(ben.waitForExistence(timeout: 10))
+        ben.tap()
+        let aktion = app.buttons["mitglied-aktion"]
+        XCTAssertTrue(aktion.waitForExistence(timeout: 10))
+        XCTAssertEqual(aktion.label, "Als Kontakt hinzufügen")
+        aktion.tap()
+        for (text, frist) in [("Angefragt", 15.0), ("Chat öffnen", 60.0)] {
+            let stand = expectation(for: NSPredicate(format: "label == %@", text), evaluatedWith: aktion)
+            wait(for: [stand], timeout: frist)
+        }
+        bild("37-gruppe-kontakt")
+        app.buttons["Schließen"].tap()
+        XCTAssertTrue(aktion.waitForNonExistence(timeout: 5))
+
+        // ben types and the message takes the place of the bubble.
+        let blase = app.descendants(matching: .any)["tippblase"].firstMatch
+        let fertig = app.staticTexts.matching(NSPredicate(format: "label == 'Fertig getippt'"))
+        func schreiben(_ text: String) {
+            eingabefeld.tap()
+            eingabefeld.typeText(text)
+            app.buttons["senden"].tap()
+            XCTAssertTrue(blase.waitForExistence(timeout: 40), "bubble after \(text)")
+        }
+        schreiben("1")
+        XCTAssertEqual(blase.label, "ben tippt…")
+        ganzZuSehen(blase, "bubble of a real account")
+        XCTAssertTrue(fertig.firstMatch.waitForExistence(timeout: 40))
+        XCTAssertTrue(blase.waitForNonExistence(timeout: 5))
+        ganzZuSehen(fertig.firstMatch, "message of a real account")
+        // ben types and stops: the bubble goes without a message.
+        schreiben("2")
+        XCTAssertTrue(blase.waitForNonExistence(timeout: 40))
+        XCTAssertEqual(fertig.count, 1)
+        bild("38-gruppe-ende")
+    }
+
+    /// Completely above the input bar: what lies behind it still counts as „hittable“.
+    private func ganzZuSehen(_ e: XCUIElement, _ fall: String) {
+        let frei = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in e.frame.maxY <= self.eingabefeld.frame.minY }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [frei], timeout: 5), .completed,
+                       "\(fall): ends at \(e.frame.maxY), input bar at \(eingabefeld.frame.minY)")
     }
 
     /// BA-41: the dots of the typing bubble move, and stand still with „Bewegung reduzieren“.
@@ -709,10 +807,10 @@ final class AblaufTests: XCTestCase {
         }
     }
 
-    private func kontaktPerCode() {
+    private func kontaktPerCode(_ vorgabe: String? = nil, name: String = "gegenstelle", bilder: Bool = true) {
         XCTContext.runActivity(named: "Kontakt per Code") { _ in
             // FE-15: an opened invite link fills the code in and redeems nothing by itself.
-            let code = umgebung["CHAT_KONTAKTCODE"] ?? ""
+            let code = vorgabe ?? umgebung["CHAT_KONTAKTCODE"] ?? ""
             XCUIDevice.shared.system.open(URL(string: "mmdchat://einladung/kontakt/\(code)")!)
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let oeffnen = springboard.buttons.matching(NSPredicate(format: "label IN {'Öffnen', 'Open'}")).firstMatch
@@ -720,10 +818,10 @@ final class AblaufTests: XCTestCase {
             let feld = app.textFields["kontaktcode"]
             XCTAssertTrue(feld.waitForExistence(timeout: 10))
             XCTAssertEqual(feld.value as? String, code)
-            XCTAssertFalse(sichtbar("gegenstelle ist jetzt dein Kontakt.").exists)
+            XCTAssertFalse(sichtbar("\(name) ist jetzt dein Kontakt.").exists)
             app.buttons["einloesen"].tap()
-            XCTAssertTrue(sichtbar("gegenstelle ist jetzt dein Kontakt.").waitForExistence(timeout: 30))
-            bild("08-kontakt")
+            XCTAssertTrue(sichtbar("\(name) ist jetzt dein Kontakt.").waitForExistence(timeout: 30))
+            if bilder { bild("08-kontakt") }
         }
     }
 

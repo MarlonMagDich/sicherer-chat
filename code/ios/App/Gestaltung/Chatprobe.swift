@@ -4,7 +4,7 @@ import Klient
 import SwiftUI
 
 /// UI test of the open chat (`CHAT_CHAT=1`, BA-41): the production chat and group views over a fake
-/// core with one member per state. „tippen“ switches the typing signal, „neu“ delivers a message.
+/// core with one member per state (`CHAT_LEER=1`: without messages, one person types). „tippen“ switches the typing signal, „neu“ delivers a message.
 struct Chatprobe: View {
     @State private var app: AppModell
     @State private var klient: Chatklient
@@ -28,7 +28,7 @@ struct Chatprobe: View {
             .environment(\.zuZiel) { pfad.append($0) }
             HStack(spacing: Tokens.Abstand.m) {
                 Button("tippen") {
-                    klient.tippende = klient.tippende.isEmpty ? ["jonas", "mia"] : []
+                    klient.tippende = klient.tippende.isEmpty ? Chatklient.leer ? ["jonas"] : ["jonas", "mia"] : []
                     app.probeTippen("runde")
                 }
                 .accessibilityIdentifier("probe-tippen")
@@ -50,6 +50,7 @@ struct Chatprobe: View {
 }
 
 private final class Chatklient: Klient, @unchecked Sendable {
+    static let leer = ProcessInfo.processInfo.environment["CHAT_LEER"] == "1"
     var tippende: [String] = []
     private var verlauf: [NachrichtAnsicht]
     private var mitglieder: [MitgliedAnsicht]
@@ -71,6 +72,7 @@ private final class Chatklient: Klient, @unchecked Sendable {
             Chatklient.nachricht("o", "Von offen", von: "offen"),
             Chatklient.nachricht("m", "Hallo zusammen", von: "neu"),
         ]
+        if Self.leer { verlauf = [] }
         super.init(noHandle: NoHandle())
     }
 

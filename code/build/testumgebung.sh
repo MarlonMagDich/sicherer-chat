@@ -5,6 +5,8 @@
 # Starts both in the background and writes <ordner>/umgebung with
 #   CHAT_SERVER=http://127.0.0.1:<port>  CHAT_EINLADUNG=<invite for the app>
 #   CHAT_KONTAKTCODE=<contact code of gegenstelle>  PIDS="<server> <gegenstelle>"
+# With CHAT_GRUPPENPROBE=1 also the scripted group (crates/klient/examples/gruppenprobe.rs), plus
+#   CHAT_EINLADUNG_GRUPPE=<invite for the app>  CHAT_KONTAKTCODE_GRUPPE=<contact code of anna>
 # gegenstelle reports screenshot protection off (peer warning banner, BA-29).
 # Stop with: kill $PIDS (see the file).
 set -euo pipefail
@@ -53,12 +55,35 @@ for _ in $(seq 1 300); do
 done
 [ -s "$ordner/kontaktcode_lena" ] || { echo "lena: kein Kontaktcode" >&2; exit 1; }
 
+gruppe=""
+if [ "${CHAT_GRUPPENPROBE:-}" = 1 ]; then
+  cargo build -p klient --example gruppenprobe --release --locked -q
+  einladung() { target/release/server einladung | tail -n 1 | awk '{print $NF}'; }
+  einladung_gruppe="$(einladung)"
+  rm -f "$ordner/kontaktcode_gruppe"
+  target/release/examples/gruppenprobe "http://127.0.0.1:$port" "$(einladung)" "$(einladung)" \
+    "$ordner/kontaktcode_gruppe" >"$ordner/gruppenprobe.log" 2>&1 &
+  gruppe=$!
+  for _ in $(seq 1 300); do
+    [ -s "$ordner/kontaktcode_gruppe" ] && break
+    kill -0 "$gruppe" 2>/dev/null || { cat "$ordner/gruppenprobe.log" >&2; exit 1; }
+    sleep 0.2
+  done
+  [ -s "$ordner/kontaktcode_gruppe" ] || { echo "gruppenprobe: kein Kontaktcode" >&2; exit 1; }
+fi
+
 cat >"$ordner/umgebung" <<EOF
 CHAT_SERVER=http://127.0.0.1:$port
 CHAT_EINLADUNG=$einladung_app
 CHAT_KONTAKTCODE=$(cat "$ordner/kontaktcode")
 CHAT_EINLADUNG_EINTRAG=$einladung_eintrag
 CHAT_KONTAKTCODE_LENA=$(cat "$ordner/kontaktcode_lena")
-PIDS="$server $gegen $lena"
+PIDS="$server $gegen $lena $gruppe"
 EOF
+if [ -n "$gruppe" ]; then
+  cat >>"$ordner/umgebung" <<EOF
+CHAT_EINLADUNG_GRUPPE=$einladung_gruppe
+CHAT_KONTAKTCODE_GRUPPE=$(cat "$ordner/kontaktcode_gruppe")
+EOF
+fi
 echo "Testumgebung: $ordner/umgebung"

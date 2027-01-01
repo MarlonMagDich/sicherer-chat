@@ -110,7 +110,11 @@ assert "head_repository.full_name == github.repository" in freigabe["if"]
 assert freigabe["concurrency"] == {"group": "ios-freigabe-${{ github.ref }}", "cancel-in-progress": False}
 for name, job in {**ios["jobs"], **ablauf("ios-tests.yml")[0]["jobs"]}.items():
     assert name == "testflight" or "secrets." not in str(job), name
-assert ios["jobs"]["tests"]["with"] == {"commit": "${{ needs.freigabe.outputs.commit }}"}
+assert ios["jobs"]["tests"]["with"] == {"commit": "${{ needs.freigabe.outputs.commit }}",
+                                        "nur_faelle": "${{ inputs.nur_faelle || '' }}"}
+# A trial with single UI tests leads to no TestFlight and leaves no start mark.
+assert "!inputs.nur_faelle" in ios["jobs"]["testflight"]["if"]
+assert '[ -n "$NUR_FAELLE" ] || args+=(--markieren "$LAUF")' in schritt["run"]
 for job, commit in ((ios["jobs"]["testflight"], "${{ needs.freigabe.outputs.commit }}"),
                     (ablauf("ios-tests.yml")[0]["jobs"]["ui"], "${{ inputs.commit }}")):
     aus = [s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]

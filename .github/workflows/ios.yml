@@ -36,6 +36,10 @@ on:
         description: "Skip the check (Android green, not started yet): written reason, at least 10 characters"
         type: string
         default: ""
+      nur_faelle:
+        description: "Only these UI tests, separated by spaces (e.g. testGruppenchat): a trial, no TestFlight, does not count as the test run of this state"
+        type: string
+        default: ""
       trocken:
         description: "Dry run: only show the decision, start nothing"
         type: boolean
@@ -78,10 +82,13 @@ jobs:
           EINTRAG: ${{ inputs.eintrag || false }}
           TROCKEN: ${{ inputs.trocken || false }}
           UEBERGEHEN: ${{ inputs.uebergehen }}
+          NUR_FAELLE: ${{ inputs.nur_faelle }}
           LAUF: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -o pipefail
-          args=(--commit HEAD --markieren "$LAUF" "--uebergehen=$UEBERGEHEN")
+          args=(--commit HEAD "--uebergehen=$UEBERGEHEN")
+          [ -n "$NUR_FAELLE" ] || args+=(--markieren "$LAUF")
+          [ -z "$NUR_FAELLE" ] || args+=(--nur-tests)
           [ "$AUTOMATISCH" != true ] || args+=(--automatisch)
           [ "$NEBENZWEIG" != true ] || args+=(--nebenzweig)
           [ "$NUR_TESTS" != true ] || args+=(--nur-tests)
@@ -95,10 +102,11 @@ jobs:
     uses: ./.github/workflows/ios-tests.yml
     with:
       commit: ${{ needs.freigabe.outputs.commit }}
+      nur_faelle: ${{ inputs.nur_faelle || '' }}
 
   testflight:
     needs: [freigabe, tests]
-    if: ${{ needs.freigabe.outputs.start == 'true' && !inputs.nur_tests && github.ref == 'refs/heads/main' }}
+    if: ${{ needs.freigabe.outputs.start == 'true' && !inputs.nur_tests && !inputs.nur_faelle && github.ref == 'refs/heads/main' }}
     runs-on: macos-15
     concurrency: # one at a time, the newest waiting one wins
       group: ios-testflight

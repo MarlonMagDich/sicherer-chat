@@ -29,6 +29,10 @@ for t in json.loads(sys.stdin.read())["devicetypes"]:
   return 1
 }
 
+# CHAT_NUR_FAELLE="testA testB": only these UI tests.
+auswahl=()
+for f in ${CHAT_NUR_FAELLE:-}; do auswahl+=("-only-testing:SichererChatUITests/AblaufTests/$f"); done
+
 fehler=0
 port=18080
 for wunsch in "iPhone SE (3rd generation)|iPhone SE (2nd generation)" \
@@ -43,7 +47,11 @@ for wunsch in "iPhone SE (3rd generation)|iPhone SE (2nd generation)" \
   xcrun simctl status_bar "$sim" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
     --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
   umg="$(mktemp -d)"
-  bash build/testumgebung.sh "$umg" "$port"
+  # The group of real accounts (testGruppeEndeZuEnde, BA-41) on one size only: the others skip it.
+  gruppenprobe=0
+  case "$wunsch" in "iPhone 16e"*) gruppenprobe=1 ;; esac
+  CHAT_EINLADUNG_GRUPPE="" CHAT_KONTAKTCODE_GRUPPE=""
+  CHAT_GRUPPENPROBE=$gruppenprobe bash build/testumgebung.sh "$umg" "$port"
   # shellcheck disable=SC1091
   . "$umg/umgebung"
   kurz="$(echo "$name" | tr -cd 'A-Za-z0-9')"
@@ -52,8 +60,10 @@ for wunsch in "iPhone SE (3rd generation)|iPhone SE (2nd generation)" \
        TEST_RUNNER_CHAT_KONTAKTCODE="$CHAT_KONTAKTCODE" TEST_RUNNER_CHAT_BILDER="$bilder" \
        TEST_RUNNER_CHAT_EINLADUNG_EINTRAG="$CHAT_EINLADUNG_EINTRAG" \
        TEST_RUNNER_CHAT_KONTAKTCODE_LENA="$CHAT_KONTAKTCODE_LENA" \
+       TEST_RUNNER_CHAT_EINLADUNG_GRUPPE="$CHAT_EINLADUNG_GRUPPE" \
+       TEST_RUNNER_CHAT_KONTAKTCODE_GRUPPE="$CHAT_KONTAKTCODE_GRUPPE" \
        xcodebuild test-without-building -xctestrun "$xctestrun" -destination "id=$sim" \
-       -resultBundlePath "$ergebnisse/$kurz.xcresult" -quiet; then
+       ${auswahl[@]+"${auswahl[@]}"} -resultBundlePath "$ergebnisse/$kurz.xcresult" -quiet; then
     fehler=1
     echo "-- Fehlschläge ($name)"
     xcrun xcresulttool get test-results tests --path "$ergebnisse/$kurz.xcresult" --compact \
@@ -65,6 +75,7 @@ def gehen(k):
 gehen(json.load(sys.stdin).get("testNodes",[]))' || true
     for t in "$bilder"/*fehler.txt; do [ -f "$t" ] && head -n 120 "$t"; done
     echo "-- Server"; tail -n 30 "$umg/server.log" 2>/dev/null || true
+    echo "-- Gruppenprobe"; tail -n 30 "$umg/gruppenprobe.log" 2>/dev/null || true
     echo "-- Gegenstelle"; tail -n 30 "$umg/gegenstelle.log" 2>/dev/null || true
   fi
   # shellcheck disable=SC2086
