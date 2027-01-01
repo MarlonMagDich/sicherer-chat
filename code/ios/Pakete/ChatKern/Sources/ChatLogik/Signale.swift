@@ -69,6 +69,8 @@ public struct Verlaufsende: Equatable, Sendable {
     /// names becoming buttons, a second line in the typing bubble) and the view should move to the end.
     public mutating func lage(versatz: Double, abstand: Double, inhalt: Double) -> Bool {
         let vorher = letzterVersatz ?? versatz
+        // Rows that get their real height shift the history too: no scrolling by the user.
+        let gleich = abs(inhalt - (letzterInhalt ?? inhalt)) <= 0.5
         let gewachsen = inhalt > (letzterInhalt ?? inhalt) + 0.5 && abstand > letzterAbstand + 0.5
         letzterVersatz = versatz
         letzterAbstand = abstand
@@ -76,7 +78,7 @@ public struct Verlaufsende: Equatable, Sendable {
         if abs(versatz - vorher) > 0.5 {
             if abstand <= Self.spiel {
                 folgt = true
-            } else if versatz < vorher {
+            } else if versatz < vorher, gleich {
                 folgt = false
             }
         }

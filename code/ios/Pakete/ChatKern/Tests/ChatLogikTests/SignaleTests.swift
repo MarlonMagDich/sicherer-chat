@@ -185,7 +185,11 @@ final class SignaleTests: XCTestCase {
         XCTAssertFalse(w.lage(versatz: 1007, abstand: 0, inhalt: 1107))
         XCTAssertFalse(w.lage(versatz: 1067, abstand: 0, inhalt: 1167), "rows above only got their real height")
         XCTAssertFalse(w.lage(versatz: 1067, abstand: 0, inhalt: 1150), "shorter")
+        _ = w.lage(versatz: 900, abstand: 60, inhalt: 1060)
+        XCTAssertTrue(w.folgt, "estimated rows became shorter: not scrolled by the user")
+        _ = w.lage(versatz: 960, abstand: 90, inhalt: 1150)
         XCTAssertFalse(w.lage(versatz: 700, abstand: 350, inhalt: 1150), "reading further up")
+        XCTAssertFalse(w.folgt)
         XCTAssertFalse(w.lage(versatz: 700, abstand: 400, inhalt: 1200), "stays in place")
     }
 

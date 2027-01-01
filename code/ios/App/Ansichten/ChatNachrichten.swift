@@ -12,6 +12,8 @@ struct NachrichtenListe: View {
     @State private var gezeigt: [String] = []
     @State private var hoehe: CGFloat = 0
     @State private var geoeffnet = false
+    /// Counts reasons to move to the end; the newest one is carried out after the layout.
+    @State private var nachziehen = 0
     @State private var mitglied: MitgliedZiel?
 
     var body: some View {
@@ -28,7 +30,7 @@ struct NachrichtenListe: View {
                 .background(GeometryReader { g in
                     Color.clear.onChange(of: g.frame(in: .named("verlauf")), initial: true) { _, r in
                         let gewachsen = modell.ende.lage(versatz: -r.minY, abstand: r.maxY - hoehe, inhalt: r.height)
-                        if gewachsen, geoeffnet { zumEnde(leser) }
+                        if gewachsen { nachziehen += 1 }
                     }
                 })
                 .id("ende")
@@ -39,23 +41,36 @@ struct NachrichtenListe: View {
             .background(GeometryReader { g in
                 Color.clear.onChange(of: g.size.height, initial: true) { _, h in
                     hoehe = h
-                    if geoeffnet { zumEnde(leser) }
+                    if geoeffnet {
+                        zumEnde(leser)
+                        nachziehen += 1
+                    }
                 }
             })
             .onChange(of: modell.anzeige.last?.id, initial: true) { _, id in
                 guard id != nil else { return }
                 // The message takes the place of the bubble at once.
                 if namen.isEmpty { gezeigt = [] }
-                if geoeffnet {
-                    zumEnde(leser)
-                } else {
+                if !geoeffnet {
                     geoeffnet = true
                     zumEnde(leser, weich: false)
                     // Once more after the layout: the rows above were only estimated.
                     Task { zumEnde(leser, weich: false) }
                 }
+                nachziehen += 1
             }
-            .onChange(of: gezeigt.isEmpty) { _, leer in if !leer { zumEnde(leser) } }
+            .onChange(of: gezeigt.isEmpty) { _, leer in if !leer { nachziehen += 1 } }
+            // During the change itself `scrollTo` still sees the old height, so it runs after the
+            // layout, and once more when every animation is over (no effect if already at the end).
+            .task(id: nachziehen) {
+                guard nachziehen > 0 else { return }
+                try? await Task.sleep(for: .milliseconds(20))
+                if Task.isCancelled { return }
+                zumEnde(leser)
+                try? await Task.sleep(for: .milliseconds(600))
+                if Task.isCancelled { return }
+                zumEnde(leser, weich: false)
+            }
             .task(id: namen) {
                 if namen.isEmpty {
                     guard !gezeigt.isEmpty else { return }
@@ -116,10 +131,12 @@ private struct Tippblase: View {
         VStack(alignment: .leading, spacing: 4) {
             if gruppe { Text(text).font(.footnote.weight(.semibold)) }
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: ruhig)) { _ in
+                // Read here, not inside ForEach: the new value makes the dots redraw.
+                let zeit = beginn.duration(to: .now) / .seconds(1)
                 HStack(spacing: 5) {
                     ForEach(0..<Tipppunkte.anzahl, id: \.self) { i in
                         Circle().fill(Color.leise).frame(width: 8, height: 8)
-                            .offset(y: ruhig ? 0 : -5 * Tipppunkte.hoehe(nach: beginn.duration(to: .now) / .seconds(1), punkt: i))
+                            .offset(y: ruhig ? 0 : -5 * Tipppunkte.hoehe(nach: zeit, punkt: i))
                     }
                 }
             }

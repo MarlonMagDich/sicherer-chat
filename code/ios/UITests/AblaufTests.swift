@@ -185,7 +185,13 @@ final class AblaufTests: XCTestCase {
         app.launch()
         let letzte = app.staticTexts["Hallo zusammen"]
         XCTAssertTrue(letzte.waitForExistence(timeout: 20))
-        XCTAssertTrue(letzte.isHittable, "opening shows the end")
+        /// Completely above the input bar: what lies behind it still counts as „hittable“.
+        func ganzZuSehen(_ e: XCUIElement, _ fall: String) {
+            let frei = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in e.frame.maxY <= self.eingabefeld.frame.minY }, object: nil)
+            XCTAssertEqual(XCTWaiter().wait(for: [frei], timeout: 5), .completed,
+                           "\(fall): ends at \(e.frame.maxY), input bar at \(eingabefeld.frame.minY)")
+        }
+        ganzZuSehen(letzte, "opening shows the end")
         XCTAssertTrue(app.staticTexts["ben hat kim, mia und noch-ein-langer-benutzername hinzugefügt"].exists)
 
         // At the end: the bubble comes into view, the message takes its place.
@@ -194,7 +200,7 @@ final class AblaufTests: XCTestCase {
         XCTAssertTrue(blase.waitForExistence(timeout: 5))
         XCTAssertEqual(blase.label, "jonas und mia tippen…")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertLessThanOrEqual(blase.frame.maxY, app.buttons["probe-tippen"].frame.minY)
+        ganzZuSehen(blase, "typing bubble")
         XCTAssertTrue(letzte.isHittable)
         bild("30-gruppenchat")
         // Stopping removes the bubble without a message.
@@ -206,6 +212,7 @@ final class AblaufTests: XCTestCase {
         // up by the difference, never down and back.
         app.buttons["probe-tippen"].tap()
         XCTAssertTrue(blase.waitForExistence(timeout: 5))
+        ganzZuSehen(blase, "bubble before the message")
         Thread.sleep(forTimeInterval: 1)
         var orte = [letzte.frame.minY]
         let unten = blase.frame.maxY
@@ -217,7 +224,7 @@ final class AblaufTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         orte.append(letzte.frame.minY)
         for (a, b) in zip(orte, orte.dropFirst()) { XCTAssertLessThanOrEqual(b, a + 1, "no jump: \(orte)") }
-        XCTAssertTrue(neue.isHittable)
+        ganzZuSehen(neue, "new message")
         XCTAssertLessThanOrEqual(neue.frame.maxY, unten + 1, "ends where the bubble ended")
 
         // Every member state at the sender name; nothing at blocked and ambiguous ones.
@@ -300,7 +307,7 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(blase.waitForExistence(timeout: 10))
             Thread.sleep(forTimeInterval: 1)
             let rahmen = blase.frame
-            XCTAssertLessThanOrEqual(rahmen.maxY, app.buttons["probe-tippen"].frame.minY)
+            XCTAssertLessThanOrEqual(rahmen.maxY, eingabefeld.frame.minY, "bubble above the input bar")
             var bilder: [XCUIScreenshot] = []
             for _ in 0..<12 {
                 bilder.append(XCUIScreen.main.screenshot())
@@ -471,7 +478,7 @@ final class AblaufTests: XCTestCase {
         XCTContext.runActivity(named: "Tor ohne Schalter") { _ in
             // The multi-line chat input keeps the keyboard (return adds a line) and it covers the
             // tab bar: leave the chat via the back button first.
-            if app.keyboards.count > 0, app.navigationBars.buttons.firstMatch.exists {
+            if tastaturOffen, app.navigationBars.buttons.firstMatch.exists {
                 app.navigationBars.buttons.firstMatch.tap()
                 _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
             }
@@ -598,13 +605,13 @@ final class AblaufTests: XCTestCase {
 
     /// Hides the chat keyboard by dragging the message list down (scrollDismissesKeyboard).
     private func keyboardZu() {
-        guard app.keyboards.count > 0 else { return }
+        guard tastaturOffen else { return }
         let fenster = app.windows.firstMatch
         fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.05, thenDragTo: fenster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
         _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
-        if app.keyboards.count > 0 { tastaturWeg() }
-        XCTAssertEqual(app.keyboards.count, 0, "Tastatur noch offen")
+        if tastaturOffen { tastaturWeg() }
+        XCTAssertFalse(tastaturOffen, "Tastatur noch offen")
     }
 
     private func registrieren(einladung: String? = nil, bilder: Bool = true) {
@@ -788,15 +795,20 @@ final class AblaufTests: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", t)).firstMatch
     }
 
+    /// The simulator sometimes keeps a closed keyboard in the element tree, below the screen.
+    private var tastaturOffen: Bool {
+        let t = app.keyboards.firstMatch
+        return t.exists && t.frame.minY < app.windows.firstMatch.frame.maxY - 1
+    }
+
     /// Closes the keyboard with its return key: it covers the tab bar and the lower half of
     /// forms, and its suggestion bar swallows swipes meant for the page.
     private func tastaturWeg() {
-        guard app.keyboards.count > 0 else { return }
+        guard tastaturOffen else { return }
         let taste = app.keyboards.buttons.matching(NSPredicate(
             format: "label ==[c] 'return' OR label ==[c] 'done' OR label ==[c] 'go' OR label ==[c] 'fertig' OR label ==[c] 'öffnen' OR identifier ==[c] 'return'"
         )).firstMatch
-        // Already on its way out, it lies below the screen: a tap would fail.
-        if taste.exists && taste.isHittable { taste.tap() }
+        if taste.exists { taste.tap() }
         _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 3)
     }
 
