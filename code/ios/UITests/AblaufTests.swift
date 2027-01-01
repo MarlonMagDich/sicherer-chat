@@ -290,13 +290,12 @@ final class AblaufTests: XCTestCase {
     /// BA-41: large text, light and dark: chat with bubble, member sheet and member list; in an empty
     /// chat with the keyboard open the bubble comes into view too.
     func testGrosseSchrift() throws {
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launchEnvironment["CHAT_CHAT"] = "1"
         let blase = app.descendants(matching: .any)["tippblase"].firstMatch
         for dunkel in [false, true] {
             let fall = dunkel ? "dunkel" : "hell"
-            XCUIDevice.shared.appearance = dunkel ? .dark : .light
+            app.launchEnvironment["CHAT_DUNKEL"] = dunkel ? "1" : "0"
             app.launch()
             XCTAssertTrue(app.staticTexts["Hallo zusammen"].waitForExistence(timeout: 20))
             app.buttons["probe-tippen"].tap()

@@ -4,7 +4,8 @@ import Klient
 import SwiftUI
 
 /// UI test of the open chat (`CHAT_CHAT=1`, BA-41): the production chat and group views over a fake
-/// core with one member per state (`CHAT_LEER=1`: without messages, one person types). „tippen“ switches the typing signal, „neu“ delivers a message.
+/// core with one member per state (`CHAT_LEER=1`: without messages, one person types;
+/// `CHAT_DUNKEL=1`: dark mode, the simulator ignores the appearance set by the test). „tippen“ switches the typing signal, „neu“ delivers a message.
 struct Chatprobe: View {
     @State private var app: AppModell
     @State private var klient: Chatklient
@@ -46,10 +47,12 @@ struct Chatprobe: View {
             .padding(Tokens.Abstand.s)
         }
         .environment(app)
+        .preferredColorScheme(Chatklient.dunkel ? .dark : .light)
     }
 }
 
 private final class Chatklient: Klient, @unchecked Sendable {
+    static let dunkel = ProcessInfo.processInfo.environment["CHAT_DUNKEL"] == "1"
     static let leer = ProcessInfo.processInfo.environment["CHAT_LEER"] == "1"
     var tippende: [String] = []
     private var verlauf: [NachrichtAnsicht]
