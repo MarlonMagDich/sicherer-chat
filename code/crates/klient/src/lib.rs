@@ -123,6 +123,8 @@ pub struct Klient {
     pub(crate) tippen: StdMutex<tippen::Tippzustand>,
     /// Chats with a background outbox worker running → „run again when done“ (BA-33 R).
     pub(crate) ausgang_laeuft: StdMutex<std::collections::HashMap<String, bool>>,
+    /// New chats whose first fetch is still due → fetch running (`quittungen.rs`, BA-41).
+    pub(crate) abos: StdMutex<std::collections::HashMap<String, bool>>,
     /// Background work under way and running attachment uploads (`ausgang.rs`, FE-13).
     pub(crate) hintergrundarbeiten: std::sync::atomic::AtomicU32,
     pub(crate) uploads: std::sync::atomic::AtomicU32,
@@ -178,6 +180,7 @@ impl Klient {
             test_geraeteschluessel: StdMutex::new(None),
             tippen: StdMutex::new(tippen::Tippzustand::default()),
             ausgang_laeuft: StdMutex::new(Default::default()),
+            abos: StdMutex::new(Default::default()),
             hintergrundarbeiten: Default::default(),
             uploads: Default::default(),
             schritte: Default::default(),

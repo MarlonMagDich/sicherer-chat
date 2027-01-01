@@ -80,6 +80,8 @@ pub enum Stoerung {
     TipptAntwortHaengt = 5,
     /// `einwerfen` reaches the server, but its answer is lost (network error, AE-29).
     AntwortVerloren = 6,
+    /// `abholen` without the account lock fails at once, the socket stays open (BA-41).
+    AbholenScheitert = 7,
 }
 
 /// The reply to a request sent with [`Relais::abschicken`], awaited with [`Relais::antwort`].
@@ -163,6 +165,9 @@ impl Relais {
         }
         let s = self.stoerung.load(std::sync::atomic::Ordering::Relaxed);
         if typ == "einwerfen" && s == Stoerung::Offline as u8 {
+            return Err(KlientFehler::netzwerk());
+        }
+        if typ == "abholen" && api_e.is_none() && s == Stoerung::AbholenScheitert as u8 {
             return Err(KlientFehler::netzwerk());
         }
         let haengt = (typ == "einwerfen" && s == Stoerung::Haengt as u8)

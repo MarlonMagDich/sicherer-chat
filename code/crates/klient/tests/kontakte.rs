@@ -288,6 +288,78 @@ async fn neue_gruppe_kommt_von_selbst() {
     panic!("message not pushed");
 }
 
+/// BA-41: the first fetch of a new chat fails while the connection stays open: it is repeated, so
+/// the accepted request and the messages of a new group still arrive by themselves.
+#[tokio::test(flavor = "multi_thread")]
+async fn neuer_chat_nach_gescheitertem_abruf() {
+    use klient::relais::Stoerung;
+    let warten = || tokio::time::sleep(std::time::Duration::from_millis(200));
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let g = runde(&anna, &[&bert, &cara]).await;
+    let (id_cara, _) = stand(&bert, &g, "cara").await;
+
+    bert.k.einwerfen_stoeren(Stoerung::AbholenScheitert);
+    bert.k.mitglied_anfragen(g.clone(), id_cara).await.unwrap();
+    let bei_anna = anna.k.kontakte().await.unwrap();
+    let bei_anna = bei_anna.iter().find(|k| k.name == "bert").unwrap();
+    let neu = anna
+        .k
+        .gruppe_anlegen("Neu".into(), vec![bei_anna.gruppe.clone()])
+        .await
+        .unwrap()
+        .gruppe;
+    let mut dabei = false;
+    for _ in 0..50 {
+        dabei = bert
+            .k
+            .gruppen()
+            .await
+            .unwrap()
+            .iter()
+            .any(|x| x.gruppe == neu);
+        if dabei {
+            break;
+        }
+        warten().await;
+    }
+    assert!(dabei, "never joined");
+    // Both first fetches have failed by now.
+    warten().await;
+    bert.k.einwerfen_stoeren(Stoerung::Keine);
+    assert!(bert.k.relais_verbunden_fuer_tests().await);
+
+    cara.k.eingang_abholen().await.unwrap();
+    let (_, st) = stand(&cara, &g, "bert").await;
+    let Mitgliedsstand::FragtAn { anfrage } = st else {
+        panic!("{st:?}")
+    };
+    cara.k.anfrage_annehmen(anfrage).await.unwrap();
+    anna.k
+        .senden(neu.clone(), "Hallo".into(), false)
+        .await
+        .unwrap();
+    let (mut kontakt, mut nachricht) = (false, false);
+    for _ in 0..50 {
+        kontakt = matches!(
+            stand(&bert, &g, "cara").await.1,
+            Mitgliedsstand::Kontakt { .. }
+        );
+        nachricht = bert
+            .k
+            .nachrichten(neu.clone())
+            .await
+            .is_ok_and(|n| n.iter().any(|n| n.text == "Hallo"));
+        if kontakt && nachricht {
+            return;
+        }
+        warten().await;
+    }
+    panic!("accepted: {kontakt}, message: {nachricht}");
+}
+
 /// AE-28: every relation, the way from the request to the contact, a declined request.
 #[tokio::test(flavor = "multi_thread")]
 async fn mitglied_anfragen_und_stand() {

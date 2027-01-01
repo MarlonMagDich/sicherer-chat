@@ -191,16 +191,68 @@ impl Klient {
     }
 
     /// The server pushes only mailboxes fetched on this connection: fetches the new chat once, so
-    /// that the answer to a request arrives while the app is open (BA-41). In the background the
-    /// next start fetches every chat anyway.
+    /// that the answer to a request arrives while the app is open (BA-41). The chat stays in
+    /// `abos` until that fetch worked.
     fn neuen_chat_abonnieren(&self, gruppe: String) {
+        self.abos().entry(gruppe.clone()).or_insert(false);
+        self.abo_starten(gruppe);
+    }
+
+    /// Takes up the fetches still open (back in the foreground, unlocked again).
+    pub(crate) fn offene_abonnieren(&self) {
+        let offen: Vec<String> = self.abos().keys().cloned().collect();
+        for g in offen {
+            self.abo_starten(g);
+        }
+    }
+
+    fn abos(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, bool>> {
+        self.abos.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// One task per chat; in the background or locked it ends and the chat stays noted.
+    fn abo_starten(&self, gruppe: String) {
         let Some(k) = self.selbst.upgrade().filter(|k| k.im_vordergrund()) else {
             return;
         };
+        match self.abos().get_mut(&gruppe) {
+            Some(laeuft) if !*laeuft => *laeuft = true,
+            _ => return,
+        }
+        let schwach = self.selbst.clone();
+        drop(k);
         tokio::spawn(async move {
-            let _ = k.ohne_sperre_abholen(&gruppe).await;
-            k.relais_im_hintergrund_schliessen().await;
+            let mut versuch = 0;
+            loop {
+                let Some(k) = schwach.upgrade() else { return };
+                if !k.im_vordergrund() || !k.ist_offen().await {
+                    if let Some(laeuft) = k.abos().get_mut(&gruppe) {
+                        *laeuft = false;
+                    }
+                    // Foreground and unlocked again just now: that call still saw this task.
+                    if k.im_vordergrund() && k.ist_offen().await {
+                        k.abo_starten(gruppe);
+                    }
+                    return;
+                }
+                let geholt = k.ohne_sperre_abholen(&gruppe).await.is_ok();
+                k.relais_im_hintergrund_schliessen().await;
+                if geholt || !k.chat_vorhanden(&gruppe).await {
+                    k.abos().remove(&gruppe);
+                    return;
+                }
+                drop(k);
+                tokio::time::sleep(crate::relais::wartezeit(versuch, 0.5)).await;
+                versuch += 1;
+            }
         });
+    }
+
+    /// Whether the chat still exists; `true` if that cannot be read now (locked).
+    async fn chat_vorhanden(&self, gruppe: &str) -> bool {
+        let alle: Ergebnis<Vec<String>> =
+            async { mit_lauf!(self, l, teilnahme::alle_chats(l.e)) }.await;
+        alle.map_or(true, |a| a.iter().any(|g| g == gruppe))
     }
 }
 

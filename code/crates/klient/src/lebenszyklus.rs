@@ -22,6 +22,7 @@ impl Klient {
         *self.zustand.lock().await = Some(e);
         let _ = self.vorbereiten().await;
         self.hintergrund_starten();
+        self.offene_abonnieren();
         let k = Arc::clone(self);
         tokio::spawn(async move {
             if let Ok(mut e) = k.offen().await {
@@ -195,6 +196,7 @@ impl Klient {
         self.tor_ruhen(false);
         let gesperrt = !self.ist_offen().await;
         if !gesperrt && let Some(k) = self.selbst.upgrade() {
+            self.offene_abonnieren();
             tokio::spawn(async move { k.relais_halten().await });
         }
         gesperrt

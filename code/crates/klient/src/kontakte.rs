@@ -509,8 +509,10 @@ impl Klient {
             }
             crate::kontogruppe::abgleichen(&mut l)?;
             Ok::<_, crate::KlientFehler>(neu)
-        })?;
+        });
+        // Also after an error: a chat joined before it is not new to the next scan any more.
         self.beigetretene_abonnieren(&chats).await?;
+        let neu = neu?;
         if !neu.is_empty() {
             self.quittungen_neue_chats().await;
         }
