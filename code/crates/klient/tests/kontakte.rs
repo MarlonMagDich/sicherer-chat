@@ -226,6 +226,68 @@ async fn stand(g: &Geraet, gruppe: &str, name: &str) -> (String, Mitgliedsstand)
     (m.identitaet, m.stand)
 }
 
+/// BA-41: the open app learns of the accepted request by push, without opening the new chat or
+/// fetching by hand (nothing but the request itself touches the chat on this connection).
+#[tokio::test(flavor = "multi_thread")]
+async fn annahme_kommt_von_selbst() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    let cara = s.konto("cara").await;
+    let g = runde(&anna, &[&bert, &cara]).await;
+    let (id_cara, _) = stand(&bert, &g, "cara").await;
+    bert.k.mitglied_anfragen(g.clone(), id_cara).await.unwrap();
+    // The app stays open for a while before the other side answers.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    cara.k.eingang_abholen().await.unwrap();
+    let (_, st) = stand(&cara, &g, "bert").await;
+    let Mitgliedsstand::FragtAn { anfrage } = st else {
+        panic!("{st:?}")
+    };
+    cara.k.anfrage_annehmen(anfrage).await.unwrap();
+    for _ in 0..50 {
+        if matches!(
+            stand(&bert, &g, "cara").await.1,
+            Mitgliedsstand::Kontakt { .. }
+        ) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    panic!("still „Angefragt“");
+}
+
+/// BA-41: added to a group while the app is open: its messages arrive by themselves too.
+#[tokio::test(flavor = "multi_thread")]
+async fn neue_gruppe_kommt_von_selbst() {
+    let s = Testserver::starten().await;
+    let anna = s.konto("anna").await;
+    let bert = s.konto("bert").await;
+    runde(&anna, &[&bert]).await;
+    let bei_anna = anna.k.kontakte().await.unwrap().remove(0).gruppe;
+    let g = anna
+        .k
+        .gruppe_anlegen("Neu".into(), vec![bei_anna])
+        .await
+        .unwrap()
+        .gruppe;
+    // Joined by push, then a message without any fetch by hand.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    anna.k
+        .senden(g.clone(), "Hallo".into(), false)
+        .await
+        .unwrap();
+    for _ in 0..50 {
+        if let Ok(n) = bert.k.nachrichten(g.clone()).await
+            && n.iter().any(|n| n.text == "Hallo")
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    panic!("message not pushed");
+}
+
 /// AE-28: every relation, the way from the request to the contact, a declined request.
 #[tokio::test(flavor = "multi_thread")]
 async fn mitglied_anfragen_und_stand() {

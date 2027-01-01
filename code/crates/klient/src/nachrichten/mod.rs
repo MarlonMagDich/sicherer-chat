@@ -678,11 +678,12 @@ impl Klient {
                             None => Ok(()),
                         }
                     }
-                    Some("neu") => mit_lauf!(
-                        self,
-                        l,
-                        beziehung::eingang_abholen(&mut l).await.map(|_| ())
-                    ),
+                    Some("neu") => {
+                        let vorher = mit_lauf!(self, l, teilnahme::alle_chats(l.e))?;
+                        let r = mit_lauf!(self, l, beziehung::eingang_abholen(&mut l).await);
+                        self.beigetretene_abonnieren(&vorher).await?;
+                        r.map(|_| ())
+                    }
                     // Ephemeral typing signal of a member (AE-23): memory only.
                     Some("tippt") if ziel == "gruppe" => {
                         let p = v.get("postfach").and_then(Value::as_str);
@@ -847,7 +848,7 @@ impl Klient {
     /// Fetch whose network waits happen without the account lock (BA-33 R4: stale-epoch
     /// recovery of the outbox, server pushes): request built and reply applied under the
     /// lock, both requests sent and awaited without it.
-    async fn ohne_sperre_abholen(&self, gruppe: &str) -> Ergebnis<()> {
+    pub(crate) async fn ohne_sperre_abholen(&self, gruppe: &str) -> Ergebnis<()> {
         loop {
             let Some(anfrage) = mit_lauf!(self, l, empfangen::abholen_vorbereiten(&mut l, gruppe))?
             else {

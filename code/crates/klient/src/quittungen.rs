@@ -175,8 +175,32 @@ impl Klient {
         let neu: Ergebnis<Vec<String>> =
             async { mit_lauf!(self, l, neue_chats_ansagen(&mut l)) }.await;
         for g in neu.unwrap_or_default() {
-            self.ausgang_anstossen(g);
+            self.ausgang_anstossen(g.clone());
+            self.neuen_chat_abonnieren(g);
         }
+    }
+
+    /// Subscribes the chats joined from the inbox, i.e. those not in `vorher`.
+    pub(crate) async fn beigetretene_abonnieren(&self, vorher: &[String]) -> Ergebnis<()> {
+        for g in mit_lauf!(self, l, teilnahme::alle_chats(l.e))? {
+            if !vorher.contains(&g) {
+                self.neuen_chat_abonnieren(g);
+            }
+        }
+        Ok(())
+    }
+
+    /// The server pushes only mailboxes fetched on this connection: fetches the new chat once, so
+    /// that the answer to a request arrives while the app is open (BA-41). In the background the
+    /// next start fetches every chat anyway.
+    fn neuen_chat_abonnieren(&self, gruppe: String) {
+        let Some(k) = self.selbst.upgrade().filter(|k| k.im_vordergrund()) else {
+            return;
+        };
+        tokio::spawn(async move {
+            let _ = k.ohne_sperre_abholen(&gruppe).await;
+            k.relais_im_hintergrund_schliessen().await;
+        });
     }
 }
 

@@ -499,6 +499,8 @@ impl Klient {
         if self.ist_attrappe() {
             return Ok(Vec::new());
         }
+        let chats =
+            crate::nachrichten::mit_lauf!(self, l, crate::nachrichten::teilnahme::alle_chats(l.e))?;
         let neu = crate::nachrichten::mit_lauf!(self, l, {
             let vorher = beziehung::anfragen(l.e)?.len();
             let neu = beziehung::eingang_abholen(&mut l).await?;
@@ -508,6 +510,7 @@ impl Klient {
             crate::kontogruppe::abgleichen(&mut l)?;
             Ok::<_, crate::KlientFehler>(neu)
         })?;
+        self.beigetretene_abonnieren(&chats).await?;
         if !neu.is_empty() {
             self.quittungen_neue_chats().await;
         }
