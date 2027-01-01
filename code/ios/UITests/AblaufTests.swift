@@ -185,7 +185,7 @@ final class AblaufTests: XCTestCase {
         app.launch()
         let letzte = app.staticTexts["Hallo zusammen"]
         XCTAssertTrue(letzte.waitForExistence(timeout: 20))
-        ganzZuSehen(letzte, "opening shows the end")
+        ganzZuSehen("Hallo zusammen", "opening shows the end")
         XCTAssertTrue(app.staticTexts["ben hat kim, mia und noch-ein-langer-benutzername hinzugefügt"].exists)
 
         // At the end: the bubble comes into view, the message takes its place.
@@ -194,7 +194,7 @@ final class AblaufTests: XCTestCase {
         XCTAssertTrue(blase.waitForExistence(timeout: 5))
         XCTAssertEqual(blase.label, "jonas und mia tippen…")
         Thread.sleep(forTimeInterval: 1)
-        ganzZuSehen(blase, "typing bubble")
+        ganzZuSehen("tippblase", "typing bubble")
         XCTAssertTrue(letzte.isHittable)
         bild("30-gruppenchat")
         // Stopping removes the bubble without a message.
@@ -206,7 +206,7 @@ final class AblaufTests: XCTestCase {
         // up by the difference, never down and back.
         app.buttons["probe-tippen"].tap()
         XCTAssertTrue(blase.waitForExistence(timeout: 5))
-        ganzZuSehen(blase, "bubble before the message")
+        ganzZuSehen("tippblase", "bubble before the message")
         Thread.sleep(forTimeInterval: 1)
         var orte = [letzte.frame.minY]
         let unten = blase.frame.maxY
@@ -218,7 +218,7 @@ final class AblaufTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         orte.append(letzte.frame.minY)
         for (a, b) in zip(orte, orte.dropFirst()) { XCTAssertLessThanOrEqual(b, a + 1, "no jump: \(orte)") }
-        ganzZuSehen(neue, "new message")
+        ganzZuSehen("Da ist sie", "new message")
         XCTAssertLessThanOrEqual(neue.frame.maxY, unten + 1, "ends where the bubble ended")
 
         // Every member state at the sender name; nothing at blocked and ambiguous ones.
@@ -301,7 +301,7 @@ final class AblaufTests: XCTestCase {
             app.buttons["probe-tippen"].tap()
             XCTAssertTrue(blase.waitForExistence(timeout: 5))
             Thread.sleep(forTimeInterval: 1)
-            ganzZuSehen(blase, "large text, \(fall)")
+            ganzZuSehen("tippblase", "large text, \(fall)")
             bild("33-gross-chat-\(fall)")
             app.buttons["Gruppeninfo"].tap()
             tippen(app.staticTexts["neu"].firstMatch)
@@ -326,7 +326,7 @@ final class AblaufTests: XCTestCase {
         XCTAssertTrue(blase.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         bild("36-gross-leer")
-        ganzZuSehen(blase, "empty chat")
+        ganzZuSehen("tippblase", "empty chat")
     }
 
     /// BA-41/T09 with real accounts (crates/klient/examples/gruppenprobe.rs): the app is added to the
@@ -335,7 +335,7 @@ final class AblaufTests: XCTestCase {
         guard let einladung = umgebung["CHAT_EINLADUNG_GRUPPE"], !einladung.isEmpty,
               let code = umgebung["CHAT_KONTAKTCODE_GRUPPE"] else { throw XCTSkip("keine Gruppenprobe") }
         app.launch()
-        registrieren(einladung: einladung, bilder: false)
+        let ich = registrieren(einladung: einladung, bilder: false)
         kontaktPerCode(code, name: "anna", bilder: false)
         tab("Chats")
         // Added by anna while the app is open: the group and its lines arrive by themselves.
@@ -372,10 +372,10 @@ final class AblaufTests: XCTestCase {
         }
         schreiben("1")
         XCTAssertEqual(blase.label, "ben tippt…")
-        ganzZuSehen(blase, "bubble of a real account")
+        ganzZuSehen("tippblase", "bubble of a real account")
         XCTAssertTrue(fertig.firstMatch.waitForExistence(timeout: 40))
         XCTAssertTrue(blase.waitForNonExistence(timeout: 5))
-        ganzZuSehen(fertig.firstMatch, "message of a real account")
+        ganzZuSehen("Fertig getippt", "message of a real account")
         // ben types and stops: the bubble goes without a message.
         schreiben("2")
         XCTAssertTrue(blase.waitForNonExistence(timeout: 40))
@@ -383,22 +383,48 @@ final class AblaufTests: XCTestCase {
         bild("38-gruppe-ende")
     }
 
-    /// Completely above the input bar: what lies behind it still counts as „hittable“.
+    /// The element with this identifier or text lies completely in the visible history: below the title
+    /// bar, above the input bar (what lies behind it still counts as „hittable“). All frames of a sample
+    /// come from one snapshot, so an element that just vanished does not pass.
     /// Samples by hand: a predicate expectation may look only once or twice on a slow simulator; the
     /// samples show whether the view itself was late.
-    private func ganzZuSehen(_ e: XCUIElement, _ fall: String) {
+    private func ganzZuSehen(_ gesucht: String, _ fall: String) {
         let beginn = Date()
         var orte: [String] = []
         repeat {
-            let unten = e.frame.maxY, leiste = eingabefeld.frame.minY
-            if unten <= leiste {
+            let (ort, sichtbar) = lage(gesucht)
+            if sichtbar {
                 if !orte.isEmpty { print("\(fall): in view after \(orte)") }
                 return
             }
-            orte.append(String(format: "%.1f s: %.0f > %.0f", Date().timeIntervalSince(beginn), unten, leiste))
+            orte.append(String(format: "%.1f s: ", Date().timeIntervalSince(beginn)) + ort)
             Thread.sleep(forTimeInterval: 0.2)
         } while Date().timeIntervalSince(beginn) < 5 || orte.count < 5
-        XCTFail("\(fall): not above the input bar: \(orte)")
+        XCTFail("\(fall): not in the visible history: \(orte)")
+    }
+
+    private func lage(_ gesucht: String) -> (String, Bool) {
+        guard let wurzel = try? app.snapshot() else { return ("no snapshot", false) }
+        var treffer: [(rahmen: CGRect, verlauf: CGRect)] = []
+        var eingabe: CGRect?
+        var leiste: CGRect?
+        func gehen(_ e: XCUIElementSnapshot, _ verlauf: CGRect?) {
+            let verlauf = e.elementType == .scrollView ? e.frame : verlauf
+            if e.identifier == "eingabe" { eingabe = e.frame }
+            if e.elementType == .navigationBar { leiste = e.frame }
+            if let verlauf, e.identifier == gesucht || (e.elementType == .staticText && e.label == gesucht) {
+                treffer.append((e.frame, verlauf))
+            }
+            for k in e.children { gehen(k, verlauf) }
+        }
+        gehen(wurzel, nil)
+        guard let eingabe, let leiste else { return ("no input or title bar", false) }
+        guard let t = treffer.first else { return ("missing", false) }
+        let oben = max(t.verlauf.minY, leiste.maxY), unten = min(t.verlauf.maxY, eingabe.minY)
+        let r = t.rahmen
+        let passt = !r.isEmpty && r.minY >= oben - 1 && r.maxY <= unten + 1
+            && r.minX >= t.verlauf.minX - 1 && r.maxX <= t.verlauf.maxX + 1
+        return ("\(r) in \(oben)...\(unten)", passt)
     }
 
     /// BA-41: the dots of the typing bubble move, and stand still with „Bewegung reduzieren“.
@@ -722,7 +748,10 @@ final class AblaufTests: XCTestCase {
         XCTAssertFalse(tastaturOffen, "Tastatur noch offen")
     }
 
-    private func registrieren(einladung: String? = nil, bilder: Bool = true) {
+    /// Returns the user name.
+    @discardableResult
+    private func registrieren(einladung: String? = nil, bilder: Bool = true) -> String {
+        let benutzer = "ui\(Int.random(in: 10000...99999))"
         let bild: (String) -> Void = { n in if bilder { self.bild(n) } }
         XCTContext.runActivity(named: "Registrierung") { _ in
             XCTAssertTrue(app.staticTexts["willkommen"].waitForExistence(timeout: 30))
@@ -742,7 +771,7 @@ final class AblaufTests: XCTestCase {
             feld.typeText(einladung ?? umgebung["CHAT_EINLADUNG"] ?? "")
             let name = app.textFields["benutzername"]
             name.tap()
-            name.typeText("ui\(Int.random(in: 10000...99999))")
+            name.typeText(benutzer)
             XCTAssertTrue(sichtbar("Verfügbar.").waitForExistence(timeout: 15))
             // AE-20: no-real-name hint at the username.
             XCTAssertTrue(app.staticTexts["klarnamen-hinweis"].exists, "Klarnamen-Hinweis fehlt")
@@ -815,6 +844,7 @@ final class AblaufTests: XCTestCase {
             XCTAssertTrue(app.tabBars.buttons["Chats"].waitForExistence(timeout: 10))
             bild("07-chats-leer")
         }
+        return benutzer
     }
 
     private func kontaktPerCode(_ vorgabe: String? = nil, name: String = "gegenstelle", bilder: Bool = true) {
