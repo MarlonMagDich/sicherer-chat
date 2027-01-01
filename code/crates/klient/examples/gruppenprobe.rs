@@ -1,7 +1,8 @@
 //! Scripted group for the iPhone UI test `testGruppeEndeZuEnde` (BA-41, CI only): registers
 //! `anna` and `ben` on a test server and writes a contact code of anna to `<ausgabe>`. Whoever
 //! redeems it is added to the group „Runde“ of anna and ben and gets „Hallo aus der Runde“ from
-//! ben. ben accepts a contact request after a pause (the app shows „Angefragt“ meanwhile) and
+//! ben; then anna and ben each send the group line they see about it („anna liest: …“), which the
+//! test compares. ben accepts a contact request after a pause (the app shows „Angefragt“ meanwhile) and
 //! reacts in the group: to „1“ with typing and then „Fertig getippt“, to „2“ with
 //! typing that ends without a message (digits: the keyboard does not correct them). Runs until killed.
 //!
@@ -99,6 +100,21 @@ async fn runde(
             ben.synchronisieren().await?;
             ben.senden(g.clone(), "Hallo aus der Runde".into(), false)
                 .await?;
+        }
+        for (k, ich) in [(anna, "anna"), (ben, "ben")] {
+            let gemeldet = format!("{ich}/{}", c.gruppe);
+            if dabei.contains(&gemeldet) {
+                continue;
+            }
+            let zeile =
+                k.nachrichten(g.clone()).await?.into_iter().find(|n| {
+                    n.system && n.text.ends_with(" hinzugefügt") && n.text.contains(&c.name)
+                });
+            if let Some(n) = zeile {
+                k.senden(g.clone(), format!("{ich} liest: {}", n.text), false)
+                    .await?;
+                dabei.insert(gemeldet);
+            }
         }
     }
     for m in ben.gruppe(g.clone()).await?.mitglieder {

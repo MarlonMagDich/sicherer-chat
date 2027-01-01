@@ -344,6 +344,10 @@ final class AblaufTests: XCTestCase {
         gruppe.tap()
         XCTAssertTrue(app.staticTexts["anna hat dich hinzugefügt"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["Hallo aus der Runde"].waitForExistence(timeout: 30))
+        // The line of the other two members: each sends the one in its own history into the group.
+        for text in ["anna liest: Du hast \(ich) hinzugefügt", "ben liest: anna hat \(ich) hinzugefügt"] {
+            XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 30), text)
+        }
 
         // Request from the sender name; ben accepts after a pause, the open sheet follows.
         let ben = app.buttons.matching(NSPredicate(format: "identifier == 'absender' AND label BEGINSWITH 'ben'")).firstMatch
