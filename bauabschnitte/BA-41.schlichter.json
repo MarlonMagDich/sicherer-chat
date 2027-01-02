@@ -1,0 +1,29 @@
+{
+  "pruefung": 1612,
+  "urteile": [
+    {
+      "id": "B1",
+      "befund": "The new retry loop in the iOS history keeps checking after the list reached the end; no test forces a missed scroll or scrolls away during the retry window.",
+      "datei": "code/ios/App/Ansichten/ChatNachrichten.swift",
+      "urteil": "beheben",
+      "begruendung": "Real and within the goal (T05, D-47: the end is followed only if the reader is there). The loop came in with repair 6 (309d83c) without a test, and the Result says so itself. The conditions behind it (`Verlaufsende.verfehlt`, `folgt`) are covered by `testVerlaufsende`, the loop and its effect in the view are not. Checking on after arrival is not a fault by itself: at the end `verfehlt` is false and nothing is scrolled, and the remaining checks catch a late layout change. That behaviour stays; only the proof is missing.",
+      "plan": "Scope: iOS only, no change of behaviour, no change to the shared core or Android. (1) Move the retry loop out of `.task(id: nachziehen)` in `code/ios/App/Ansichten/ChatNachrichten.swift` into ChatLogik (`code/ios/Pakete/ChatKern/Sources/ChatLogik/Signale.swift`, next to `Verlaufsende`) as a small @MainActor async function with the number of checks (default 6), a closure that returns the current `verfehlt`, a closure for the move and an injectable pause (default 300 ms). It ends on cancellation; the view calls it after its 600 ms wait. (2) Linux test in `code/ios/Pakete/ChatKern/Tests/ChatLogikTests/SignaleTests.swift`, with a real `Verlaufsende` fed through `lage` from the injected pause or move, no real waiting: (a) the first move stops short, a retry moves and arrives, no further move after that; (b) the end is missed again by a late layout change after arrival: moved once more; (c) the reader scrolls up during the window, once within `spiel` (48) and once beyond: no move from then on; (d) a cancelled task moves nothing. Show once that (a) goes red without the retry and (c) goes red when the move ignores `verfehlt`. (3) UI test on the simulator: add a DEBUG-only switch `CHAT_VERFEHLT=1` next to `Start.testPunkte` in `code/ios/App/SichererChatApp.swift` (false in release like the others). With it the view skips only the first `zumEnde(leser)` inside `.task(id: nachziehen)` and uses 30 instead of 6 checks, so that the gesture surely falls into the window; the moves on opening stay. New `testEndeVerfehlt` in `code/ios/UITests/AblaufTests.swift` with `CHAT_CHAT=1` and `CHAT_VERFEHLT=1`: open, tap `probe-tippen`, `ganzZuSehen(\"tippblase\", …)` must succeed, which only the retry can achieve. Then tap `probe-neu`, wait until „Da ist sie“ is fully visible, swipe down at once so that the history is more than 48 points from the end, wait until the history rests, take a hittable „Nachricht Nummer …“ row, and after 3 s its minY must be unchanged within 1 point, as in the last part of `testGruppenchat`. (4) Order as in D-42 and the shared rules: first `bash tests/pruefen.sh` completely green on the commit to be tested (it contains `build/ios_pruefen.sh`); Android-Tests 53263043799 counts as long as only iOS files changed. Only then start one `ios.yml` run on `ci/ba-41` with `nur_faelle` = `testEndeVerfehlt testGruppenchat testTipppunkte` (all three sizes). If it fails, first find the cause from the log and fix it, with the local checks green again before the next run. (5) Record commit, run number and the outcome per size in the Result, and replace the sentence there that no test forces the missed move. Why the first move stopped short in run 53264174702 does not have to be found.",
+      "nur_admin": "nein",
+      "admin_text": "",
+      "entscheidungsart": "nein",
+      "empfehlung": ""
+    },
+    {
+      "id": "B2",
+      "befund": "macOS run 53268379494 was started while prerequisite checks were red; confirm that the checks are green before the next macOS run.",
+      "datei": "bauabschnitte/BA-41.md",
+      "urteil": "verworfen",
+      "begruendung": "No fault in the product or in the delivered state: the run was started by mistake, cancelled and openly recorded in the Result; the run that counts (53268491267 on 309d83c) is recorded as green, as are the checks on the same commit. A past start cannot be repaired, and the demanded rule already exists (shared rules and D-42). For the next macOS run the order is a fixed step in the plan of B1.",
+      "plan": "",
+      "nur_admin": "nein",
+      "admin_text": "",
+      "entscheidungsart": "nein",
+      "empfehlung": ""
+    }
+  ]
+}
