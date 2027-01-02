@@ -257,15 +257,18 @@ async fn sprachnachricht_normal_und_einmal() {
 async fn server_sieht_keinen_unterschied() {
     let s = Testserver::starten().await;
     let anna = s.konto("anna").await;
-    let bert = s.konto("bert").await;
+    let (bert, _, netz) = s.konto_beobachtet("bert").await;
     let chat = kontakt(&anna, &bert).await;
+    // Bert is offline: the items stay on the server. Otherwise his client gets them pushed live
+    // and acknowledges them, which deletes them.
+    netz.offline
+        .store(true, std::sync::atomic::Ordering::SeqCst);
     let a = anna.k.clone();
     let mut groessen = Vec::new();
     for einmal in [false, true, false, true] {
         a.senden(chat.clone(), "Treffen um acht am Tor".into(), einmal)
             .await
             .unwrap();
-        // Bert is offline: the items stay on the server.
         let (laenge, commit, erwartet): (i64, i64, i64) =
             s.z.db()
                 .query_row(
