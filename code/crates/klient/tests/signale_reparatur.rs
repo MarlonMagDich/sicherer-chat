@@ -463,6 +463,10 @@ async fn neuer_kontakt_nach_globalem_aus() {
         .senden(chat.clone(), "Hi".into(), false)
         .await
         .unwrap();
+    assert!(
+        bis(|| async { anna.k.einwuerfe_fuer_tests() == 1 }).await,
+        "Anna's own setting, announced in the background, is out"
+    );
     let vorher = anna.k.einwuerfe_fuer_tests();
     lesen(&anna, &chat).await;
     anna.k.tippen(chat.clone(), true).await.unwrap();
