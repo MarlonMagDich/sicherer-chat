@@ -961,6 +961,24 @@ impl Klient {
         self.relais.stoeren(s);
     }
 
+    /// Ends the background worker and waits until the fetches of new chats and the outbox workers
+    /// are done: afterwards only the calls themselves fire UI events (tests only).
+    #[doc(hidden)]
+    pub async fn hintergrund_beendet_fuer_tests(&self) {
+        let aufgabe = self.hintergrund.lock().expect("hintergrund").take();
+        if let Some(a) = aufgabe {
+            a.abort();
+            let _ = a.await;
+        }
+        let ruht = || {
+            self.abos.lock().expect("abos").is_empty()
+                && self.ausgang_laeuft.lock().expect("ausgang").is_empty()
+        };
+        while !ruht() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     /// One synchronous drain attempt of chat `gruppe` (tests, BA-33 R4).
     #[doc(hidden)]
     pub async fn ausgang_fuer_tests(&self, gruppe: String) {
