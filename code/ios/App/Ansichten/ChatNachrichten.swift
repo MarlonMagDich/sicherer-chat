@@ -68,13 +68,12 @@ struct NachrichtenListe: View {
                 try? await Task.sleep(for: .milliseconds(20))
                 if Task.isCancelled { return }
                 modell.ende.nachgezogen()
-                zumEnde(leser)
+                if !Start.testVerfehlt { zumEnde(leser) }
                 try? await Task.sleep(for: .milliseconds(600))
-                for _ in 0..<6 {
-                    if Task.isCancelled { return }
-                    if modell.ende.verfehlt { zumEnde(leser, weich: false) }
-                    try? await Task.sleep(for: .milliseconds(300))
-                }
+                await Verlaufsende.nachfassen(
+                    pruefungen: Start.testVerfehlt ? 30 : Verlaufsende.pruefungen,
+                    verfehlt: { modell.ende.verfehlt },
+                    ziehen: { zumEnde(leser, weich: false) })
             }
             .task(id: namen) {
                 if namen.isEmpty {

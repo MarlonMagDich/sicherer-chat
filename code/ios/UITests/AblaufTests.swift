@@ -287,6 +287,43 @@ final class AblaufTests: XCTestCase {
         XCTAssertEqual(app.staticTexts[name].frame.minY, vorher.minY, accuracy: 1, "reading further up stays in place")
     }
 
+    /// BA-41: the first move to the end is left out (`CHAT_VERFEHLT`): the retry alone brings the end
+    /// into view, and it leaves the history in place once the reader scrolls away.
+    func testEndeVerfehlt() throws {
+        app.launchEnvironment["CHAT_CHAT"] = "1"
+        app.launchEnvironment["CHAT_VERFEHLT"] = "1"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Hallo zusammen"].waitForExistence(timeout: 20))
+        ganzZuSehen("Hallo zusammen", "opening shows the end")
+        app.buttons["probe-tippen"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["tippblase"].firstMatch.waitForExistence(timeout: 5))
+        ganzZuSehen("tippblase", "bubble after a missed move")
+
+        let verlauf = app.scrollViews.firstMatch
+        let beginn = Date()
+        app.buttons["probe-neu"].tap()
+        ganzZuSehen("Da ist sie", "message after a missed move")
+        verlauf.swipeDown()
+        // 30 checks, 300 ms apart, after 600 ms.
+        XCTAssertLessThan(Date().timeIntervalSince(beginn), 9, "scrolled while the retry was still checking")
+        let zeilen = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nachricht Nummer'"))
+        let marke = try XCTUnwrap(zeilen.allElementsBoundByIndex.first { $0.isHittable })
+        let zeile = app.staticTexts[marke.label]
+        var ort = zeile.frame.minY
+        var ruht = false
+        for _ in 0..<20 where !ruht {
+            Thread.sleep(forTimeInterval: 0.2)
+            let neu = zeile.frame.minY
+            ruht = abs(neu - ort) < 0.5
+            ort = neu
+        }
+        XCTAssertTrue(ruht, "history rests")
+        let neue = app.staticTexts["Da ist sie"].firstMatch
+        XCTAssertTrue(!neue.exists || neue.frame.maxY > eingabefeld.frame.minY + 48, "more than 48 points from the end")
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(zeile.frame.minY, ort, accuracy: 1, "the retry leaves the reader alone")
+    }
+
     /// BA-41: large text, light and dark: chat with bubble, member sheet and member list; in an empty
     /// chat with the keyboard open the bubble comes into view too.
     func testGrosseSchrift() throws {

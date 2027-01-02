@@ -96,6 +96,25 @@ public struct Verlaufsende: Equatable, Sendable {
     /// The move did not arrive: try again? Never against the user, whose drag (also the one that
     /// closes the keyboard) it would interrupt.
     public var verfehlt: Bool { folgt && !zurueck && abs(letzterAbstand) > 1 }
+
+    /// Checks after a move to the end whether it arrived.
+    public static let pruefungen = 6
+
+    /// Moves again whenever a check finds the end missed, also by a late layout change after arriving;
+    /// ends when the task is cancelled.
+    @MainActor
+    public static func nachfassen(
+        pruefungen: Int = Verlaufsende.pruefungen,
+        pause: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(300)) },
+        verfehlt: @MainActor () -> Bool,
+        ziehen: @MainActor () -> Void
+    ) async {
+        for _ in 0..<pruefungen {
+            if Task.isCancelled { return }
+            if verfehlt() { ziehen() }
+            await pause()
+        }
+    }
 }
 
 /// Typing bubble (AE-27): three dots floating up one after the other.

@@ -152,6 +152,82 @@ final class SignaleTests: XCTestCase {
                          geoeffnet: false, geoeffnetVon: [], unbekannt: false, loeschtInMs: 0, system: false, systemart: nil)
     }
 
+    /// The history during the retry: at rest 1000 high, the visible part ends `abstand` above the end.
+    @MainActor
+    private final class Verlaufsprobe {
+        var ende = Verlaufsende()
+        var zuege = 0
+        private var pausen = 0
+        private var inhalt = 1000.0
+        private var abstand = 0.0
+
+        init(verfehltUm a: Double) {
+            lage(abstand: 0)
+            inhalt += a
+            lage(abstand: a)
+            ende.nachgezogen()
+        }
+
+        func lage(abstand a: Double) {
+            abstand = a
+            _ = ende.lage(versatz: inhalt - 600 - a, abstand: a, inhalt: inhalt)
+        }
+
+        /// The content grows below the visible part.
+        func waechst(um d: Double) {
+            inhalt += d
+            lage(abstand: abstand + d)
+        }
+
+        /// `ziehen`: what the n-th move does (from 1); `pause`: what happens in the n-th pause.
+        func nachfassen(ziehen: @MainActor (Int) -> Void, pause: @MainActor (Int) -> Void = { _ in }) async {
+            await Verlaufsende.nachfassen(
+                pause: { self.pausen += 1; pause(self.pausen) },
+                verfehlt: { self.ende.verfehlt },
+                ziehen: { self.zuege += 1; ziehen(self.zuege) })
+            if !Task.isCancelled { XCTAssertEqual(pausen, Verlaufsende.pruefungen) }
+        }
+    }
+
+    @MainActor
+    func testNachfassenKommtAn() async {
+        let v = Verlaufsprobe(verfehltUm: 66)
+        XCTAssertTrue(v.ende.verfehlt, "the first move stopped short")
+        await v.nachfassen(ziehen: { v.lage(abstand: $0 == 1 ? 20 : 0) })
+        XCTAssertEqual(v.zuege, 2, "the second retry arrives, none after it")
+        XCTAssertFalse(v.ende.verfehlt)
+    }
+
+    @MainActor
+    func testNachfassenNachSpaeterAenderung() async {
+        let v = Verlaufsprobe(verfehltUm: 66)
+        await v.nachfassen(ziehen: { _ in v.lage(abstand: 0) }, pause: { if $0 == 3 { v.waechst(um: 30) } })
+        XCTAssertEqual(v.zuege, 2, "once to arrive, once after the late change")
+        XCTAssertFalse(v.ende.verfehlt)
+    }
+
+    @MainActor
+    func testNachfassenNieGegenDenLeser() async {
+        for (bis, folgt) in [(46.0, true), (300.0, false)] {
+            let v = Verlaufsprobe(verfehltUm: 30)
+            // The moves do not arrive, so only the reader can end them.
+            await v.nachfassen(ziehen: { _ in }, pause: { if $0 == 2 { v.lage(abstand: bis) } })
+            XCTAssertEqual(v.ende.folgt, folgt, "\(bis)")
+            XCTAssertEqual(v.zuege, 2, "no move after the reader scrolled up to \(bis)")
+        }
+    }
+
+    @MainActor
+    func testNachfassenAbgebrochen() async {
+        let v = Verlaufsprobe(verfehltUm: 66)
+        let t = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            await v.nachfassen(ziehen: { _ in })
+        }
+        await t.value
+        XCTAssertEqual(v.zuege, 0)
+    }
+
     func testVerlaufsende() {
         var e = Verlaufsende()
         XCTAssertTrue(e.folgt, "opening goes to the end")

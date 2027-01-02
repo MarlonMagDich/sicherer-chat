@@ -116,6 +116,12 @@ enum Start {
         uiTest && ProcessInfo.processInfo.environment["CHAT_PUNKTE"] == "1"
     }
 
+    /// UI test of the retry at the end of the history (`CHAT_VERFEHLT=1`, DEBUG only): the first move
+    /// is left out as if it had missed, and the retry keeps checking for longer.
+    static var testVerfehlt: Bool {
+        uiTest && ProcessInfo.processInfo.environment["CHAT_VERFEHLT"] == "1"
+    }
+
     static func testMitteilungErlauben() {
         guard testMitteilung else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
