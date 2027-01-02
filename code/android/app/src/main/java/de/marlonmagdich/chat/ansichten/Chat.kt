@@ -181,7 +181,7 @@ fun ChatAnsicht(app: AppModell, k: Klient, gruppe: String) {
 
 /** Follows the end of the history as [Verlaufsende] decides: at once on opening, then animated. */
 @Composable
-private fun AmEndeBleiben(liste: LazyListState, modell: ChatModell, tippt: () -> Boolean) {
+internal fun AmEndeBleiben(liste: LazyListState, modell: ChatModell, tippt: () -> Boolean) {
     val spiel = with(LocalDensity.current) { Verlaufsende.SPIEL.dp.roundToPx() }
     val ruhig by rememberUpdatedState(bewegungReduziert())
     LaunchedEffect(liste, modell) {
@@ -199,7 +199,8 @@ private fun AmEndeBleiben(liste: LazyListState, modell: ChatModell, tippt: () ->
             if (modell.ende.nachziehen(l.abstand)) {
                 val ziel = liste.layoutInfo.totalItemsCount - 1
                 try {
-                    if (geoeffnet && !ruhig) liste.animateScrollToItem(ziel) else liste.scrollToItem(ziel)
+                    // Not `scrollToItem`: it forces a layout at once and crashes when this runs during one.
+                    if (geoeffnet && !ruhig) liste.animateScrollToItem(ziel) else liste.requestScrollToItem(ziel)
                 } catch (e: CancellationException) {
                     // The user took over the list; anything else ends this effect.
                     currentCoroutineContext().ensureActive()

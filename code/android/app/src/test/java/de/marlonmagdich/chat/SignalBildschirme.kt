@@ -2,6 +2,15 @@ package de.marlonmagdich.chat
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.layout.layout
+import de.marlonmagdich.chat.ansichten.AmEndeBleiben
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.captureToImage
@@ -402,6 +411,40 @@ class SignalBildschirme(geraet: String, qualifier: String, dunkel: Boolean) : Bi
         regel.onNodeWithTag("senden").performClick()
         regel.waitUntil(5_000) { textDa("Meine Antwort") && !textDa("Nummer $sichtbar") }
         regel.onNodeWithText("Meine Antwort").assertIsDisplayed()
+    }
+
+    /** BA-41/R: the move to the end may be decided while a layout pass runs; it must not force another one. */
+    @Test
+    fun endeWaehrendLayout() {
+        k.gespeichert = verlauf
+        val modell = ChatModell(k, "g")
+        val liste = LazyListState()
+        var anstoss by mutableStateOf(false)
+        var imLayout = 0
+        regel.setContent {
+            LaunchedEffect(modell) { modell.abholen() }
+            Box(
+                Modifier.layout { inhalt, grenzen ->
+                    if (anstoss && imLayout++ == 0) {
+                        modell.ende.gesendet()
+                        Snapshot.sendApplyNotifications()
+                    }
+                    val p = inhalt.measure(grenzen)
+                    layout(p.width, p.height) { p.place(0, 0) }
+                },
+            ) {
+                LazyColumn(Modifier.height(300.dp), state = liste) { items(60) { Box(Modifier.height(40.dp)) } }
+                AmEndeBleiben(liste, modell) { false }
+            }
+        }
+        regel.waitUntil(5_000) { !liste.canScrollForward }
+        regel.runOnIdle { runBlocking { liste.scrollToItem(0) }; modell.ende.gescrollt(1_000, 48) }
+        regel.waitForIdle()
+        assertTrue("reading further up", liste.canScrollForward)
+        regel.runOnIdle { anstoss = true }
+        regel.waitForIdle()
+        assertTrue("decided during layout", imLayout > 0)
+        assertFalse("at the end again", liste.canScrollForward)
     }
 
     private val gruppenverlauf = listOf(
