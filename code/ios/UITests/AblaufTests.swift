@@ -399,19 +399,33 @@ final class AblaufTests: XCTestCase {
         chatVerlassen()
         XCTAssertTrue(gruppe.waitForExistence(timeout: 10))
         let zeile = app.cells.containing(NSPredicate(format: "label == 'Runde'")).firstMatch
-        func texte() -> String { ((try? zeile.snapshot()).map(Self.texte) ?? []).joined(separator: " | ") }
+        /// Preview and unread counts of the row, both from one snapshot; nil = no complete row.
+        func stand() -> (texte: String, ungelesen: [String])? {
+            guard let texte = (try? zeile.snapshot()).map(Self.texte), texte.contains(where: { $0.contains("Runde") }),
+                  texte.contains(where: { $0.contains("Du: ") || $0.contains("anna: ") }) else { return nil }
+            return (texte.joined(separator: " | "), Self.ungelesen(texte))
+        }
         let ende = Date().addingTimeInterval(60)
-        var proben = 0
-        while !texte().contains("anna sah"), Date() < ende {
-            let t = texte()
-            if t.contains("anna sah") { break }
-            XCTAssertFalse(t.contains("ungelesen"), "typing counts as unread: \(t)")
+        var proben = 0, ungueltig = 0
+        var danach: (texte: String, ungelesen: [String])?
+        while danach == nil, Date() < ende {
+            guard let s = stand() else {
+                ungueltig += 1
+                if ungueltig > 3 { XCTFail("no valid row, \(ungueltig) times in a row"); return }
+                Thread.sleep(forTimeInterval: 0.2)
+                continue
+            }
+            ungueltig = 0
+            if s.texte.contains("anna sah") { danach = s; break }
+            XCTAssertTrue(s.texte.contains("Du: 3"), "typing changes the preview: \(s.texte)")
+            XCTAssertEqual(s.ungelesen, [], "typing counts as unread: \(s.texte)")
             proben += 1
             Thread.sleep(forTimeInterval: 0.3)
         }
         XCTAssertGreaterThan(proben, 5, "row not watched while ben typed")
-        XCTAssertTrue(texte().contains("anna sah ben tippen 3"), texte())
-        XCTAssertTrue(texte().contains("1 ungelesen"), "only the message counts: \(texte())")
+        guard let danach else { XCTFail("anna's message never came"); return }
+        XCTAssertTrue(danach.texte.contains("anna: anna sah ben tippen 3"), danach.texte)
+        XCTAssertEqual(danach.ungelesen, ["1"], "exactly the message counts: \(danach.texte)")
         bild("39-gruppe-ungelesen")
     }
 
@@ -427,15 +441,23 @@ final class AblaufTests: XCTestCase {
         XCTAssertTrue(gruppe.waitForExistence(timeout: 10))
         gruppe.tap()
         XCTAssertTrue(app.staticTexts["anna sah ben tippen 3"].waitForExistence(timeout: 20))
+        // Typing with receipts on and the chat closed left nothing either.
+        zeilenPruefen(von: "3", bis: "anna sah ben tippen 3", ["3", "<zeit>", "<status>", "<absender anna>", "anna sah ben tippen 3"])
         eingabefeld.tap()
         eingabefeld.typeText("4")
         app.buttons["senden"].tap()
         XCTAssertTrue(app.staticTexts["4"].waitForExistence(timeout: 10))
         let ende = Date().addingTimeInterval(60)
-        var proben = 0
+        var proben = 0, ungueltig = 0
         var fertig = false
         while !fertig, Date() < ende {
-            guard let bild = try? app.snapshot() else { continue }
+            guard let bild = try? app.snapshot(), Self.texte(bild).contains("4") else {
+                ungueltig += 1
+                if ungueltig > 3 { XCTFail("no snapshot with the chat, \(ungueltig) times in a row"); return }
+                Thread.sleep(forTimeInterval: 0.2)
+                continue
+            }
+            ungueltig = 0
             let texte = Self.texte(bild)
             XCTAssertFalse(Self.hat(bild, "tippblase") || Self.hat(bild, "tippt"), "typing shown with receipts off")
             XCTAssertFalse(texte.contains { $0.contains("tippt…") }, "\(texte)")
@@ -451,10 +473,47 @@ final class AblaufTests: XCTestCase {
         XCTAssertTrue(gruppe.waitForExistence(timeout: 10))
         gruppe.tap()
         XCTAssertTrue(app.staticTexts["anna sah ben tippen 4"].waitForExistence(timeout: 20))
-        let texte = ((try? app.snapshot()).map(Self.texte) ?? [])
-        let inhalt = texte.filter { $0 == "3" || $0 == "4" || $0.hasPrefix("anna sah") || $0.contains("tippt") }
-        XCTAssertEqual(Array(inhalt.suffix(3)), ["anna sah ben tippen 3", "4", "anna sah ben tippen 4"], "\(texte)")
+        zeilenPruefen(von: "anna sah ben tippen 3", bis: "anna sah ben tippen 4",
+                      ["anna sah ben tippen 3", "<zeit>", "4", "<zeit>", "<status>", "<absender anna>", "anna sah ben tippen 4"])
         bild("41-gruppe-ohne-lesebestaetigungen")
+    }
+
+    /// Everything the history shows from one text to the other, without exception: an extra row of any
+    /// kind shows up at least with its time or its text. Waits for the names, which load after the messages.
+    private func zeilenPruefen(von: String, bis: String, _ soll: [String]) {
+        var ist: [String] = []
+        let ende = Date().addingTimeInterval(10)
+        repeat {
+            ist = (try? app.snapshot()).map { Self.verlaufsteile($0, in: false) } ?? []
+            if let b = ist.lastIndex(of: bis), let a = ist[..<b].lastIndex(of: von) { ist = Array(ist[a...b]) }
+            if ist == soll { return }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < ende
+        XCTAssertEqual(ist, soll, "rows from \(von) to \(bis)")
+    }
+
+    /// Labels inside the history in order; time, send state and sender name as placeholders.
+    private static func verlaufsteile(_ e: XCUIElementSnapshot, in verlauf: Bool, ueber: String = "") -> [String] {
+        let drin = verlauf || e.elementType == .scrollView
+        if drin, e.identifier == "sendestatus" { return ["<status>"] }
+        if drin, e.identifier == "absender" {
+            return ["<absender \(e.label.prefix { $0.isLetter || $0.isNumber || $0 == "-" })>"]
+        }
+        let zeit = e.label.range(of: #"^\d\d:\d\d( · .*)?$"#, options: .regularExpression) != nil
+        // A wrapper repeating the label of its parent is the same text.
+        let eigen = drin && !e.label.isEmpty && e.label != ueber ? [zeit ? "<zeit>" : e.label] : []
+        return eigen + e.children.flatMap { verlaufsteile($0, in: drin, ueber: e.label) }
+    }
+
+    /// The different unread counts named in the labels of a row: „11 ungelesen“ gives „11“.
+    private static func ungelesen(_ texte: [String]) -> [String] {
+        let zahlen = texte.flatMap { t -> [String] in
+            guard let muster = try? NSRegularExpression(pattern: #"([0-9]+\+?) ungelesen"#) else { return [] }
+            return muster.matches(in: t, range: NSRange(t.startIndex..., in: t)).compactMap {
+                Range($0.range(at: 1), in: t).map { String(t[$0]) }
+            }
+        }
+        return Set(zahlen).sorted()
     }
 
     private func chatVerlassen() {
