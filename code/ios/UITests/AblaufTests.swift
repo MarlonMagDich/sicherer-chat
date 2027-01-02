@@ -399,33 +399,26 @@ final class AblaufTests: XCTestCase {
         chatVerlassen()
         XCTAssertTrue(gruppe.waitForExistence(timeout: 10))
         let zeile = app.cells.containing(NSPredicate(format: "label == 'Runde'")).firstMatch
-        /// Preview and unread counts of the row, both from one snapshot; nil = no complete row.
-        func stand() -> (texte: String, ungelesen: [String])? {
-            guard let texte = (try? zeile.snapshot()).map(Self.texte), texte.contains(where: { $0.contains("Runde") }),
-                  texte.contains(where: { $0.contains("Du: ") || $0.contains("anna: ") }) else { return nil }
-            return (texte.joined(separator: " | "), Self.ungelesen(texte))
-        }
         let ende = Date().addingTimeInterval(60)
         var proben = 0, ungueltig = 0
-        var danach: (texte: String, ungelesen: [String])?
+        var danach: [String]?
         while danach == nil, Date() < ende {
-            guard let s = stand() else {
+            guard let s = (try? zeile.snapshot()).flatMap({ Self.chatzeile(Self.texte($0), titel: "Runde") }) else {
                 ungueltig += 1
                 if ungueltig > 3 { XCTFail("no valid row, \(ungueltig) times in a row"); return }
                 Thread.sleep(forTimeInterval: 0.2)
                 continue
             }
             ungueltig = 0
-            if s.texte.contains("anna sah") { danach = s; break }
-            XCTAssertTrue(s.texte.contains("Du: 3"), "typing changes the preview: \(s.texte)")
-            XCTAssertEqual(s.ungelesen, [], "typing counts as unread: \(s.texte)")
+            if s.contains(where: { $0.contains("anna sah") }) { danach = s; break }
+            XCTAssertEqual(s, ["Runde", "Gruppe", "Du: 3", "<zeit>"], "typing changes the row")
             proben += 1
             Thread.sleep(forTimeInterval: 0.3)
         }
         XCTAssertGreaterThan(proben, 5, "row not watched while ben typed")
         guard let danach else { XCTFail("anna's message never came"); return }
-        XCTAssertTrue(danach.texte.contains("anna: anna sah ben tippen 3"), danach.texte)
-        XCTAssertEqual(danach.ungelesen, ["1"], "exactly the message counts: \(danach.texte)")
+        XCTAssertEqual(danach, ["Runde", "Gruppe", "anna: anna sah ben tippen 3", "<zeit>", "1 ungelesen"],
+                       "exactly the message counts")
         bild("39-gruppe-ungelesen")
     }
 
@@ -479,13 +472,15 @@ final class AblaufTests: XCTestCase {
     }
 
     /// Everything the history shows from one text to the other, without exception: an extra row of any
-    /// kind shows up at least with its time or its text. Waits for the names, which load after the messages.
+    /// kind shows up at least with its time or its text. Both texts must be there exactly once in the whole
+    /// history, otherwise all of it is compared (and reported). Waits for the names, which load after the messages.
     private func zeilenPruefen(von: String, bis: String, _ soll: [String]) {
         var ist: [String] = []
         let ende = Date().addingTimeInterval(10)
         repeat {
             ist = (try? app.snapshot()).map { Self.verlaufsteile($0, in: false) } ?? []
-            if let b = ist.lastIndex(of: bis), let a = ist[..<b].lastIndex(of: von) { ist = Array(ist[a...b]) }
+            let a = ist.indices.filter { ist[$0] == von }, b = ist.indices.filter { ist[$0] == bis }
+            if a.count == 1, b.count == 1, a[0] < b[0] { ist = Array(ist[a[0]...b[0]]) }
             if ist == soll { return }
             Thread.sleep(forTimeInterval: 0.3)
         } while Date() < ende
@@ -505,15 +500,15 @@ final class AblaufTests: XCTestCase {
         return eigen + e.children.flatMap { verlaufsteile($0, in: drin, ueber: e.label) }
     }
 
-    /// The different unread counts named in the labels of a row: „11 ungelesen“ gives „11“.
-    private static func ungelesen(_ texte: [String]) -> [String] {
-        let zahlen = texte.flatMap { t -> [String] in
-            guard let muster = try? NSRegularExpression(pattern: #"([0-9]+\+?) ungelesen"#) else { return [] }
-            return muster.matches(in: t, range: NSRange(t.startIndex..., in: t)).compactMap {
-                Range($0.range(at: 1), in: t).map { String(t[$0]) }
-            }
+    /// The fields of a chat row from its combined label („Runde, Gruppe, Du: 3, 06:03, 1 ungelesen“), time as
+    /// placeholder; labels of the row that are not one of these fields follow at the end. nil = no complete row.
+    private static func chatzeile(_ texte: [String], titel: String) -> [String]? {
+        guard let ganz = texte.first(where: { $0.hasPrefix(titel + ", ") }) else { return nil }
+        let felder = ganz.components(separatedBy: ", ")
+        let fremd = texte.filter { $0 != ganz && !felder.contains($0) }
+        return (felder + fremd).map {
+            $0.range(of: #"^(\d\d:\d\d|\d\d\.\d\d\.\d\d)$"#, options: .regularExpression) != nil ? "<zeit>" : $0
         }
-        return Set(zahlen).sorted()
     }
 
     private func chatVerlassen() {
