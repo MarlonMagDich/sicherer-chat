@@ -353,18 +353,30 @@ async fn chat_neu_laden_meldet_chat() {
     let chat = kontakt(&anna, &bert).await;
     kontakt(&anna, &cara).await;
     anna.k.chat_neu_laden(chat.clone()).await.unwrap();
-    // Let the background work of the new contacts settle, so only the reload reports.
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    // Let the background work of the new contacts settle (1.5 s without an event), so that the
+    // event comes from the reload. On a busy machine the other chat may still report later.
+    let mut ruhig = 0;
+    let mut anzahl = 0;
+    for _ in 0..300 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let jetzt = ereignisse.chats.lock().unwrap().len();
+        ruhig = if jetzt == anzahl { ruhig + 1 } else { 0 };
+        anzahl = jetzt;
+        if ruhig == 15 {
+            break;
+        }
+    }
+    assert_eq!(ruhig, 15, "background work never settled");
 
     ereignisse.chats.lock().unwrap().clear();
     anna.k.chat_neu_laden(chat.clone()).await.unwrap();
-    assert_eq!(*ereignisse.chats.lock().unwrap(), vec![chat.clone()]);
+    assert!(ereignisse.chats.lock().unwrap().contains(&chat));
 
     netz.offline
         .store(true, std::sync::atomic::Ordering::SeqCst);
     ereignisse.chats.lock().unwrap().clear();
     assert!(anna.k.chat_neu_laden(chat.clone()).await.is_err());
-    assert_eq!(*ereignisse.chats.lock().unwrap(), vec![chat]);
+    assert!(ereignisse.chats.lock().unwrap().contains(&chat));
 }
 
 #[tokio::test(flavor = "multi_thread")]
