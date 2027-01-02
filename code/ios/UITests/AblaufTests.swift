@@ -385,6 +385,89 @@ final class AblaufTests: XCTestCase {
         XCTAssertTrue(blase.waitForNonExistence(timeout: 40))
         XCTAssertEqual(fertig.count, 1)
         bild("38-gruppe-ende")
+        tippenZaehltNicht(gruppe)
+        ohneLesebestaetigungen(gruppe)
+    }
+
+    /// Receipts on, chat closed: ben types, which changes neither preview nor unread count of the row.
+    /// anna's message afterwards proves that the signal went out; only it counts.
+    private func tippenZaehltNicht(_ gruppe: XCUIElement) {
+        eingabefeld.tap()
+        eingabefeld.typeText("3")
+        app.buttons["senden"].tap()
+        XCTAssertTrue(app.staticTexts["3"].waitForExistence(timeout: 10))
+        chatVerlassen()
+        XCTAssertTrue(gruppe.waitForExistence(timeout: 10))
+        let zeile = app.cells.containing(NSPredicate(format: "label == 'Runde'")).firstMatch
+        func texte() -> String { ((try? zeile.snapshot()).map(Self.texte) ?? []).joined(separator: " | ") }
+        let ende = Date().addingTimeInterval(60)
+        var proben = 0
+        while !texte().contains("anna sah"), Date() < ende {
+            let t = texte()
+            if t.contains("anna sah") { break }
+            XCTAssertFalse(t.contains("ungelesen"), "typing counts as unread: \(t)")
+            proben += 1
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        XCTAssertGreaterThan(proben, 5, "row not watched while ben typed")
+        XCTAssertTrue(texte().contains("anna sah ben tippen 3"), texte())
+        XCTAssertTrue(texte().contains("1 ungelesen"), "only the message counts: \(texte())")
+        bild("39-gruppe-ungelesen")
+    }
+
+    /// „Lesebestätigungen“ off: ben types (anna sees it), this app shows no bubble and stores nothing.
+    private func ohneLesebestaetigungen(_ gruppe: XCUIElement) {
+        tab("Einstellungen")
+        let schalter = app.switches["lesebestaetigungen"].firstMatch
+        XCTAssertTrue(schalter.waitForExistence(timeout: 20))
+        schalterStellen(schalter, an: false)
+        // The switch shows the stored value: it goes off only after the core has saved it.
+        bild("40-lesebestaetigungen-aus")
+        tab("Chats")
+        XCTAssertTrue(gruppe.waitForExistence(timeout: 10))
+        gruppe.tap()
+        XCTAssertTrue(app.staticTexts["anna sah ben tippen 3"].waitForExistence(timeout: 20))
+        eingabefeld.tap()
+        eingabefeld.typeText("4")
+        app.buttons["senden"].tap()
+        XCTAssertTrue(app.staticTexts["4"].waitForExistence(timeout: 10))
+        let ende = Date().addingTimeInterval(60)
+        var proben = 0
+        var fertig = false
+        while !fertig, Date() < ende {
+            guard let bild = try? app.snapshot() else { continue }
+            let texte = Self.texte(bild)
+            XCTAssertFalse(Self.hat(bild, "tippblase") || Self.hat(bild, "tippt"), "typing shown with receipts off")
+            XCTAssertFalse(texte.contains { $0.contains("tippt…") }, "\(texte)")
+            fertig = texte.contains { $0.hasPrefix("anna sah") && $0.hasSuffix("4") }
+                || texte.contains("anna sah nichts 4")
+            proben += 1
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        XCTAssertGreaterThan(proben, 5, "chat not watched while ben typed")
+        XCTAssertTrue(app.staticTexts["anna sah ben tippen 4"].exists, "ben's signal did not go out")
+        // Loaded again from the store: between „4“ and anna's message lies nothing.
+        chatVerlassen()
+        XCTAssertTrue(gruppe.waitForExistence(timeout: 10))
+        gruppe.tap()
+        XCTAssertTrue(app.staticTexts["anna sah ben tippen 4"].waitForExistence(timeout: 20))
+        let texte = ((try? app.snapshot()).map(Self.texte) ?? [])
+        let inhalt = texte.filter { $0 == "3" || $0 == "4" || $0.hasPrefix("anna sah") || $0.contains("tippt") }
+        XCTAssertEqual(Array(inhalt.suffix(3)), ["anna sah ben tippen 3", "4", "anna sah ben tippen 4"], "\(texte)")
+        bild("41-gruppe-ohne-lesebestaetigungen")
+    }
+
+    private func chatVerlassen() {
+        app.navigationBars.buttons.firstMatch.tap()
+        _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
+    }
+
+    private static func texte(_ e: XCUIElementSnapshot) -> [String] {
+        (e.label.isEmpty ? [] : [e.label]) + e.children.flatMap(texte)
+    }
+
+    private static func hat(_ e: XCUIElementSnapshot, _ kennung: String) -> Bool {
+        e.identifier == kennung || e.children.contains { hat($0, kennung) }
     }
 
     /// The element with this identifier or text lies completely in the visible history: below the title
@@ -991,9 +1074,12 @@ final class AblaufTests: XCTestCase {
         e.tap()
     }
 
-    private func schalterAn(_ s: XCUIElement) {
+    private func schalterAn(_ s: XCUIElement) { schalterStellen(s, an: true) }
+
+    private func schalterStellen(_ s: XCUIElement, an: Bool) {
+        let soll = an ? "1" : "0"
         hinscrollen(s)
-        if (s.value as? String) != "1" {
+        if (s.value as? String) != soll {
             let knopf = s.switches.firstMatch
             if knopf.exists && knopf.isHittable {
                 knopf.tap()
@@ -1001,7 +1087,9 @@ final class AblaufTests: XCTestCase {
                 s.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
             }
         }
-        XCTAssertEqual(s.value as? String, "1")
+        let ende = Date().addingTimeInterval(10)
+        while (s.value as? String) != soll, Date() < ende { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertEqual(s.value as? String, soll)
     }
 
     /// Screenshot as attachment and, with CHAT_BILDER, as PNG for the layout review.

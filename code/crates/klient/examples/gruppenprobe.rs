@@ -4,7 +4,8 @@
 //! ben; then anna and ben each send the group line they see about it („anna liest: …“), which the
 //! test compares. ben accepts a contact request after a pause (the app shows „Angefragt“ meanwhile) and
 //! reacts in the group: to „1“ with typing and then „Fertig getippt“, to „2“ with
-//! typing that ends without a message (digits: the keyboard does not correct them). Runs until killed.
+//! typing that ends without a message, to „3“ and „4“ with typing that ends, after which anna writes
+//! „anna sah ben tippen“ plus the digit if the signal reached her (digits: the keyboard does not correct them). Runs until killed.
 //!
 //! Usage: cargo run -p klient --example gruppenprobe --release -- <server> <einladung> <einladung> <ausgabe>
 
@@ -126,6 +127,24 @@ async fn runde(
     for n in ben.nachrichten(g.clone()).await? {
         if n.eigen || n.system || !erledigt.insert(n.id.clone()) {
             continue;
+        }
+        if n.text == "3" || n.text == "4" {
+            // Time for the app to leave the chat.
+            tokio::time::sleep(PAUSE).await;
+            ben.tippen(g.clone(), true).await?;
+            let mut gesehen = false;
+            for _ in 0..(PAUSE.as_millis() / 100) {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                gesehen |= anna.tippt_gerade(g.clone()).iter().any(|x| x == "ben");
+            }
+            ben.tippen(g.clone(), false).await?;
+            let text = if gesehen {
+                "anna sah ben tippen"
+            } else {
+                "anna sah nichts"
+            };
+            anna.senden(g.clone(), format!("{text} {}", n.text), false)
+                .await?;
         }
         if n.text == "1" || n.text == "2" {
             ben.tippen(g.clone(), true).await?;
